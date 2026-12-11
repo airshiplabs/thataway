@@ -40,7 +40,7 @@ final class ElementReader: @unchecked Sendable {
     private static let paragraphRowTolerance: CGFloat = 6
     private static let snippetChildLimit = 6
 
-    private let queue = DispatchQueue(label: "ai.thataway.element-reader", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "com.airshiplabs.thataway.element-reader", qos: .userInteractive)
     private let ownPID = ProcessInfo.processInfo.processIdentifier
     private let latestHoverTicket = OSAllocatedUnfairLock(initialState: 0)
     private var appElements: [pid_t: AXUIElement] = [:]
