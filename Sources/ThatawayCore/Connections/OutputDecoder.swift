@@ -42,19 +42,21 @@ struct ClaudeStreamJSON {
     private var sawPartialText = false
     private var emittedText = false
 
-    mutating func text(fromLine line: String) throws -> String? {
+    mutating func event(fromLine line: String) throws -> ReplyEvent? {
         guard
             let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
             let type = object["type"] as? String
         else {
-            return line.isEmpty ? nil : line + "\n"
+            return line.isEmpty ? nil : .text(line + "\n")
         }
         switch type {
+        case "system":
+            return (object["model"] as? String).map(ReplyEvent.model)
         case "stream_event":
-            return partialText(from: object["event"] as? [String: Any])
+            return partialText(from: object["event"] as? [String: Any]).map(ReplyEvent.text)
         case "assistant":
             guard !sawPartialText else { return nil }
-            return separated(wholeMessageText(from: object["message"] as? [String: Any]))
+            return separated(wholeMessageText(from: object["message"] as? [String: Any])).map(ReplyEvent.text)
         case "result":
             if object["is_error"] as? Bool == true {
                 throw ConnectionError.api(message: object["result"] as? String ?? "The harness reported an error")
@@ -109,25 +111,25 @@ struct OutputDecoder {
         self.format = format
     }
 
-    mutating func consume(_ data: Data) throws -> [String] {
-        try pieces(from: utf8.decode(data))
+    mutating func consume(_ data: Data) throws -> [ReplyEvent] {
+        try events(from: utf8.decode(data))
     }
 
-    mutating func finish() throws -> [String] {
-        var result = try pieces(from: utf8.flush())
-        if format == .claudeStreamJSON, let last = lines.flush(), let text = try claude.text(fromLine: last) {
-            result.append(text)
+    mutating func finish() throws -> [ReplyEvent] {
+        var result = try events(from: utf8.flush())
+        if format == .claudeStreamJSON, let last = lines.flush(), let event = try claude.event(fromLine: last) {
+            result.append(event)
         }
         return result
     }
 
-    private mutating func pieces(from text: String) throws -> [String] {
+    private mutating func events(from text: String) throws -> [ReplyEvent] {
         guard !text.isEmpty else { return [] }
         switch format {
         case .text:
-            return [text]
+            return [.text(text)]
         case .claudeStreamJSON:
-            return try lines.append(text).compactMap { try claude.text(fromLine: $0) }
+            return try lines.append(text).compactMap { try claude.event(fromLine: $0) }
         }
     }
 }

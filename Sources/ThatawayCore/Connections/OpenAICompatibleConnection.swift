@@ -51,7 +51,7 @@ public struct OpenAICompatibleConnection: Connection {
         return try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
     }
 
-    public func reply(to request: ChatRequest) -> AsyncThrowingStream<String, Error> {
+    public func reply(to request: ChatRequest) -> AsyncThrowingStream<ReplyEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -75,7 +75,7 @@ public struct OpenAICompatibleConnection: Connection {
                     }
                     lines: for try await line in bytes.lines {
                         switch try SSEParser.event(fromLine: line) {
-                        case let .delta(text): continuation.yield(text)
+                        case let .delta(text): continuation.yield(.text(text))
                         case .done: break lines
                         case nil: continue
                         }

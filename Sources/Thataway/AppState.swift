@@ -23,6 +23,7 @@ final class AppState {
     }
 
     var hotKeyError: String?
+    var reportedModels: [UUID: String] = [:]
     var shellEnvironment = ProcessInfo.processInfo.environment
 
     @ObservationIgnored var onHotKeyChange: (() -> Void)?

@@ -15,6 +15,15 @@ public struct ConnectionConfig: Codable, Identifiable, Sendable, Equatable {
         self.name = name
         self.kind = kind
     }
+
+    public func title(reportedModel: String?) -> String {
+        let model: String? = switch kind {
+        case let .api(_, model, _): model
+        case .command: reportedModel
+        }
+        guard let model, !model.isEmpty else { return name }
+        return "\(name) · \(model)"
+    }
 }
 
 public struct ConnectionSettings: Codable, Sendable, Equatable {

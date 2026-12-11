@@ -127,9 +127,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             acceptsImages: false,
             session: StubURLProtocol.session(host: "stream.test", stub: .init(status: 200, body: sse))
         )
-        var pieces: [String] = []
+        var pieces: [ReplyEvent] = []
         for try await piece in connection.reply(to: request) { pieces.append(piece) }
-        #expect(pieces == ["Two ", "things."])
+        #expect(pieces == [.text("Two "), .text("things.")])
 
         let sent = try #require(StubURLProtocol.lastRequest(host: "stream.test"))
         #expect(sent.url?.absoluteString == "https://stream.test/v1/chat/completions")
