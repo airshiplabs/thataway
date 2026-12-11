@@ -171,11 +171,21 @@ private struct ConnectionEditor: View {
                     set: { connection.kind = .api(baseURL: baseURL, model: model, acceptsImages: $0) }
                 ))
             case let .command(command, format):
-                TextField("Command", text: Binding(
-                    get: { command },
-                    set: { connection.kind = .command(command: $0, format: format) }
-                ))
-                .font(.system(.body, design: .monospaced))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Command")
+                    TextField("Command", text: Binding(
+                        get: { command },
+                        set: { connection.kind = .command(command: $0, format: format) }
+                    ), axis: .vertical)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .font(.system(.body, design: .monospaced))
+                    Text("The prompt is sent on stdin. The reply is read from stdout. A screenshot path is in $THATAWAY_IMAGE.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Picker("Output", selection: Binding(
                     get: { format },
                     set: { connection.kind = .command(command: command, format: $0) }
@@ -183,11 +193,9 @@ private struct ConnectionEditor: View {
                     Text("Plain text").tag(CommandConnection.OutputFormat.text)
                     Text("Claude Code stream-json").tag(CommandConnection.OutputFormat.claudeStreamJSON)
                 }
-                Text("The prompt is sent on stdin. The reply is read from stdout. A screenshot path is in $THATAWAY_IMAGE.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             Button("Delete Connection", role: .destructive, action: onDelete)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }
