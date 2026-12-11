@@ -131,11 +131,11 @@ has not been measured yet.
 ## Status
 
 Checked by hand on macOS 26: point mode, paragraph and element selection in
-TextEdit, Safari, and Chrome, the chat panel, an API connection, and the
-Claude Code preset.
+TextEdit, Safari, and Chrome, the chat panel, an API connection, the Claude
+Code preset, and screenshots of a clicked element and a dragged rectangle.
 
-Not checked yet: screenshot capture, macOS 14 and 15, a second display,
-full-screen apps, and the Codex preset.
+Not checked yet: macOS 14 and 15, a second display, full-screen apps, canvas
+apps, and the Codex preset.
 
 ## License
 
