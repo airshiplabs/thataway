@@ -56,7 +56,7 @@ Screen Recording, because it has no text.
 ## Use
 
 1. Press ⌃⌥Space. Change the shortcut in Settings.
-2. Move the pointer. An orange ring marks it, and the element under it gets an outline.
+2. Move the pointer. It turns orange, and the element under it gets an outline.
 3. Scroll up to widen the outline to the parent element.
 4. Click to pick the element, or drag to pick a rectangle.
 5. Type your question and press Return. Esc closes the panel.
