@@ -1,0 +1,104 @@
+import AppKit
+import Observation
+import ThatawayCore
+
+struct MissingConnectionError: LocalizedError {
+    let errorDescription: String?
+}
+
+@MainActor
+@Observable
+final class AppState {
+    private static let hotKeyDefaultsKey = "HotKey"
+
+    var settings: ConnectionSettings {
+        didSet { saveSettings() }
+    }
+
+    var hotKey: KeyCombo {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(hotKey), forKey: Self.hotKeyDefaultsKey)
+            onHotKeyChange?()
+        }
+    }
+
+    var hotKeyError: String?
+    var shellEnvironment = ProcessInfo.processInfo.environment
+
+    @ObservationIgnored var onHotKeyChange: (() -> Void)?
+    @ObservationIgnored private let store: ConnectionStore
+
+    init() {
+        let directory = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Thataway")
+        store = ConnectionStore(fileURL: directory.appendingPathComponent("connections.json"))
+        do {
+            settings = try store.load()
+        } catch {
+            Log.app.error("could not read connections: \(error.localizedDescription, privacy: .public)")
+            settings = ConnectionSettings()
+        }
+        hotKey = UserDefaults.standard.data(forKey: Self.hotKeyDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standard
+    }
+
+    func loadShellEnvironment() {
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        Task.detached(priority: .utility) {
+            guard let environment = ShellEnvironment.capture(shell: shell) else {
+                Log.app.error("could not read the login shell environment; commands use the app's own")
+                return
+            }
+            await MainActor.run { self.shellEnvironment = environment }
+        }
+    }
+
+    func add(_ preset: ConnectionPreset) {
+        let config = preset.makeConfig()
+        settings.connections.append(config)
+        settings.selectedID = config.id
+    }
+
+    func remove(_ id: UUID) {
+        Keychain.write("", account: id.uuidString)
+        settings.connections.removeAll { $0.id == id }
+        if settings.selectedID == id { settings.selectedID = settings.connections.first?.id }
+    }
+
+    func makeSelectedConnection() throws -> any Connection {
+        guard let config = settings.selected else {
+            throw MissingConnectionError(errorDescription: "No connection yet. Add one in Settings.")
+        }
+        switch config.kind {
+        case let .api(baseURL, model, acceptsImages):
+            guard let url = URL(string: baseURL), url.scheme?.hasPrefix("http") == true else {
+                throw ConnectionError.invalidBaseURL(baseURL)
+            }
+            return OpenAICompatibleConnection(
+                baseURL: url,
+                model: model,
+                apiKey: Keychain.read(account: config.id.uuidString),
+                acceptsImages: acceptsImages
+            )
+        case let .command(command, format):
+            guard !command.trimmingCharacters(in: .whitespaces).isEmpty else {
+                throw MissingConnectionError(errorDescription: "\"\(config.name)\" has no command. Set one in Settings.")
+            }
+            return CommandConnection(
+                command: command,
+                format: format,
+                environment: shellEnvironment,
+                workingDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("Thataway")
+            )
+        }
+    }
+
+    private func saveSettings() {
+        do {
+            try store.save(settings)
+        } catch {
+            Log.app.error("could not save connections: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+}

@@ -1,15 +1,137 @@
 import AppKit
+import ThatawayCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let appState = AppState()
+    private let reader = ElementReader()
+    private let chatPanel = ChatPanelController()
+    private let settingsWindow = SettingsWindowController()
+    private lazy var pointMode = PointModeController(reader: reader)
     private var statusItem: NSStatusItem?
+    private var pointMenuItem: NSMenuItem?
+    private var hotKeyToken: HotKeyCenter.Token?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
         installStatusItem()
-        Log.app.notice("launched; accessibility granted: \(Permissions.accessibilityGranted, privacy: .public)")
-        if !Permissions.accessibilityGranted {
-            Permissions.promptForAccessibility()
+        appState.onHotKeyChange = { [weak self] in self?.registerHotKey() }
+        registerHotKey()
+        appState.loadShellEnvironment()
+        pointMode.onSelection = { [weak self] selection in self?.openPanel(for: selection) }
+
+        Log.app.notice("launched; accessibility: \(Permissions.accessibilityGranted, privacy: .public), screen recording: \(Permissions.screenRecordingGranted, privacy: .public)")
+        if !Permissions.accessibilityGranted { Permissions.promptForAccessibility() }
+        if !Permissions.accessibilityGranted || appState.settings.connections.isEmpty {
+            showSettings()
         }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    @objc private func togglePointMode() {
+        guard Permissions.accessibilityGranted || Permissions.screenRecordingGranted else {
+            showSettings()
+            return
+        }
+        chatPanel.close()
+        pointMode.toggle()
+    }
+
+    @objc private func askWithoutPointing() {
+        pointMode.stop()
+        let pointer = NSEvent.mouseLocation
+        chatPanel.show(
+            anchorAppKitFrame: CGRect(x: pointer.x, y: pointer.y, width: 1, height: 1),
+            chip: nil,
+            appState: appState,
+            contextTask: Task { nil },
+            notice: nil,
+            onOpenSettings: { [weak self] in self?.showSettings() }
+        )
+    }
+
+    @objc private func showSettings() {
+        pointMode.stop()
+        settingsWindow.show(appState: appState)
+    }
+
+    private func openPanel(for selection: Selection) {
+        let watch = Stopwatch("click-to-input")
+        let reader = reader
+        let frame = selection.topLeftFrame
+        let chip: ChatChip
+        let contextTask: Task<PointContext?, Never>
+        var notice: String?
+
+        switch selection.source {
+        case let .element(target):
+            let app = NSRunningApplication(processIdentifier: target.pid)
+            chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
+            contextTask = Task {
+                async let image = Screenshotter.capturePNG(ofTopLeftRect: frame)
+                var context = await reader.capture(target)
+                context.imagePNG = await image
+                Self.dumpIfAsked(context)
+                return context
+            }
+        case let .region(ownerPID):
+            let app = ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+            let appName = app?.localizedName ?? "Screen"
+            chip = ChatChip(icon: app?.icon, title: appName, snippet: "Selected area")
+            if !Permissions.screenRecordingGranted {
+                notice = "Screen Recording is off, so Thataway cannot see this area. Turn it on in Settings."
+            }
+            contextTask = Task {
+                let context = PointContext(
+                    appName: appName,
+                    role: "screen region",
+                    imagePNG: await Screenshotter.capturePNG(ofTopLeftRect: frame)
+                )
+                Self.dumpIfAsked(context)
+                return context
+            }
+        }
+
+        chatPanel.show(
+            anchorAppKitFrame: selection.appKitFrame,
+            chip: chip,
+            appState: appState,
+            contextTask: contextTask,
+            notice: notice,
+            onOpenSettings: { [weak self] in self?.showSettings() }
+        )
+        watch.stop()
+    }
+
+    private static func dumpIfAsked(_ context: PointContext) {
+        guard UserDefaults.standard.bool(forKey: "DebugContextDump") else { return }
+        Log.app.notice("""
+            context app=\(context.appName, privacy: .public) \
+            window=\(context.windowTitle ?? "-", privacy: .public) \
+            document=\(context.documentURL ?? "-", privacy: .public) \
+            role=\(context.role ?? "-", privacy: .public) \
+            imageBytes=\(context.imagePNG?.count ?? 0, privacy: .public) \
+            text=\(context.text ?? "-", privacy: .public)
+            """)
+    }
+
+    private func registerHotKey() {
+        if let hotKeyToken { HotKeyCenter.shared.unregister(hotKeyToken) }
+        hotKeyToken = nil
+        do {
+            hotKeyToken = try HotKeyCenter.shared.register(appState.hotKey) { [weak self] in
+                self?.togglePointMode()
+            }
+            appState.hotKeyError = nil
+        } catch {
+            appState.hotKeyError = error.localizedDescription
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+            showSettings()
+        }
+        pointMenuItem?.title = "Point at Something  \(appState.hotKey.display)"
     }
 
     private func installStatusItem() {
@@ -19,6 +141,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityDescription: "Thataway"
         )
         let menu = NSMenu()
+        let point = menu.addItem(withTitle: "Point at Something", action: #selector(togglePointMode), keyEquivalent: "")
+        point.target = self
+        pointMenuItem = point
+        menu.addItem(withTitle: "Ask Without Pointing", action: #selector(askWithoutPointing), keyEquivalent: "")
+            .target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+            .target = self
+        menu.addItem(.separator())
         menu.addItem(
             withTitle: "Quit Thataway",
             action: #selector(NSApplication.terminate(_:)),
@@ -26,5 +157,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         item.menu = menu
         statusItem = item
+    }
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Thataway", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+
+        NSApp.mainMenu = mainMenu
     }
 }

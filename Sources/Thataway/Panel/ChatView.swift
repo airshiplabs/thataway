@@ -1,0 +1,185 @@
+import SwiftUI
+import ThatawayCore
+
+struct ChatView: View {
+    static let width: CGFloat = 400
+    static let tallestTranscript: CGFloat = 320
+
+    @Bindable var model: ChatViewModel
+    let onHeightChange: (CGFloat) -> Void
+
+    @FocusState private var inputFocused: Bool
+    @State private var transcriptHeight: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if !model.messages.isEmpty { transcript }
+            if let errorText = model.errorText { errorRow(errorText) }
+            inputBar
+        }
+        .frame(width: Self.width)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .onAppear { inputFocused = true }
+        .onChange(of: model.focusRequests) { inputFocused = true }
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            if let chip = model.chip {
+                if let icon = chip.icon {
+                    Image(nsImage: icon).resizable().frame(width: 16, height: 16)
+                }
+                Text(chip.title).fontWeight(.semibold)
+                if let snippet = chip.snippet {
+                    Text(snippet).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                }
+            } else {
+                Text("Thataway").fontWeight(.semibold)
+            }
+            Spacer(minLength: 8)
+            connectionMenu
+            Button(action: model.onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+                    .background(Color.primary.opacity(0.08), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Close (Esc)")
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var connectionMenu: some View {
+        Menu {
+            ForEach(model.appState.settings.connections) { connection in
+                Button {
+                    model.appState.settings.selectedID = connection.id
+                } label: {
+                    if connection.id == model.appState.settings.selected?.id {
+                        Label(connection.name, systemImage: "checkmark")
+                    } else {
+                        Text(connection.name)
+                    }
+                }
+            }
+            Divider()
+            Button("Settings…", action: model.onOpenSettings)
+        } label: {
+            Text(model.appState.settings.selected?.name ?? "No connection")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private var transcript: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(model.messages) { message in
+                    MessageBubble(message: message, isWaiting: model.isStreaming && message.text.isEmpty)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptHeight = $0 }
+        }
+        .defaultScrollAnchor(.bottom)
+        .frame(height: min(max(transcriptHeight, 24), Self.tallestTranscript))
+    }
+
+    private func errorRow(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(.red)
+            .textSelection(.enabled)
+            .lineLimit(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+    }
+
+    private var sendButtonFill: Color {
+        model.isStreaming || model.canSend ? Color.accentColor : Color.primary.opacity(0.18)
+    }
+
+    private var inputBar: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Ask about this…", text: $model.draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .lineLimit(1...5)
+                .focused($inputFocused)
+                .onSubmit { model.send() }
+                .padding(.vertical, 3)
+            Button {
+                if model.isStreaming { model.stop() } else { model.send() }
+            } label: {
+                Image(systemName: model.isStreaming ? "stop.fill" : "arrow.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(sendButtonFill))
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.isStreaming && !model.canSend)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 7)
+        .background {
+            RoundedRectangle(cornerRadius: 19, style: .continuous).fill(Color.primary.opacity(0.06))
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+        .padding(.top, 4)
+    }
+}
+
+private struct MessageBubble: View {
+    let message: ChatMessage
+    let isWaiting: Bool
+
+    var body: some View {
+        HStack {
+            if message.role == .user { Spacer(minLength: 48) }
+            content
+                .font(.system(size: 13))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if message.role == .assistant { Spacer(minLength: 48) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if isWaiting {
+            ProgressView().controlSize(.small)
+        } else {
+            Text(rendered)
+                .textSelection(.enabled)
+                .foregroundStyle(message.role == .user ? Color.white : Color.primary)
+        }
+    }
+
+    private var background: Color {
+        message.role == .user ? Color.accentColor : Color.primary.opacity(0.07)
+    }
+
+    private var rendered: AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace
+        )
+        return (try? AttributedString(markdown: message.text, options: options))
+            ?? AttributedString(message.text)
+    }
+}

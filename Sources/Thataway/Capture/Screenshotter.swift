@@ -1,0 +1,51 @@
+import AppKit
+@preconcurrency import ScreenCaptureKit
+
+enum Screenshotter {
+    private static let longestSidePixels: CGFloat = 1568
+
+    static func capturePNG(ofTopLeftRect rect: CGRect) async -> Data? {
+        guard CGPreflightScreenCaptureAccess() else { return nil }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(
+                false,
+                onScreenWindowsOnly: true
+            )
+            let display = content.displays.max { first, second in
+                area(first.frame.intersection(rect)) < area(second.frame.intersection(rect))
+            }
+            guard let display else { return nil }
+            let visible = rect.intersection(display.frame)
+            guard !visible.isEmpty else { return nil }
+
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let filter = SCContentFilter(
+                display: display,
+                excludingApplications: content.applications.filter { $0.processID == ownPID },
+                exceptingWindows: []
+            )
+            let pixelsPerPoint = CGFloat(filter.pointPixelScale)
+            let longest = max(visible.width, visible.height) * pixelsPerPoint
+            let scale = pixelsPerPoint * min(1, longestSidePixels / longest)
+
+            let configuration = SCStreamConfiguration()
+            configuration.sourceRect = visible.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            configuration.width = max(1, Int(visible.width * scale))
+            configuration.height = max(1, Int(visible.height * scale))
+            configuration.showsCursor = false
+
+            let image = try await SCScreenshotManager.captureImage(
+                contentFilter: filter,
+                configuration: configuration
+            )
+            return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        } catch {
+            Log.app.error("screenshot failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    private static func area(_ rect: CGRect) -> CGFloat {
+        rect.isNull ? 0 : rect.width * rect.height
+    }
+}
