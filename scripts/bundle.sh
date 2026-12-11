@@ -2,19 +2,25 @@
 # Usage: scripts/bundle.sh
 # Builds a release binary and assembles a signed build/Thataway.app.
 # Set THATAWAY_SIGN_IDENTITY to pick the codesigning identity.
+# With no "Apple Development" identity, run scripts/dev-cert.sh once first.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 app="${root}/build/Thataway.app"
+dev_keychain="${HOME}/Library/Keychains/thataway-dev.keychain-db"
 
 identity=${THATAWAY_SIGN_IDENTITY:-}
 if [ -z "$identity" ]; then
     if security find-identity -v -p codesigning | grep -q '"Apple Development'; then
         identity="Apple Development"
+    elif [ -e "$dev_keychain" ]; then
+        security unlock-keychain -p thataway-dev "$dev_keychain"
+        identity="Thataway Dev"
     else
         echo "error: no stable codesigning identity found." >&2
         echo "macOS ties the Accessibility grant to the code signature." >&2
-        echo "Set THATAWAY_SIGN_IDENTITY to an identity from:" >&2
+        echo "Run scripts/dev-cert.sh once to create a local certificate." >&2
+        echo "Or set THATAWAY_SIGN_IDENTITY to an identity from:" >&2
         echo "  security find-identity -v -p codesigning" >&2
         echo "Or sign ad hoc with THATAWAY_SIGN_IDENTITY=- and re-grant" >&2
         echo "Accessibility after every build." >&2
