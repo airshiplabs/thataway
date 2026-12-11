@@ -1,7 +1,7 @@
-export const HERO_SEED = 3;
-export const LINES_DESKTOP = 2600;
-export const LINES_PHONE = 800;
-export const COLOUR_TOKENS = ['--accent', '--ink', '--muted'];
+const HERO_SEED = 3;
+const LINES_DESKTOP = 2600;
+const LINES_PHONE = 800;
+const COLOUR_TOKEN_BY_GROUP = ['--muted', '--ink', '--accent'];
 
 const PHONE = '(max-width: 640px)';
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
@@ -73,22 +73,7 @@ function makeNoise(rand) {
   };
 }
 
-function groupColours(highlight) {
-  const rest = COLOUR_TOKENS.filter((name) => name !== highlight);
-  const quiet = rest.includes('--muted') ? '--muted' : rest[1];
-  const middle = rest.find((name) => name !== quiet);
-  return [quiet, middle, highlight];
-}
-
-export function createFlow(canvas, options = {}) {
-  const settings = {
-    seed: HERO_SEED,
-    speed: 1,
-    count: null,
-    highlight: '--accent',
-    focus: () => ({ x: 0.72, y: 0.5 }),
-    ...options,
-  };
+export function createFlow(canvas, { focus: focusAt }) {
   const visible = canvas.getContext('2d');
   let ctx = visible;
   let width = 0;
@@ -146,7 +131,7 @@ export function createFlow(canvas, options = {}) {
       }
     }
 
-    const step = line.step * stepScale * settings.speed;
+    const step = line.step * stepScale;
     line.px = line.x;
     line.py = line.y;
     line.x += dx * step;
@@ -225,24 +210,24 @@ export function createFlow(canvas, options = {}) {
   function init() {
     generation += 1;
     still = window.matchMedia(REDUCED_MOTION).matches;
-    const count = settings.count ?? (window.matchMedia(PHONE).matches ? LINES_PHONE : LINES_DESKTOP);
+    const count = window.matchMedia(PHONE).matches ? LINES_PHONE : LINES_DESKTOP;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     width = canvas.clientWidth;
     height = canvas.clientHeight;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     delete canvas.dataset.drawn;
-    canvas.dataset.seed = String(settings.seed);
+    canvas.dataset.seed = String(HERO_SEED);
     ctx = visible;
     prepare(ctx);
 
     const style = getComputedStyle(canvas);
-    palette = groupColours(settings.highlight).map((name) => style.getPropertyValue(name).trim());
+    palette = COLOUR_TOKEN_BY_GROUP.map((name) => style.getPropertyValue(name).trim());
 
-    const at = settings.focus();
+    const at = focusAt();
     focus = { x: at.x * width, y: at.y * height };
 
-    rand = seededUnits(settings.seed);
+    rand = seededUnits(HERO_SEED);
     noise = makeNoise(rand);
     groups = [[], [], []];
     for (let i = 0; i < count; i++) {
@@ -312,10 +297,6 @@ export function createFlow(canvas, options = {}) {
     stop() {
       wanted = false;
       disarm();
-    },
-    update(changes) {
-      Object.assign(settings, changes);
-      rebuild();
     },
     get running() { return running; },
     get lineCount() { return groups.reduce((n, group) => n + group.length, 0); },
