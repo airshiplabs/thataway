@@ -6,6 +6,10 @@ Press a shortcut, hover something in any app, and click. A small chat panel
 opens next to it. Your question goes to the model or command you chose, along
 with the text you pointed at. The app you pointed at stays in front.
 
+![Pointing at a paragraph in TextEdit and asking what it says](docs/demo.gif)
+
+The reply in the recording is from Claude Code. The waits are cut.
+
 Thataway is a native menu-bar app written in Swift. It has no third-party
 dependencies. MIT licensed.
 
