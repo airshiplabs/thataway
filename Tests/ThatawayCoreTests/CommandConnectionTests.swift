@@ -110,6 +110,34 @@ import Testing
         }
         Issue.record("condition not met within 5 seconds")
     }
+
+    @Test func goosePresetSendsThePromptToGooseOnStdin() async throws {
+        let bin = FileManager.default.temporaryDirectory
+            .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: bin) }
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let fakeGoose = bin.appendingPathComponent("goose")
+        try "#!/bin/sh\necho \"args: $*\"\ncat\n".write(to: fakeGoose, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeGoose.path)
+
+        let config = ConnectionPreset.goose.makeConfig()
+        guard case let .command(command, format) = config.kind else {
+            Issue.record("Goose preset is not a command connection")
+            return
+        }
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = bin.path + ":" + (environment["PATH"] ?? "")
+        let goose = CommandConnection(
+            command: command,
+            format: format,
+            environment: environment,
+            workingDirectory: bin.appendingPathComponent("work")
+        )
+
+        let output = try await collect(goose, request)
+        #expect(config.name == "Goose")
+        #expect(output == "args: run --no-session -q -i -\n" + PromptComposer.transcript(for: request, imagePath: nil))
+    }
 }
 
 @Suite struct OutputDecoderTests {
