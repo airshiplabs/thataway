@@ -10,6 +10,7 @@ struct MissingConnectionError: LocalizedError {
 @Observable
 final class AppState {
     private static let hotKeyDefaultsKey = "HotKey"
+    private static let askHotKeyDefaultsKey = "AskHotKey"
 
     var settings: ConnectionSettings {
         didSet { saveSettings() }
@@ -22,7 +23,15 @@ final class AppState {
         }
     }
 
+    var askHotKey: KeyCombo {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(askHotKey), forKey: Self.askHotKeyDefaultsKey)
+            onHotKeyChange?()
+        }
+    }
+
     var hotKeyError: String?
+    var askHotKeyError: String?
     var reportedModels: [UUID: String] = [:]
     var shellEnvironment = ProcessInfo.processInfo.environment
 
@@ -42,6 +51,8 @@ final class AppState {
         }
         hotKey = UserDefaults.standard.data(forKey: Self.hotKeyDefaultsKey)
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standard
+        askHotKey = UserDefaults.standard.data(forKey: Self.askHotKeyDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standardAsk
     }
 
     func loadShellEnvironment() {

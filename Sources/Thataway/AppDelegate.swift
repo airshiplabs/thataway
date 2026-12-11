@@ -10,13 +10,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var pointMode = PointModeController(reader: reader)
     private var statusItem: NSStatusItem?
     private var pointMenuItem: NSMenuItem?
+    private var askMenuItem: NSMenuItem?
     private var hotKeyToken: HotKeyCenter.Token?
+    private var askHotKeyToken: HotKeyCenter.Token?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
         installStatusItem()
-        appState.onHotKeyChange = { [weak self] in self?.registerHotKey() }
-        registerHotKey()
+        appState.onHotKeyChange = { [weak self] in self?.registerHotKeys() }
+        registerHotKeys()
         appState.loadShellEnvironment()
         pointMode.onSelection = { [weak self] selection in self?.openPanel(for: selection) }
 
@@ -118,9 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             """)
     }
 
-    private func registerHotKey() {
+    private func registerHotKeys() {
         if let hotKeyToken { HotKeyCenter.shared.unregister(hotKeyToken) }
+        if let askHotKeyToken { HotKeyCenter.shared.unregister(askHotKeyToken) }
         hotKeyToken = nil
+        askHotKeyToken = nil
         do {
             hotKeyToken = try HotKeyCenter.shared.register(appState.hotKey) { [weak self] in
                 self?.togglePointMode()
@@ -131,7 +135,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Log.app.error("\(error.localizedDescription, privacy: .public)")
             showSettings()
         }
+        do {
+            askHotKeyToken = try HotKeyCenter.shared.register(appState.askHotKey) { [weak self] in
+                self?.askWithoutPointing()
+            }
+            appState.askHotKeyError = nil
+        } catch {
+            appState.askHotKeyError = error.localizedDescription
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+            showSettings()
+        }
         pointMenuItem?.title = "Point at Something  \(appState.hotKey.display)"
+        askMenuItem?.title = "Ask Without Pointing  \(appState.askHotKey.display)"
     }
 
     private func installStatusItem() {
@@ -144,8 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let point = menu.addItem(withTitle: "Point at Something", action: #selector(togglePointMode), keyEquivalent: "")
         point.target = self
         pointMenuItem = point
-        menu.addItem(withTitle: "Ask Without Pointing", action: #selector(askWithoutPointing), keyEquivalent: "")
-            .target = self
+        let ask = menu.addItem(withTitle: "Ask Without Pointing", action: #selector(askWithoutPointing), keyEquivalent: "")
+        ask.target = self
+        askMenuItem = ask
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
             .target = self
