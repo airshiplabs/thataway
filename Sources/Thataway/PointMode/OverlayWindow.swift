@@ -44,9 +44,11 @@ final class OverlayWindow: NSPanel {
     // The overlay covers the screen, so an accessibility hit test on Thataway itself would
     // land here. Answer for the Settings window beneath so it can be pointed at.
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        NSApp.orderedWindows
-            .first { $0.level == .normal && $0.isVisible && $0.frame.contains(point) }?
-            .accessibilityHitTest(point)
+        let window = MainActor.assumeIsolated {
+            NSApp.orderedWindows
+                .first { $0.level == .normal && $0.isVisible && $0.frame.contains(point) }
+        }
+        return window?.accessibilityHitTest(point)
     }
 }
 
