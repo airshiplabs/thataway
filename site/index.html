@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Thataway: point at anything on your Mac and ask any AI</title>
-  <meta name="description" content="Thataway is a free, open-source Mac menu-bar app. Point at anything on your screen and ask about it. The answer appears beside it, from the model you choose.">
+  <meta name="description" content="Thataway is a free Mac app. Point at anything on your screen and ask AI about it. The answer appears right beside it, from the AI you choose.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#FBF7F1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#151210" media="(prefers-color-scheme: dark)">
   <meta property="og:title" content="Thataway: point at anything on your Mac and ask any AI">
-  <meta property="og:description" content="A free, open-source Mac menu-bar app. Point at anything on your screen and ask about it, with the model you choose.">
+  <meta property="og:description" content="A free Mac app. Point at anything on your screen and ask AI about it, with the AI you choose.">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/site.css">
@@ -31,8 +31,9 @@
       <nav class="nav__links" aria-label="Sections">
         <a href="#features">Features</a>
         <a href="#how">How it works</a>
-        <a href="#connections">Connections</a>
+        <a href="#connections">Your AI</a>
         <a href="#speed">Speed</a>
+        <a href="#price">Pricing</a>
       </nav>
       <a class="btn btn--primary btn--small" href="https://github.com/airshiplabs/thataway">Get the source</a>
     </div>
@@ -46,43 +47,42 @@
         <div class="hero__copy">
           <p class="hero__brand">Mac menu-bar app</p>
           <h1 id="hero-title">Point at anything. Ask any AI.</h1>
-          <p class="hero__sub">A chat panel opens right beside what you clicked, in any app on your Mac. Use Claude Code, Codex, Ollama, or any OpenAI-compatible API.</p>
+          <p class="hero__sub">A small chat opens right beside what you clicked, in any app on your Mac. It works with the AI you choose, including Claude Code, Codex, and Ollama.</p>
           <div class="hero__actions">
             <a class="btn btn--primary" href="https://github.com/airshiplabs/thataway">Get the source on GitHub</a>
             <a class="btn btn--plain" href="#how">See how it works</a>
           </div>
-          <p class="hero__fact">Free and open source under MIT. Needs macOS 14 or later.</p>
+          <p class="hero__fact">Free and open source. Needs macOS 14 or later.</p>
         </div>
 
-        <div class="demo" role="img" aria-label="A terminal window with one error line outlined, and Thataway's chat panel open beside it answering a question about that line.">
+        <div class="demo" role="img" aria-label="A lease agreement open in TextEdit with one sentence outlined, and Thataway's chat open beside it explaining that sentence.">
           <div class="demo__window" aria-hidden="true">
             <div class="demo__bar">
               <span class="demo__dots"><i></i><i></i><i></i></span>
-              <span class="demo__title">Terminal: npm test</span>
+              <span class="demo__title">TextEdit: Lease agreement</span>
             </div>
-            <pre class="demo__code"><span class="dim">$ npm test</span>
-FAIL  src/List.test.jsx
-  ● renders the list
+            <pre class="demo__code demo__code--doc"><b>8. Rent and liability</b>
+Rent is due on the first day of each month.
 
-<span class="demo__pick"><span class="demo__chip"><b>Terminal</b> TypeError: Cannot read…</span>TypeError: Cannot read properties of
-undefined (reading 'map')</span>
-<span class="dim">    at renderList (src/List.jsx:14:22)
-    at List (src/List.jsx:31:10)</span>
+<span class="demo__pick"><span class="demo__chip"><b>TextEdit</b> The Tenant shall be jointly…</span>The Tenant shall be jointly and severally
+liable for all rent and damages.</span>
 
-Tests: 1 failed, 6 passed</pre>
+<b>9. Deposit</b>
+<span class="dim">The deposit is returned within 30 days
+of the end of the tenancy.</span></pre>
             <svg class="demo__pointer" viewBox="0 0 20 26" aria-hidden="true">
               <path d="M2 2v18l5-4.2 3.2 7.4 3.4-1.5-3.2-7.3H17z" fill="var(--ink)" stroke="var(--surface)" stroke-width="1.6" stroke-linejoin="round"/>
             </svg>
           </div>
           <div class="demo__panel" aria-hidden="true">
             <div class="demo__head">
-              <b>Terminal</b>
-              <span class="demo__snippet">TypeError: Cannot read properties…</span>
+              <b>TextEdit</b>
+              <span class="demo__snippet">The Tenant shall be jointly and…</span>
               <span class="demo__conn">Claude Code</span>
               <span class="demo__close">×</span>
             </div>
-            <p class="bubble bubble--user">Why does this fail?</p>
-            <p class="bubble bubble--reply"><code>items</code> is undefined on the first render. <code>renderList</code> calls <code>items.map</code> at line 14 of List.jsx before the data arrives. Default it to an empty array.</p>
+            <p class="bubble bubble--user">What does this mean?</p>
+            <p class="bubble bubble--reply">Each tenant can be made to pay the full rent and any damages, not only their own share. If a roommate does not pay, the landlord can ask you for all of it.</p>
             <div class="demo__input">
               <span>Ask about this…</span>
               <i>↑</i>
@@ -92,35 +92,102 @@ Tests: 1 failed, 6 passed</pre>
       </div>
     </section>
 
-    <section class="features" id="features" aria-labelledby="features-title">
+    <section class="section features" id="features" aria-labelledby="features-title">
       <div class="wrap">
-        <div class="features__stage">
-          <div class="features__text">
-            <h2 id="features-title">What Thataway does</h2>
-            <div class="features__list">
-              <article class="feature">
-                <p class="label">Context</p>
-                <h3>Reads what you point at</h3>
-                <p class="feature__body">Thataway sends the model the text you pointed at and a picture of it, along with the app name and window title. You do not have to describe what you are looking at.</p>
-              </article>
-              <article class="feature">
-                <p class="label">Place</p>
-                <h3>Opens the chat beside your work</h3>
-                <p class="feature__body">The panel opens next to what you clicked, with the cursor ready. The reply streams in there, and follow-up questions keep the same context. Thataway never takes focus from your app.</p>
-              </article>
-              <article class="feature">
-                <p class="label">Model</p>
-                <h3>Sends to the model you pick</h3>
-                <p class="feature__body">Connect it one of two ways: any OpenAI-compatible API endpoint, or any shell command that reads a prompt and prints a reply. Presets cover Claude Code, Codex, and Ollama.</p>
-              </article>
+        <h2 id="features-title">What Thataway does</h2>
+        <div class="shots">
+          <article class="shot">
+            <div class="shot__text">
+              <p class="label">See</p>
+              <h3>Reads what you point at</h3>
+              <p class="feature__body">Thataway shows the AI what you pointed at: the words, a picture of it, and which app and window it is in. You do not have to explain what you are looking at.</p>
             </div>
-            <div class="features__rail" aria-hidden="true">
-              <span class="is-active">Context</span>
-              <span>Place</span>
-              <span>Model</span>
+            <div class="demo demo--flat" role="img" aria-label="A recipe open in Safari with one step outlined and a small label naming the app above it.">
+              <div class="demo__window" aria-hidden="true">
+                <div class="demo__bar">
+                  <span class="demo__dots"><i></i><i></i><i></i></span>
+                  <span class="demo__title">Safari: Weeknight pasta</span>
+                </div>
+                <pre class="demo__code demo__code--doc"><b>Weeknight pasta</b>
+<span class="dim">Serves 4. Ready in 25 minutes.</span>
+
+1. Boil the pasta until just tender.
+
+<span class="demo__pick"><span class="demo__chip"><b>Safari</b> 2. Blanch the greens, then…</span>2. Blanch the greens, then shock them
+in ice water.</span>
+
+<span class="dim">3. Toss everything with olive oil and serve.</span></pre>
+              <svg class="demo__pointer" viewBox="0 0 20 26" aria-hidden="true">
+                <path d="M2 2v18l5-4.2 3.2 7.4 3.4-1.5-3.2-7.3H17z" fill="var(--ink)" stroke="var(--surface)" stroke-width="1.6" stroke-linejoin="round"/>
+              </svg>
+              </div>
             </div>
-          </div>
-          <div class="features__visual" aria-hidden="true"><canvas></canvas></div>
+          </article>
+          <article class="shot">
+            <div class="shot__text">
+              <p class="label">Stay</p>
+              <h3>Opens the chat beside your work</h3>
+              <p class="feature__body">The chat opens next to what you clicked, ready for you to type. The answer appears right there, and follow-up questions remember what you pointed at. Your app stays in front the whole time.</p>
+            </div>
+            <div class="demo demo--tall" role="img" aria-label="An electricity bill open in Safari with one charge outlined, and Thataway's chat beside it answering a question and a follow-up.">
+              <div class="demo__window" aria-hidden="true">
+                <div class="demo__bar">
+                  <span class="demo__dots"><i></i><i></i><i></i></span>
+                  <span class="demo__title">Safari: Your electricity bill</span>
+                </div>
+                <pre class="demo__code demo__code--doc"><b>Charges this month</b>
+Energy used            $48.10
+
+<span class="demo__pick"><span class="demo__chip"><b>Safari</b> Daily service charge…</span>Daily service charge   $12.60</span>
+
+<span class="dim">Taxes                   $4.85</span>
+<b>Total due              $65.55</b></pre>
+              </div>
+              <div class="demo__panel" aria-hidden="true">
+                <div class="demo__head">
+                  <b>Safari</b>
+                  <span class="demo__snippet">Daily service charge $12.60</span>
+                  <span class="demo__conn">Ollama</span>
+                  <span class="demo__close">×</span>
+                </div>
+                <p class="bubble bubble--user">What is this charge?</p>
+                <p class="bubble bubble--reply">A fixed daily fee for being connected to the supply. You pay it whatever you use.</p>
+                <p class="bubble bubble--user">Why is it charged every day?</p>
+                <p class="bubble bubble--reply">It covers the connection itself, so it applies even on days you use nothing.</p>
+                <div class="demo__input">
+                  <span>Ask about this…</span>
+                  <i>↑</i>
+                </div>
+              </div>
+            </div>
+          </article>
+          <article class="shot">
+            <div class="shot__text">
+              <p class="label">Choose</p>
+              <h3>Works with the AI you pick</h3>
+              <p class="feature__body">Thataway is not tied to one company's AI. Pick Claude Code, Codex, or Ollama from a ready-made setup, or connect another compatible AI service.</p>
+            </div>
+            <div class="demo demo--menu" role="img" aria-label="Thataway's chat with its menu open, listing Claude Code, Codex and Ollama, with Claude Code ticked.">
+              <div class="demo__panel" aria-hidden="true">
+                <div class="demo__head">
+                  <b>TextEdit</b>
+                  <span class="demo__snippet">The Tenant shall be jointly and…</span>
+                  <span class="demo__conn demo__conn--open">Claude Code</span>
+                  <span class="demo__close">×</span>
+                </div>
+                <div class="demo__input">
+                  <span>Ask about this…</span>
+                  <i>↑</i>
+                </div>
+                <ul class="demo__menu">
+                  <li class="is-picked">Claude Code</li>
+                  <li>Codex</li>
+                  <li>Ollama</li>
+                  <li class="demo__rule">Settings…</li>
+                </ul>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
     </section>
@@ -137,12 +204,12 @@ Tests: 1 failed, 6 passed</pre>
           <li class="step">
             <span class="step__n">2</span>
             <h3>Click the element</h3>
-            <p>The panel opens beside it with the cursor ready. You do not switch apps or paste anything.</p>
+            <p>A small chat opens beside it, ready for you to type. You do not switch apps or paste anything.</p>
           </li>
           <li class="step">
             <span class="step__n">3</span>
             <h3>Ask your question</h3>
-            <p>Type it and press <kbd>Return</kbd>. The reply appears in place. Press <kbd>Esc</kbd> to close the panel.</p>
+            <p>Type it and press <kbd>Return</kbd>. The answer appears right there. Press <kbd>Esc</kbd> to close the chat.</p>
           </li>
         </ol>
         <p class="note">You can change the shortcut in Settings.</p>
@@ -151,67 +218,85 @@ Tests: 1 failed, 6 passed</pre>
 
     <section class="section section--band" id="connections" aria-labelledby="connections-title">
       <div class="wrap">
-        <h2 id="connections-title">Two kinds of connection</h2>
-        <p class="lede">A connection is where your question goes. You add connections in Settings and switch between them from the panel.</p>
+        <h2 id="connections-title">Use the AI you already have</h2>
+        <p class="lede">You choose where your question goes in Settings, and you can switch from the chat at any time.</p>
         <div class="pair">
           <article class="card">
-            <p class="label">API</p>
-            <h3>Any OpenAI-compatible endpoint</h3>
-            <p>Give it a base URL, a model, and a key. The key is stored in the Keychain.</p>
+            <p class="label">Ready-made</p>
+            <h3>Claude Code, Codex, or Ollama</h3>
+            <p>If you already use one of these, pick it in Settings. Ollama runs AI on your own Mac, so your question stays on your computer.</p>
           </article>
           <article class="card">
-            <p class="label">Command</p>
-            <h3>Any shell command</h3>
-            <p>Thataway writes the prompt to stdin and streams stdout into the panel. Commands run with the environment of your login shell, so tools installed by Homebrew or nvm are found.</p>
+            <p class="label">Your own</p>
+            <h3>Any other AI service or tool</h3>
+            <p>For the technical: add any OpenAI-compatible API with its address and key, or any command-line tool that takes a question and prints an answer.</p>
           </article>
         </div>
-        <p class="presets"><span>Presets in Settings</span><b>Claude Code</b><b>Codex</b><b>Ollama</b></p>
         <ul class="facts">
-          <li><h3>One destination</h3><p>Your question goes only to the connection you picked.</p></li>
-          <li><h3>Keys in the Keychain</h3><p>Each API key is stored in the macOS Keychain.</p></li>
-          <li><h3>No saved history</h3><p>Thataway keeps no chat history after the panel closes.</p></li>
+          <li><h3>One destination</h3><p>Your question goes only to the AI you picked.</p></li>
+          <li><h3>Keys in the Keychain</h3><p>The key for your AI service is stored in the macOS Keychain, the same place your Mac keeps passwords.</p></li>
+          <li><h3>No saved history</h3><p>Thataway keeps no chat history after you close the chat.</p></li>
         </ul>
       </div>
     </section>
 
     <section class="section" id="speed" aria-labelledby="speed-title">
       <div class="wrap">
-        <h2 id="speed-title">Measured speed of the overlay and panel</h2>
+        <h2 id="speed-title">The chat opens in 22 milliseconds</h2>
         <div class="proof">
           <div class="stat">
             <p class="stat__n">12 ms</p>
-            <p class="stat__what">Shortcut to overlay visible, median.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
+            <p class="stat__what">From pressing the shortcut to seeing the outline.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
           </div>
           <div class="stat">
             <p class="stat__n">22 ms</p>
-            <p class="stat__what">Click to input ready, median.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
+            <p class="stat__what">From your click to a chat you can type in.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
           </div>
           <div class="stat">
             <p class="stat__n">0</p>
-            <p class="stat__what">Third-party dependencies. The app is native Swift and AppKit.<sup><a href="#source-2" aria-label="Source 2">2</a></sup></p>
+            <p class="stat__what">Code from other companies inside the app. Thataway is built only on what Apple ships with the Mac.<sup><a href="#source-2" aria-label="Source 2">2</a></sup></p>
           </div>
         </div>
         <ol class="sources">
-          <li id="source-1">Measured on one Mac running macOS 26 with OSSignposter. Time to the first word of a reply depends on your connection. <a class="link" href="https://github.com/airshiplabs/thataway#speed">Read the speed table in the README</a></li>
-          <li id="source-2">The package manifest lists no dependencies. <a class="link" href="https://github.com/airshiplabs/thataway/blob/main/Package.swift">Read Package.swift</a></li>
+          <li id="source-1">Typical (median) times, measured on one Mac running macOS 26. How soon the answer starts depends on the AI you use. <a class="link" href="https://github.com/airshiplabs/thataway#speed">Read the speed table in the README</a></li>
+          <li id="source-2">The app's package file lists no outside code. <a class="link" href="https://github.com/airshiplabs/thataway/blob/main/Package.swift">Read Package.swift</a></li>
         </ol>
       </div>
     </section>
 
     <section class="section section--band" id="price" aria-labelledby="price-title">
-      <div class="wrap price">
-        <div class="price__copy">
-          <h2 id="price-title">Thataway costs nothing</h2>
-          <p class="price__n">$0</p>
-          <p class="lede">It is free and open source under the MIT license. There is no prebuilt download yet, so you build it from source with one command.</p>
-          <a class="btn btn--primary" href="https://github.com/airshiplabs/thataway">Get the source on GitHub</a>
+      <div class="wrap">
+        <h2 id="price-title">Free today, with Pro to come</h2>
+        <div class="plans">
+          <article class="plan">
+            <h3>Free</h3>
+            <p class="plan__n">$0</p>
+            <p class="plan__what">Use Thataway with an AI you already have.</p>
+            <ul class="plan__list">
+              <li>Ready-made setups for Claude Code, Codex, and Ollama</li>
+              <li>Or bring your own AI service</li>
+              <li>Open source, so anyone can read the code</li>
+            </ul>
+            <a class="btn btn--primary" href="https://github.com/airshiplabs/thataway">Get the source on GitHub</a>
+          </article>
+          <article class="plan plan--soon">
+            <h3>Pro <span class="badge">Coming soon</span></h3>
+            <p class="plan__n plan__n--quiet">Price to be announced</p>
+            <p class="plan__what">For people who want it to work with nothing to connect.</p>
+            <ul class="plan__list">
+              <li>Thataway's own AI, built in</li>
+              <li>Paid features on top of everything in Free</li>
+            </ul>
+          </article>
         </div>
-        <div class="price__build">
-          <h3>Build and run</h3>
+        <div class="build">
+          <div>
+            <h3>Get Free today</h3>
+            <p class="note">There is no download button yet. For now you build the app yourself with these three commands. You need macOS 14 or later and Apple's free Xcode command line tools. The build signs the app with your Apple Development identity.</p>
+          </div>
           <pre class="shell"><code>git clone https://github.com/airshiplabs/thataway.git
 cd thataway
 make run</code></pre>
-          <p class="note">You need macOS 14 or later and the Xcode command line tools. The build signs the app with your Apple Development identity.</p>
         </div>
       </div>
     </section>
