@@ -195,9 +195,9 @@ final class ElementReader: @unchecked Sendable {
         return list.compactMap { info in
             guard
                 let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-                pid != ownPID,
                 let layer = info[kCGWindowLayer as String] as? Int,
                 (0..<Self.firstLayerAboveAppWindows).contains(layer),
+                OwnWindows.isPointable(ownerPID: pid, ownPID: ownPID, layer: layer),
                 let alpha = info[kCGWindowAlpha as String] as? Double,
                 alpha > 0.01,
                 let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,

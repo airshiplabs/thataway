@@ -1,4 +1,5 @@
 import AppKit
+import ThatawayCore
 @preconcurrency import ScreenCaptureKit
 
 enum Screenshotter {
@@ -21,8 +22,10 @@ enum Screenshotter {
             let ownPID = ProcessInfo.processInfo.processIdentifier
             let filter = SCContentFilter(
                 display: display,
-                excludingApplications: content.applications.filter { $0.processID == ownPID },
-                exceptingWindows: []
+                excludingWindows: content.windows.filter { window in
+                    guard let owner = window.owningApplication?.processID else { return false }
+                    return !OwnWindows.isPointable(ownerPID: owner, ownPID: ownPID, layer: window.windowLayer)
+                }
             )
             let pixelsPerPoint = CGFloat(filter.pointPixelScale)
             let longest = max(visible.width, visible.height) * pixelsPerPoint
