@@ -49,6 +49,13 @@ final class AppState {
             Log.app.error("could not read connections: \(error.localizedDescription, privacy: .public)")
             settings = ConnectionSettings()
         }
+        if let old = UserDefaults(suiteName: LegacyDefaults.oldBundleIdentifier) {
+            LegacyDefaults.copyMissing(
+                [Self.hotKeyDefaultsKey, Self.askHotKeyDefaultsKey],
+                from: old,
+                to: .standard
+            )
+        }
         hotKey = UserDefaults.standard.data(forKey: Self.hotKeyDefaultsKey)
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standard
         askHotKey = UserDefaults.standard.data(forKey: Self.askHotKeyDefaultsKey)
