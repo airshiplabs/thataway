@@ -2,6 +2,8 @@
 
 Point at anything on your Mac and ask about it.
 
+Website: <https://thataway.ai>
+
 Press a shortcut, hover something in any app, and click. A small chat panel
 opens next to it. Your question goes to the model or command you chose, along
 with the text you pointed at. The app you pointed at stays in front.
