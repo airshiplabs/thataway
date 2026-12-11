@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Thataway hero lab</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <style>
+    .lab {
+      position: fixed; right: 16px; bottom: 16px; z-index: 40;
+      display: grid; gap: 12px; width: min(300px, calc(100vw - 32px)); padding: 16px;
+      border: 1px solid var(--line); border-radius: var(--radius);
+      background: var(--surface); color: var(--ink); font-size: 0.875rem;
+    }
+    .lab[hidden] { display: none; }
+    .lab label { display: grid; gap: 4px; }
+    .lab output { color: var(--muted); font-family: var(--mono); }
+    .lab input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .lab input[type="number"], .lab select {
+      min-height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+      background: var(--bg); color: var(--ink); font: inherit;
+    }
+    .lab__row { display: flex; justify-content: space-between; align-items: baseline; }
+    .lab-hero .hero__body { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
+    @media (max-width: 960px) { .lab-hero .hero__body { grid-template-columns: minmax(0, 1fr); min-height: 100svh; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero lab-hero">
+      <canvas class="hero__canvas" aria-hidden="true"></canvas>
+      <span class="hero__scrim" aria-hidden="true"></span>
+      <div class="wrap hero__body">
+        <div class="hero__copy">
+          <p class="hero__brand">Mac menu-bar app</p>
+          <h1>Point at anything. Ask any AI.</h1>
+          <p class="hero__sub">A small chat opens right beside what you clicked, in any app on your Mac. It works with the AI you choose, including Claude Code, Codex, and Ollama.</p>
+          <div class="hero__actions">
+            <span class="btn btn--primary">Get the source on GitHub</span>
+            <span class="btn btn--plain">See how it works</span>
+          </div>
+          <p class="hero__fact">Free and open source. Needs macOS 14 or later.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <form class="lab" aria-label="Hero controls">
+    <label>
+      <span class="lab__row"><span>Seed</span></span>
+      <input type="number" name="seed" min="0" step="1">
+    </label>
+    <label>
+      <span class="lab__row"><span>Speed</span><output name="speedOut"></output></span>
+      <input type="range" name="speed" min="0.2" max="3" step="0.1">
+    </label>
+    <label>
+      <span class="lab__row"><span>Line count</span><output name="countOut"></output></span>
+      <input type="range" name="count" min="200" max="6000" step="100">
+    </label>
+    <label>
+      <span class="lab__row"><span>Highlight colour</span></span>
+      <select name="highlight"></select>
+    </label>
+  </form>
+
+  <script type="module">
+    import { createFlow, HERO_SEED, LINES_DESKTOP, COLOUR_TOKENS } from './assets/hero-flow.js';
+
+    const query = new URLSearchParams(location.search);
+    const form = document.querySelector('.lab');
+    const state = {
+      seed: Number(query.get('seed') ?? HERO_SEED),
+      speed: Number(query.get('speed') ?? 1),
+      count: Number(query.get('count') ?? LINES_DESKTOP),
+      highlight: COLOUR_TOKENS.includes(query.get('colour')) ? query.get('colour') : COLOUR_TOKENS[0],
+    };
+    if (query.has('bare')) form.hidden = true;
+
+    for (const token of COLOUR_TOKENS) {
+      form.highlight.append(new Option(token, token));
+    }
+    form.seed.value = state.seed;
+    form.speed.value = state.speed;
+    form.count.value = state.count;
+    form.highlight.value = state.highlight;
+
+    const flow = createFlow(document.querySelector('.hero__canvas'), state);
+    flow.start();
+
+    const show = () => {
+      form.speedOut.value = `${state.speed.toFixed(1)}×`;
+      form.countOut.value = String(state.count);
+    };
+    show();
+
+    form.addEventListener('input', () => {
+      state.seed = Math.max(0, Math.floor(Number(form.seed.value) || 0));
+      state.speed = Number(form.speed.value);
+      state.count = Number(form.count.value);
+      state.highlight = form.highlight.value;
+      show();
+      flow.update(state);
+    });
+    form.addEventListener('submit', (event) => event.preventDefault());
+  </script>
+</body>
+</html>
