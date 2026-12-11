@@ -31,6 +31,16 @@ another one, set `THATAWAY_SIGN_IDENTITY`. With no identity the script stops
 and tells you why. macOS ties the Accessibility grant to the code signature,
 so an ad hoc signature loses the grant on every build.
 
+If you have no "Apple Development" identity, run this once before `make run`:
+
+```sh
+scripts/dev-cert.sh
+```
+
+It creates a self-signed certificate named "Thataway Dev" in its own keychain,
+and `scripts/bundle.sh` signs with it from then on. The header of the script
+says how to remove it.
+
 ## Permissions
 
 Open Settings from the menu-bar icon. It shows both grants and links to the
