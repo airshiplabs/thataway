@@ -13,6 +13,7 @@ struct HoverTarget: Sendable {
     let topLeftFrame: CGRect
     let role: String?
     let snippet: String?
+    var paragraph: String?
 }
 
 enum HoverResult: Sendable {
@@ -35,6 +36,8 @@ final class ElementReader: @unchecked Sendable {
     private static let depthLimit = 15
     private static let emptyLeafParentLimit = 3
     private static let firstLayerAboveAppWindows = 20
+    private static let paragraphSearchRadius = 2000
+    private static let snippetChildLimit = 6
 
     private let queue = DispatchQueue(label: "ai.thataway.element-reader", qos: .userInteractive)
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -58,6 +61,9 @@ final class ElementReader: @unchecked Sendable {
 
     func parent(of target: HoverTarget) async -> HoverTarget? {
         await onQueue {
+            if target.paragraph != nil {
+                return self.describe(target.element.element, pid: target.pid)
+            }
             guard
                 let parent = self.element(target.element.element, kAXParentAttribute),
                 let described = self.describe(parent, pid: target.pid),
@@ -80,7 +86,7 @@ final class ElementReader: @unchecked Sendable {
                 windowTitle: window.flatMap { self.string($0, kAXTitleAttribute) },
                 documentURL: window.flatMap { self.string($0, kAXDocumentAttribute) },
                 role: self.string(element, kAXRoleDescriptionAttribute) ?? target.role,
-                text: self.readableText(of: element)
+                text: target.paragraph ?? self.readableText(of: element)
             )
         }
     }
@@ -104,7 +110,58 @@ final class ElementReader: @unchecked Sendable {
         guard error == .success, let found, let target = describe(found, pid: window.pid) else {
             return .nothing
         }
-        return .target(target)
+        return .target(paragraphTarget(in: target, at: point) ?? target)
+    }
+
+    private func paragraphTarget(in target: HoverTarget, at point: CGPoint) -> HoverTarget? {
+        guard target.role == kAXTextAreaRole else { return nil }
+        let element = target.element.element
+        var location = point
+        guard
+            let position = AXValueCreate(.cgPoint, &location),
+            let hit = range(parameterized(element, kAXRangeForPositionParameterizedAttribute, position)),
+            let characterCount = copy(element, kAXNumberOfCharactersAttribute) as? Int,
+            characterCount > 0
+        else { return nil }
+
+        let searchStart = max(0, hit.location - Self.paragraphSearchRadius)
+        let searchEnd = min(characterCount, hit.location + Self.paragraphSearchRadius)
+        var search = CFRange(location: searchStart, length: searchEnd - searchStart)
+        guard
+            let searchValue = AXValueCreate(.cfRange, &search),
+            let nearby = parameterized(element, kAXStringForRangeParameterizedAttribute, searchValue) as? NSString,
+            nearby.length > 0
+        else { return nil }
+
+        let hitInNearby = min(max(hit.location - searchStart, 0), nearby.length - 1)
+        let paragraphRange = nearby.paragraphRange(for: NSRange(location: hitInNearby, length: 0))
+        let paragraph = nearby.substring(with: paragraphRange)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let paragraphWithLineEnd = nearby.substring(with: paragraphRange) as NSString
+        let lineEndLength = paragraphWithLineEnd.length
+            - paragraphWithLineEnd.rangeOfCharacter(from: CharacterSet.newlines.inverted, options: .backwards).upperBound
+        var absolute = CFRange(
+            location: searchStart + paragraphRange.location,
+            length: paragraphRange.length - lineEndLength
+        )
+        var bounds = CGRect.zero
+        guard
+            !paragraph.isEmpty,
+            let absoluteValue = AXValueCreate(.cfRange, &absolute),
+            let boundsValue = parameterized(element, kAXBoundsForRangeParameterizedAttribute, absoluteValue)
+                .flatMap(axValue),
+            AXValueGetValue(boundsValue, .cgRect, &bounds),
+            !bounds.intersection(target.topLeftFrame).isEmpty
+        else { return nil }
+
+        return HoverTarget(
+            element: target.element,
+            pid: target.pid,
+            topLeftFrame: bounds.intersection(target.topLeftFrame),
+            role: target.role,
+            snippet: TextFlattening.snippet(paragraph, limit: 48),
+            paragraph: paragraph
+        )
     }
 
     private func appElement(for pid: pid_t) -> AXUIElement {
@@ -172,6 +229,8 @@ final class ElementReader: @unchecked Sendable {
         let text = [values[3], values[4], values[5]]
             .compactMap { $0 as? String }
             .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            ?? ownText(of: element)
+            ?? firstChildText(of: element)
         return HoverTarget(
             element: AXElementBox(element: element),
             pid: pid,
@@ -179,6 +238,18 @@ final class ElementReader: @unchecked Sendable {
             role: values[0] as? String,
             snippet: text.map { TextFlattening.snippet($0, limit: 48) }
         )
+    }
+
+    private func ownText(of element: AXUIElement) -> String? {
+        [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
+            .lazy
+            .compactMap { self.string(element, $0) }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private func firstChildText(of element: AXUIElement) -> String? {
+        guard let children = copy(element, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
+        return children.prefix(Self.snippetChildLimit).lazy.compactMap(ownText).first
     }
 
     private func readableText(of element: AXUIElement) -> String? {
@@ -224,6 +295,29 @@ final class ElementReader: @unchecked Sendable {
             return nil
         }
         return value
+    }
+
+    private func parameterized(
+        _ element: AXUIElement,
+        _ attribute: String,
+        _ parameter: CFTypeRef
+    ) -> CFTypeRef? {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyParameterizedAttributeValue(
+            element,
+            attribute as CFString,
+            parameter,
+            &value
+        )
+        return error == .success ? value : nil
+    }
+
+    private func range(_ value: CFTypeRef?) -> CFRange? {
+        var result = CFRange()
+        guard let value, let boxed = axValue(value), AXValueGetValue(boxed, .cfRange, &result) else {
+            return nil
+        }
+        return result
     }
 
     private func string(_ element: AXUIElement, _ attribute: String) -> String? {

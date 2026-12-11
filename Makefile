@@ -4,7 +4,7 @@ app:
 	scripts/bundle.sh
 
 run: app stop
-	open build/Thataway.app
+	until open build/Thataway.app 2>/dev/null; do sleep 0.2; done
 
 stop:
 	-pkill -x Thataway

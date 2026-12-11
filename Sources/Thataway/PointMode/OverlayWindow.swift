@@ -47,9 +47,9 @@ final class OverlayView: NSView {
 
     private static let dragThreshold: CGFloat = 4
     private let outlineLayer = CAShapeLayer()
-    private let chipLayer = CALayer()
-    private let chipIconLayer = CALayer()
-    private let chipTextLayer = CATextLayer()
+    private let chipView = NSView()
+    private let chipIcon = NSImageView()
+    private let chipLabel = NSTextField(labelWithString: "")
     private var dragStart: CGPoint?
     private var isDragging = false
 
@@ -58,18 +58,25 @@ final class OverlayView: NSView {
         wantsLayer = true
         outlineLayer.lineWidth = 2
         outlineLayer.isHidden = true
-        chipLayer.cornerRadius = 9
-        chipLayer.borderWidth = 0.5
-        chipLayer.shadowOpacity = 0.18
-        chipLayer.shadowRadius = 6
-        chipLayer.shadowOffset = CGSize(width: 0, height: -2)
-        chipLayer.isHidden = true
-        chipTextLayer.truncationMode = .end
-        chipLayer.addSublayer(chipIconLayer)
-        chipLayer.addSublayer(chipTextLayer)
         layer?.addSublayer(outlineLayer)
-        layer?.addSublayer(chipLayer)
+
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.2)
+        shadow.shadowBlurRadius = 6
+        shadow.shadowOffset = CGSize(width: 0, height: -2)
+        chipView.wantsLayer = true
+        chipView.shadow = shadow
+        chipView.layer?.cornerRadius = 9
+        chipView.layer?.borderWidth = 0.5
+        chipView.isHidden = true
+        chipLabel.lineBreakMode = .byTruncatingTail
+        chipLabel.maximumNumberOfLines = 1
+        chipView.addSubview(chipIcon)
+        chipView.addSubview(chipLabel)
+        addSubview(chipView)
     }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { self }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -128,7 +135,11 @@ final class OverlayView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        delegate?.overlayScrolled(deltaY: event.scrollingDeltaY)
+        let pointsPerWheelNotch: CGFloat = 24
+        let points = event.hasPreciseScrollingDeltas
+            ? event.scrollingDeltaY
+            : event.scrollingDeltaY * pointsPerWheelNotch
+        delegate?.overlayScrolled(deltaY: points)
     }
 
     func show(appKitRect: CGRect?, chip: OverlayChip?) {
@@ -138,7 +149,7 @@ final class OverlayView: NSView {
 
         guard let appKitRect, let window else {
             outlineLayer.isHidden = true
-            chipLayer.isHidden = true
+            chipView.isHidden = true
             return
         }
         let local = convert(window.convertFromScreen(appKitRect), from: nil)
@@ -154,14 +165,13 @@ final class OverlayView: NSView {
         outlineLayer.isHidden = false
 
         guard let chip else {
-            chipLayer.isHidden = true
+            chipView.isHidden = true
             return
         }
         layoutChip(chip, above: local)
     }
 
     private func layoutChip(_ chip: OverlayChip, above outline: CGRect) {
-        let scale = window?.backingScaleFactor ?? 2
         let text = NSMutableAttributedString(
             string: chip.title,
             attributes: [
@@ -178,27 +188,31 @@ final class OverlayView: NSView {
                 ]
             ))
         }
+        chipLabel.attributedStringValue = text
+        chipIcon.image = chip.icon
+
         let padding: CGFloat = 8
+        let height: CGFloat = 26
         let iconSide: CGFloat = chip.icon == nil ? 0 : 16
         let iconGap: CGFloat = chip.icon == nil ? 0 : 6
-        let textWidth = min(ceil(text.size().width) + 2, 320)
-        let size = CGSize(width: padding * 2 + iconSide + iconGap + textWidth, height: 26)
+        let labelSize = chipLabel.fittingSize
+        let labelWidth = min(ceil(labelSize.width), 320)
+        let size = CGSize(width: padding * 2 + iconSide + iconGap + labelWidth, height: height)
         var origin = CGPoint(x: outline.minX - 2, y: outline.maxY + 8)
         if origin.y + size.height > bounds.maxY - 4 { origin.y = outline.maxY - size.height - 6 }
         origin.x = max(4, min(origin.x, bounds.maxX - size.width - 4))
 
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            chipLayer.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            chipLayer.borderColor = NSColor.separatorColor.cgColor
-            chipTextLayer.string = text
-        }
-        chipLayer.frame = CGRect(origin: origin, size: size)
-        chipIconLayer.frame = CGRect(x: padding, y: 5, width: iconSide, height: iconSide)
-        chipIconLayer.contents = chip.icon?.layerContents(forContentsScale: scale)
-        chipIconLayer.contentsScale = scale
-        chipTextLayer.frame = CGRect(x: padding + iconSide + iconGap, y: 5, width: textWidth, height: 16)
-        chipTextLayer.contentsScale = scale
-        chipLayer.isHidden = false
+        chipView.layer?.backgroundColor = resolved(.windowBackgroundColor)
+        chipView.layer?.borderColor = resolved(.separatorColor)
+        chipView.frame = CGRect(origin: origin, size: size)
+        chipIcon.frame = CGRect(x: padding, y: (height - iconSide) / 2, width: iconSide, height: iconSide)
+        chipLabel.frame = CGRect(
+            x: padding + iconSide + iconGap,
+            y: (height - labelSize.height) / 2,
+            width: labelWidth,
+            height: labelSize.height
+        )
+        chipView.isHidden = false
     }
 
     private func resolved(_ color: NSColor) -> CGColor {

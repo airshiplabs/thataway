@@ -60,6 +60,19 @@ final class ChatPanel: NSPanel {
 @MainActor
 final class ChatPanelController {
     private static let tallestPanel: CGFloat = ChatView.tallestTranscript + 160
+    private static let cornerRadius: CGFloat = 20
+
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        return mask
+    }
 
     private var panel: ChatPanel?
     private var model: ChatViewModel?
@@ -89,10 +102,9 @@ final class ChatPanelController {
         background.material = .popover
         background.blendingMode = .behindWindow
         background.state = .active
+        background.maskImage = Self.roundedMask(radius: Self.cornerRadius)
         background.wantsLayer = true
-        background.layer?.cornerRadius = 20
-        background.layer?.cornerCurve = .continuous
-        background.layer?.masksToBounds = true
+        background.layer?.cornerRadius = Self.cornerRadius
         background.layer?.borderWidth = 0.5
         background.layer?.borderColor = NSColor.separatorColor.cgColor
 
