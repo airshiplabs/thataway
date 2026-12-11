@@ -117,7 +117,6 @@ final class OverlayView: NSView {
     }
 
     private static let themedPointer: NSCursor = {
-        allowCursorChangesInBackground()
         let image = NSImage(size: NSSize(width: 22, height: 30), flipped: true) { _ in
             let arrow = NSBezierPath()
             arrow.move(to: NSPoint(x: 3, y: 3))
@@ -149,7 +148,7 @@ final class OverlayView: NSView {
         return NSCursor(image: image, hotSpot: NSPoint(x: 3, y: 3))
     }()
 
-    private static func allowCursorChangesInBackground() {
+    static func allowCursorChangesInBackground(_ allowed: Bool) {
         typealias DefaultConnection = @convention(c) () -> Int32
         typealias SetConnectionProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
         guard
@@ -161,7 +160,7 @@ final class OverlayView: NSView {
         }
         let connection = unsafeBitCast(defaultSymbol, to: DefaultConnection.self)()
         let status = unsafeBitCast(setSymbol, to: SetConnectionProperty.self)(
-            connection, connection, "SetsCursorInBackground" as CFString, kCFBooleanTrue
+            connection, connection, "SetsCursorInBackground" as CFString, allowed ? kCFBooleanTrue : kCFBooleanFalse
         )
         if status != 0 {
             Log.app.error("SetsCursorInBackground failed: \(status, privacy: .public)")

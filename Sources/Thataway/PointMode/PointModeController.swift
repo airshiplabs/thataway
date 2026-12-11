@@ -53,6 +53,7 @@ final class PointModeController: OverlayViewDelegate {
         }
         escapeToken = try? HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
         watch.stop()
+        OverlayView.allowCursorChangesInBackground(true)
         overlays.first?.overlayView.showThemedPointer()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.overlays.first?.overlayView.showThemedPointer()
@@ -63,6 +64,7 @@ final class PointModeController: OverlayViewDelegate {
     func stop() {
         overlays.forEach { $0.orderOut(nil) }
         NSCursor.arrow.set()
+        OverlayView.allowCursorChangesInBackground(false)
         overlays = []
         if let escapeToken { HotKeyCenter.shared.unregister(escapeToken) }
         escapeToken = nil
