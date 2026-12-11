@@ -12,6 +12,12 @@ struct KeyCombo: Codable, Equatable, Sendable {
         display: "⌃⌥Space"
     )
 
+    static let standardAsk = KeyCombo(
+        keyCode: UInt32(kVK_Space),
+        carbonModifiers: UInt32(controlKey | optionKey | shiftKey),
+        display: "⌃⌥⇧Space"
+    )
+
     static let escape = KeyCombo(keyCode: UInt32(kVK_Escape), carbonModifiers: 0, display: "Esc")
 
     init(keyCode: UInt32, carbonModifiers: UInt32, display: String) {

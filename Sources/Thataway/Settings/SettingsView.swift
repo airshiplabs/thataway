@@ -55,9 +55,13 @@ struct SettingsView: View {
             }
 
             Section("Shortcut") {
-                HotKeyRecorder(appState: appState)
+                HotKeyRecorder(title: "Point mode", combo: $appState.hotKey)
                 if let hotKeyError = appState.hotKeyError {
                     Text(hotKeyError).font(.caption).foregroundStyle(.red)
+                }
+                HotKeyRecorder(title: "Ask without pointing", combo: $appState.askHotKey)
+                if let askHotKeyError = appState.askHotKeyError {
+                    Text(askHotKeyError).font(.caption).foregroundStyle(.red)
                 }
             }
 
@@ -116,12 +120,13 @@ private struct PermissionRow: View {
 }
 
 private struct HotKeyRecorder: View {
-    @Bindable var appState: AppState
+    let title: String
+    @Binding var combo: KeyCombo
     @State private var monitor: Any?
 
     var body: some View {
-        LabeledContent("Point mode") {
-            Button(monitor == nil ? appState.hotKey.display : "Press a shortcut…") {
+        LabeledContent(title) {
+            Button(monitor == nil ? combo.display : "Press a shortcut…") {
                 if monitor == nil { startRecording() } else { stopRecording() }
             }
         }
@@ -131,7 +136,7 @@ private struct HotKeyRecorder: View {
     private func startRecording() {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if Int(event.keyCode) != kVK_Escape, let combo = KeyCombo(event: event) {
-                appState.hotKey = combo
+                self.combo = combo
             }
             stopRecording()
             return nil
