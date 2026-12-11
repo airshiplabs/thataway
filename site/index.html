@@ -45,14 +45,13 @@
       <span class="hero__scrim" aria-hidden="true"></span>
       <div class="wrap hero__body">
         <div class="hero__copy">
-          <p class="hero__brand">Mac menu-bar app</p>
           <h1 id="hero-title">Point at anything. Ask any AI.</h1>
           <p class="hero__sub">A small chat opens right beside what you clicked, in any app on your Mac. It works with the AI you choose, including Claude Code, Codex, and Ollama.</p>
           <div class="hero__actions">
             <a class="btn btn--primary" href="https://github.com/airshiplabs/thataway">Get the source on GitHub</a>
             <a class="btn btn--plain" href="#how">See how it works</a>
           </div>
-          <p class="hero__fact">Free and open source. Needs macOS 14 or later.</p>
+          <p class="hero__fact">Free and open source.</p>
         </div>
 
         <div class="demo" role="img" aria-label="A lease agreement open in TextEdit with one sentence outlined, and Thataway's chat open beside it explaining that sentence.">
@@ -98,7 +97,6 @@ of the end of the tenancy.</span></pre>
         <div class="shots">
           <article class="shot">
             <div class="shot__text">
-              <p class="label">See</p>
               <h3>Reads what you point at</h3>
               <p class="feature__body">Thataway shows the AI what you pointed at: the words, a picture of it, and which app and window it is in. You do not have to explain what you are looking at.</p>
             </div>
@@ -125,7 +123,6 @@ in ice water.</span>
           </article>
           <article class="shot">
             <div class="shot__text">
-              <p class="label">Stay</p>
               <h3>Opens the chat beside your work</h3>
               <p class="feature__body">The chat opens next to what you clicked, ready for you to type. The answer appears right there, and follow-up questions remember what you pointed at. Your app stays in front the whole time.</p>
             </div>
@@ -163,7 +160,6 @@ Energy used            $48.10
           </article>
           <article class="shot">
             <div class="shot__text">
-              <p class="label">Choose</p>
               <h3>Works with the AI you pick</h3>
               <p class="feature__body">Thataway is not tied to one company's AI. Pick Claude Code, Codex, or Ollama from a ready-made setup, or connect another compatible AI service.</p>
             </div>
@@ -222,12 +218,10 @@ Energy used            $48.10
         <p class="lede">You choose where your question goes in Settings, and you can switch from the chat at any time.</p>
         <div class="pair">
           <article class="card">
-            <p class="label">Ready-made</p>
             <h3>Claude Code, Codex, or Ollama</h3>
             <p>If you already use one of these, pick it in Settings. Ollama runs AI on your own Mac, so your question stays on your computer.</p>
           </article>
           <article class="card">
-            <p class="label">Your own</p>
             <h3>Any other AI service or tool</h3>
             <p>For the technical: add any OpenAI-compatible API with its address and key, or any command-line tool that takes a question and prints an answer.</p>
           </article>
@@ -258,7 +252,7 @@ Energy used            $48.10
           </div>
         </div>
         <ol class="sources">
-          <li id="source-1">Typical (median) times, measured on one Mac running macOS 26. How soon the answer starts depends on the AI you use. <a class="link" href="https://github.com/airshiplabs/thataway#speed">Read the speed table in the README</a></li>
+          <li id="source-1">Typical (median) times. How soon the answer starts depends on the AI you use. <a class="link" href="https://github.com/airshiplabs/thataway#speed">Read the speed table in the README</a></li>
           <li id="source-2">The app's package file lists no outside code. <a class="link" href="https://github.com/airshiplabs/thataway/blob/main/Package.swift">Read Package.swift</a></li>
         </ol>
       </div>
@@ -266,7 +260,7 @@ Energy used            $48.10
 
     <section class="section section--band" id="price" aria-labelledby="price-title">
       <div class="wrap">
-        <h2 id="price-title">Free today, with Pro to come</h2>
+        <h2 id="price-title">Free, with Pro coming soon</h2>
         <div class="plans">
           <article class="plan">
             <h3>Free</h3>
@@ -291,8 +285,8 @@ Energy used            $48.10
         </div>
         <div class="build">
           <div>
-            <h3>Get Free today</h3>
-            <p class="note">There is no download button yet. For now you build the app yourself with these three commands. You need macOS 14 or later and Apple's free Xcode command line tools. The build signs the app with your Apple Development identity.</p>
+            <h3>Build it from source</h3>
+            <p class="note">These three commands build and run the app. You need Apple's free Xcode command line tools.</p>
           </div>
           <pre class="shell"><code>git clone https://github.com/airshiplabs/thataway.git
 cd thataway
