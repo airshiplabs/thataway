@@ -36,6 +36,7 @@ final class OverlayWindow: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         contentView = overlayView
         setFrame(screen.frame, display: false)
+        overlayView.trackPointer()
     }
 
     override var canBecomeKey: Bool { false }
@@ -54,7 +55,12 @@ final class OverlayView: NSView {
     weak var delegate: OverlayViewDelegate?
 
     private static let dragThreshold: CGFloat = 4
+    private static let markerDiameter: CGFloat = 22
     private let outlineLayer = CAShapeLayer()
+    private let markerLayer = CALayer()
+    private let markerEdge = CAShapeLayer()
+    private let markerGradient = CAGradientLayer()
+    private let markerRingMask = CAShapeLayer()
     private let chipView = NSView()
     private let chipIcon = NSImageView()
     private let chipLabel = NSTextField(labelWithString: "")
@@ -82,6 +88,34 @@ final class OverlayView: NSView {
         chipView.addSubview(chipIcon)
         chipView.addSubview(chipLabel)
         addSubview(chipView)
+
+        let side = Self.markerDiameter
+        let ring = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 2.5, dy: 2.5), transform: nil)
+        markerEdge.path = ring
+        markerEdge.fillColor = nil
+        markerEdge.strokeColor = CGColor(gray: 1, alpha: 1)
+        markerEdge.lineWidth = 5
+        markerRingMask.path = ring
+        markerRingMask.fillColor = nil
+        markerRingMask.strokeColor = CGColor(gray: 1, alpha: 1)
+        markerRingMask.lineWidth = 3
+        markerGradient.colors = [
+            CGColor(srgbRed: 1.0, green: 0.72, blue: 0.22, alpha: 1),
+            CGColor(srgbRed: 1.0, green: 0.42, blue: 0.24, alpha: 1),
+            CGColor(srgbRed: 0.93, green: 0.22, blue: 0.38, alpha: 1),
+        ]
+        markerGradient.locations = [0, 0.55, 1]
+        markerGradient.startPoint = CGPoint(x: 0, y: 0)
+        markerGradient.endPoint = CGPoint(x: 1, y: 1)
+        markerGradient.mask = markerRingMask
+        for sublayer in [markerEdge, markerGradient, markerRingMask] as [CALayer] {
+            sublayer.frame = CGRect(x: 0, y: 0, width: side, height: side)
+        }
+        markerLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        markerLayer.addSublayer(markerEdge)
+        markerLayer.addSublayer(markerGradient)
+        markerLayer.isHidden = true
+        layer?.addSublayer(markerLayer)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { self }
@@ -96,7 +130,7 @@ final class OverlayView: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
-            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
             owner: self
         ))
     }
@@ -104,7 +138,38 @@ final class OverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseMoved(with event: NSEvent) {
+        trackPointer()
         delegate?.overlayPointerMoved()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        trackPointer()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        trackPointer()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        let scale = window?.backingScaleFactor ?? 2
+        for sublayer in [markerLayer, markerEdge, markerGradient, markerRingMask] as [CALayer] {
+            sublayer.contentsScale = scale
+        }
+    }
+
+    func trackPointer() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        let pointer = NSEvent.mouseLocation
+        guard let window, window.frame.contains(pointer) else {
+            markerLayer.isHidden = true
+            return
+        }
+        markerLayer.position = convert(window.convertPoint(fromScreen: pointer), from: nil)
+        markerLayer.isHidden = false
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -113,6 +178,7 @@ final class OverlayView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        trackPointer()
         guard let dragStart else { return }
         let current = NSEvent.mouseLocation
         if !isDragging, hypot(current.x - dragStart.x, current.y - dragStart.y) < Self.dragThreshold {
