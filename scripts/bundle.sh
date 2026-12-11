@@ -29,6 +29,7 @@ rm -rf "$app"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
 cp "$binary" "${app}/Contents/MacOS/Thataway"
 cp "${root}/Resources/Info.plist" "${app}/Contents/Info.plist"
+cp "${root}/Resources/AppIcon.icns" "${app}/Contents/Resources/AppIcon.icns"
 
 codesign --force --sign "$identity" --identifier ai.thataway.Thataway "$app"
 codesign --verify --strict "$app"
