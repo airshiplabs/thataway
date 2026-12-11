@@ -1,0 +1,28 @@
+import Foundation
+import os
+
+enum Log {
+    static let subsystem = "ai.thataway.Thataway"
+    static let app = Logger(subsystem: subsystem, category: "app")
+    static let timing = Logger(subsystem: subsystem, category: "timing")
+    static let signposter = OSSignposter(subsystem: subsystem, category: "timing")
+}
+
+struct Stopwatch {
+    private let name: StaticString
+    private let start = ContinuousClock.now
+    private let state: OSSignpostIntervalState
+
+    init(_ name: StaticString) {
+        self.name = name
+        self.state = Log.signposter.beginInterval(name)
+    }
+
+    func stop() {
+        Log.signposter.endInterval(name, state)
+        let elapsed = ContinuousClock.now - start
+        let milliseconds = Double(elapsed.components.attoseconds) / 1e15
+            + Double(elapsed.components.seconds) * 1000
+        Log.timing.notice("\(String(describing: name), privacy: .public) \(milliseconds, format: .fixed(precision: 2)) ms")
+    }
+}
