@@ -32,7 +32,7 @@ public struct CommandConnection: Connection {
         wait "$child"
         """
 
-    public func reply(to request: ChatRequest) -> AsyncThrowingStream<String, Error> {
+    public func reply(to request: ChatRequest) -> AsyncThrowingStream<ReplyEvent, Error> {
         AsyncThrowingStream { continuation in
             let run = Run(connection: self, request: request, continuation: continuation)
             continuation.onTermination = { _ in run.cancel() }
@@ -44,7 +44,7 @@ public struct CommandConnection: Connection {
 private final class Run: @unchecked Sendable {
     private let connection: CommandConnection
     private let request: ChatRequest
-    private let continuation: AsyncThrowingStream<String, Error>.Continuation
+    private let continuation: AsyncThrowingStream<ReplyEvent, Error>.Continuation
     private let process = Process()
     private let lock = NSLock()
     private var cancelled = false
@@ -52,7 +52,7 @@ private final class Run: @unchecked Sendable {
     init(
         connection: CommandConnection,
         request: ChatRequest,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
+        continuation: AsyncThrowingStream<ReplyEvent, Error>.Continuation
     ) {
         self.connection = connection
         self.request = request
@@ -135,7 +135,7 @@ private final class Run: @unchecked Sendable {
             if data.isEmpty { break }
             guard decodeError == nil else { continue }
             do {
-                for piece in try decoder.consume(data) { continuation.yield(piece) }
+                for event in try decoder.consume(data) { continuation.yield(event) }
             } catch {
                 decodeError = error
                 process.terminate()
@@ -145,7 +145,7 @@ private final class Run: @unchecked Sendable {
         stderrDone.wait()
 
         if let decodeError { throw decodeError }
-        for piece in try decoder.finish() { continuation.yield(piece) }
+        for event in try decoder.finish() { continuation.yield(event) }
         let wasCancelled = lock.withLock { cancelled }
         if process.terminationStatus != 0, !wasCancelled {
             throw ConnectionError.commandFailed(

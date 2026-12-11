@@ -73,13 +73,18 @@ struct ChatView: View {
             Divider()
             Button("Settings…", action: model.onOpenSettings)
         } label: {
-            Text(model.appState.settings.selected?.name ?? "No connection")
+            Text(connectionTitle)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+    }
+
+    private var connectionTitle: String {
+        guard let selected = model.appState.settings.selected else { return "No connection" }
+        return selected.title(reportedModel: model.appState.reportedModels[selected.id])
     }
 
     private var transcript: some View {

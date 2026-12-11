@@ -52,8 +52,13 @@ public struct ChatRequest: Sendable, Equatable {
     }
 }
 
+public enum ReplyEvent: Sendable, Equatable {
+    case text(String)
+    case model(String)
+}
+
 public protocol Connection: Sendable {
-    func reply(to request: ChatRequest) -> AsyncThrowingStream<String, Error>
+    func reply(to request: ChatRequest) -> AsyncThrowingStream<ReplyEvent, Error>
 }
 
 public enum ConnectionError: LocalizedError, Equatable {

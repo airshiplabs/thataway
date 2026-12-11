@@ -23,7 +23,9 @@ import Testing
 
     private func collect(_ connection: CommandConnection, _ request: ChatRequest) async throws -> String {
         var output = ""
-        for try await piece in connection.reply(to: request) { output += piece }
+        for try await event in connection.reply(to: request) {
+            if case let .text(piece) = event { output += piece }
+        }
         return output
     }
 
@@ -49,7 +51,8 @@ import Testing
         var firstPieceAfter: Duration?
         var output = ""
         let slow = connection("cat >/dev/null; printf first; sleep 1; printf second")
-        for try await piece in slow.reply(to: request) {
+        for try await event in slow.reply(to: request) {
+            guard case let .text(piece) = event else { continue }
             if firstPieceAfter == nil { firstPieceAfter = clock.now - start }
             output += piece
         }
@@ -69,7 +72,7 @@ import Testing
 
     @Test func claudeStreamJSONYieldsOnlyTheTextDeltas() async throws {
         let lines = [
-            #"{"type":"system","subtype":"init"}"#,
+            #"{"type":"system","subtype":"init","model":"claude-test-1"}"#,
             #"{"type":"stream_event","event":{"type":"message_start"}}"#,
             #"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello "}}}"#,
             #"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"there"}}}"#,
@@ -123,19 +126,25 @@ import Testing
     @Test func wholeAssistantMessageIsUsedWhenNoPartialsWereSent() throws {
         var parser = ClaudeStreamJSON()
         let line = #"{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}"#
-        #expect(try parser.text(fromLine: line) == "done")
+        #expect(try parser.event(fromLine: line) == .text("done"))
     }
 
     @Test func harnessErrorResultThrows() {
         var parser = ClaudeStreamJSON()
         #expect(throws: ConnectionError.api(message: "Credit balance is too low")) {
-            try parser.text(fromLine: #"{"type":"result","is_error":true,"result":"Credit balance is too low"}"#)
+            try parser.event(fromLine: #"{"type":"result","is_error":true,"result":"Credit balance is too low"}"#)
         }
     }
 
     @Test func linesThatAreNotJSONPassThrough() throws {
         var parser = ClaudeStreamJSON()
-        #expect(try parser.text(fromLine: "plain words") == "plain words\n")
+        #expect(try parser.event(fromLine: "plain words") == .text("plain words\n"))
+    }
+
+    @Test func initLineReportsTheModelTheHarnessUses() throws {
+        var parser = ClaudeStreamJSON()
+        let line = #"{"type":"system","subtype":"init","model":"claude-test-1"}"#
+        #expect(try parser.event(fromLine: line) == .model("claude-test-1"))
     }
 }
 
@@ -177,5 +186,16 @@ import Testing
     @Test func firstConnectionIsSelectedWhenNoneIsChosen() {
         let config = ConnectionPreset.ollama.makeConfig()
         #expect(ConnectionSettings(connections: [config]).selected == config)
+    }
+
+    @Test func titleOfAnAPIConnectionNamesItsConfiguredModel() {
+        #expect(ConnectionPreset.ollama.makeConfig().title(reportedModel: nil) == "Ollama · llama3.2")
+        #expect(ConnectionPreset.openAICompatible.makeConfig().title(reportedModel: nil) == "API")
+    }
+
+    @Test func titleOfACommandConnectionNamesTheModelItReported() {
+        let config = ConnectionPreset.claudeCode.makeConfig()
+        #expect(config.title(reportedModel: nil) == "Claude Code")
+        #expect(config.title(reportedModel: "claude-test-1") == "Claude Code · claude-test-1")
     }
 }

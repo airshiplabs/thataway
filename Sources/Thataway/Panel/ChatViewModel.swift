@@ -36,6 +36,7 @@ final class ChatViewModel {
 
     func send() {
         guard canSend else { return }
+        let connectionID = appState.settings.selected?.id
         let connection: any Connection
         do {
             connection = try appState.makeSelectedConnection()
@@ -56,12 +57,17 @@ final class ChatViewModel {
             var sawFirstToken = false
             do {
                 let request = ChatRequest(context: await contextTask.value, messages: history)
-                for try await piece in connection.reply(to: request) {
-                    if !sawFirstToken {
-                        sawFirstToken = true
-                        watch.stop()
+                for try await event in connection.reply(to: request) {
+                    switch event {
+                    case let .model(name):
+                        if let connectionID { appState.reportedModels[connectionID] = name }
+                    case let .text(piece):
+                        if !sawFirstToken {
+                            sawFirstToken = true
+                            watch.stop()
+                        }
+                        append(piece, to: reply.id)
                     }
-                    append(piece, to: reply.id)
                 }
             } catch {
                 if !Task.isCancelled { errorText = error.localizedDescription }
