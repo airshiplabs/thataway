@@ -96,7 +96,7 @@ final class OverlayView: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(
             rect: .zero,
-            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self
         ))
     }
@@ -104,7 +104,67 @@ final class OverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseMoved(with event: NSEvent) {
+        showThemedPointer()
         delegate?.overlayPointerMoved()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        showThemedPointer()
+    }
+
+    func showThemedPointer() {
+        Self.themedPointer.set()
+    }
+
+    private static let themedPointer: NSCursor = {
+        let image = NSImage(size: NSSize(width: 22, height: 30), flipped: true) { _ in
+            let arrow = NSBezierPath()
+            arrow.move(to: NSPoint(x: 3, y: 3))
+            arrow.line(to: NSPoint(x: 3, y: 23))
+            arrow.line(to: NSPoint(x: 8, y: 18.5))
+            arrow.line(to: NSPoint(x: 11.5, y: 26.5))
+            arrow.line(to: NSPoint(x: 14.8, y: 25))
+            arrow.line(to: NSPoint(x: 11.3, y: 17))
+            arrow.line(to: NSPoint(x: 18, y: 17))
+            arrow.close()
+            arrow.lineJoinStyle = .round
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+            shadow.shadowBlurRadius = 2
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.set()
+            NSColor.white.setStroke()
+            arrow.lineWidth = 3
+            arrow.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+            NSGradient(colorsAndLocations:
+                (NSColor(srgbRed: 1.0, green: 0.72, blue: 0.22, alpha: 1), 0),
+                (NSColor(srgbRed: 1.0, green: 0.42, blue: 0.24, alpha: 1), 0.55),
+                (NSColor(srgbRed: 0.93, green: 0.22, blue: 0.38, alpha: 1), 1)
+            )?.draw(in: arrow, angle: -60)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: 3, y: 3))
+    }()
+
+    static func allowCursorChangesInBackground(_ allowed: Bool) {
+        typealias DefaultConnection = @convention(c) () -> Int32
+        typealias SetConnectionProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+        guard
+            let defaultSymbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_CGSDefaultConnection"),
+            let setSymbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGSSetConnectionProperty")
+        else {
+            Log.app.error("background cursor symbols missing; point mode keeps the system arrow")
+            return
+        }
+        let connection = unsafeBitCast(defaultSymbol, to: DefaultConnection.self)()
+        let status = unsafeBitCast(setSymbol, to: SetConnectionProperty.self)(
+            connection, connection, "SetsCursorInBackground" as CFString, allowed ? kCFBooleanTrue : kCFBooleanFalse
+        )
+        if status != 0 {
+            Log.app.error("SetsCursorInBackground failed: \(status, privacy: .public)")
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -113,6 +173,7 @@ final class OverlayView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        showThemedPointer()
         guard let dragStart else { return }
         let current = NSEvent.mouseLocation
         if !isDragging, hypot(current.x - dragStart.x, current.y - dragStart.y) < Self.dragThreshold {
