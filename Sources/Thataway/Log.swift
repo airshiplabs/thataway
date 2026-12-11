@@ -2,7 +2,7 @@ import Foundation
 import os
 
 enum Log {
-    static let subsystem = "ai.thataway.Thataway"
+    static let subsystem = "com.airshiplabs.thataway"
     static let app = Logger(subsystem: subsystem, category: "app")
     static let timing = Logger(subsystem: subsystem, category: "timing")
     static let signposter = OSSignposter(subsystem: subsystem, category: "timing")

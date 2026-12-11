@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>Thataway</string>
     <key>CFBundleIdentifier</key>
-    <string>ai.thataway.Thataway</string>
+    <string>com.airshiplabs.thataway</string>
     <key>CFBundleExecutable</key>
     <string>Thataway</string>
     <key>CFBundleIconFile</key>

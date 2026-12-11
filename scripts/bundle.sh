@@ -37,6 +37,6 @@ cp "$binary" "${app}/Contents/MacOS/Thataway"
 cp "${root}/Resources/Info.plist" "${app}/Contents/Info.plist"
 cp "${root}/Resources/AppIcon.icns" "${app}/Contents/Resources/AppIcon.icns"
 
-codesign --force --sign "$identity" --identifier ai.thataway.Thataway "$app"
+codesign --force --sign "$identity" --identifier com.airshiplabs.thataway "$app"
 codesign --verify --strict "$app"
 echo "$app"
