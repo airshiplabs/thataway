@@ -37,6 +37,7 @@ final class ElementReader: @unchecked Sendable {
     private static let emptyLeafParentLimit = 3
     private static let firstLayerAboveAppWindows = 20
     private static let paragraphSearchRadius = 2000
+    private static let paragraphRowTolerance: CGFloat = 6
     private static let snippetChildLimit = 6
 
     private let queue = DispatchQueue(label: "ai.thataway.element-reader", qos: .userInteractive)
@@ -151,7 +152,9 @@ final class ElementReader: @unchecked Sendable {
             let boundsValue = parameterized(element, kAXBoundsForRangeParameterizedAttribute, absoluteValue)
                 .flatMap(axValue),
             AXValueGetValue(boundsValue, .cgRect, &bounds),
-            !bounds.intersection(target.topLeftFrame).isEmpty
+            !bounds.intersection(target.topLeftFrame).isEmpty,
+            point.y >= bounds.minY - Self.paragraphRowTolerance,
+            point.y <= bounds.maxY + Self.paragraphRowTolerance
         else { return nil }
 
         return HoverTarget(
