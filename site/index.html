@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thataway: point at anything on your Mac and ask a model about it</title>
+  <meta name="description" content="Thataway is a free, open-source Mac menu-bar app. Press ⌃⌥Space, click anything in any app, and a chat panel opens beside it. You choose the model.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FBF7F1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151210" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="Thataway: point at anything on your Mac and ask a model about it">
+  <meta property="og:description" content="A free, open-source Mac menu-bar app. Press ⌃⌥Space, click anything in any app, and a chat panel opens beside it.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script type="module" src="assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+
+  <header class="nav">
+    <div class="wrap nav__row">
+      <a class="brand" href="#top" aria-label="Thataway, top of the page">
+        <svg class="brand__mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="var(--accent)"/>
+          <rect x="6.5" y="7.5" width="12" height="7.5" rx="2" fill="none" stroke="var(--bg)" stroke-width="1.8"/>
+          <path d="M14.5 11.5v9l2.4-2 1.6 3.6 1.6-.7-1.6-3.6h3z" fill="var(--bg)"/>
+        </svg>
+        <span>Thataway</span>
+      </a>
+      <nav class="nav__links" aria-label="Sections">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#connections">Connections</a>
+        <a href="#speed">Speed</a>
+      </nav>
+      <a class="btn btn--primary btn--small" href="https://github.com/airshiplabs/thataway">Get the source</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <canvas class="hero__canvas" aria-hidden="true"></canvas>
+      <span class="hero__scrim" aria-hidden="true"></span>
+      <div class="wrap hero__body">
+        <div class="hero__copy">
+          <p class="hero__brand">Mac menu-bar app</p>
+          <h1 id="hero-title">Point at anything on your Mac and ask a model about it</h1>
+          <p class="hero__sub">Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>, click what you mean in any app, and a small chat panel opens right next to it. The app you were working in stays in front the whole time.</p>
+          <div class="hero__actions">
+            <a class="btn btn--primary" href="https://github.com/airshiplabs/thataway">Get the source on GitHub</a>
+            <a class="btn btn--plain" href="#how">See how it works</a>
+          </div>
+          <p class="hero__fact">Free and open source under MIT. Needs macOS 14 or later.</p>
+        </div>
+
+        <div class="demo" role="img" aria-label="A terminal window with one error line outlined, and Thataway's chat panel open beside it answering a question about that line.">
+          <div class="demo__window" aria-hidden="true">
+            <div class="demo__bar">
+              <span class="demo__dots"><i></i><i></i><i></i></span>
+              <span class="demo__title">Terminal: npm test</span>
+            </div>
+            <pre class="demo__code"><span class="dim">$ npm test</span>
+FAIL  src/List.test.jsx
+  ● renders the list
+
+<span class="demo__pick"><span class="demo__chip"><b>Terminal</b> TypeError: Cannot read…</span>TypeError: Cannot read properties of
+undefined (reading 'map')</span>
+<span class="dim">    at renderList (src/List.jsx:14:22)
+    at List (src/List.jsx:31:10)</span>
+
+Tests: 1 failed, 6 passed</pre>
+            <svg class="demo__pointer" viewBox="0 0 20 26" aria-hidden="true">
+              <path d="M2 2v18l5-4.2 3.2 7.4 3.4-1.5-3.2-7.3H17z" fill="var(--ink)" stroke="var(--surface)" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="demo__panel" aria-hidden="true">
+            <div class="demo__head">
+              <b>Terminal</b>
+              <span class="demo__snippet">TypeError: Cannot read properties…</span>
+              <span class="demo__conn">Claude Code</span>
+              <span class="demo__close">×</span>
+            </div>
+            <p class="bubble bubble--user">Why does this fail?</p>
+            <p class="bubble bubble--reply"><code>items</code> is undefined on the first render. <code>renderList</code> calls <code>items.map</code> at line 14 of List.jsx before the data arrives. Default it to an empty array.</p>
+            <div class="demo__input">
+              <span>Ask about this…</span>
+              <i>↑</i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="features__stage">
+          <div class="features__text">
+            <h2 id="features-title">What Thataway does</h2>
+            <div class="features__list">
+              <article class="feature">
+                <p class="label">Context</p>
+                <h3>Reads what you point at</h3>
+                <p class="feature__body">Thataway sends the model the text you pointed at and a picture of it, along with the app name and window title. You do not have to describe what you are looking at.</p>
+              </article>
+              <article class="feature">
+                <p class="label">Place</p>
+                <h3>Opens the chat beside your work</h3>
+                <p class="feature__body">The panel opens next to what you clicked, with the cursor ready. The reply streams in there, and follow-up questions keep the same context. Thataway never takes focus from your app.</p>
+              </article>
+              <article class="feature">
+                <p class="label">Model</p>
+                <h3>Sends to the model you pick</h3>
+                <p class="feature__body">Connect it one of two ways: any OpenAI-compatible API endpoint, or any shell command that reads a prompt and prints a reply. Presets cover Claude Code, Codex, and Ollama.</p>
+              </article>
+            </div>
+            <div class="features__rail" aria-hidden="true">
+              <span class="is-active">Context</span>
+              <span>Place</span>
+              <span>Model</span>
+            </div>
+          </div>
+          <div class="features__visual" aria-hidden="true"><canvas></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <h2 id="how-title">Three steps from shortcut to answer</h2>
+        <ol class="steps">
+          <li class="step">
+            <span class="step__n">1</span>
+            <h3>Press the shortcut</h3>
+            <p>Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd>. The element under your pointer gets an outline. Scroll to widen it, or drag a box around an area.</p>
+          </li>
+          <li class="step">
+            <span class="step__n">2</span>
+            <h3>Click the element</h3>
+            <p>The panel opens beside it with the cursor ready. You do not switch apps or paste anything.</p>
+          </li>
+          <li class="step">
+            <span class="step__n">3</span>
+            <h3>Ask your question</h3>
+            <p>Type it and press <kbd>Return</kbd>. The reply appears in place. Press <kbd>Esc</kbd> to close the panel.</p>
+          </li>
+        </ol>
+        <p class="note">You can change the shortcut in Settings.</p>
+      </div>
+    </section>
+
+    <section class="section section--band" id="connections" aria-labelledby="connections-title">
+      <div class="wrap">
+        <h2 id="connections-title">Two kinds of connection</h2>
+        <p class="lede">A connection is where your question goes. You add connections in Settings and switch between them from the panel.</p>
+        <div class="pair">
+          <article class="card">
+            <p class="label">API</p>
+            <h3>Any OpenAI-compatible endpoint</h3>
+            <p>Give it a base URL, a model, and a key. The key is stored in the Keychain.</p>
+          </article>
+          <article class="card">
+            <p class="label">Command</p>
+            <h3>Any shell command</h3>
+            <p>Thataway writes the prompt to stdin and streams stdout into the panel. Commands run with the environment of your login shell, so tools installed by Homebrew or nvm are found.</p>
+          </article>
+        </div>
+        <p class="presets"><span>Presets in Settings</span><b>Claude Code</b><b>Codex</b><b>Ollama</b></p>
+        <ul class="facts">
+          <li><h3>One destination</h3><p>Your question goes only to the connection you picked.</p></li>
+          <li><h3>Keys in the Keychain</h3><p>Each API key is stored in the macOS Keychain.</p></li>
+          <li><h3>No saved history</h3><p>Thataway keeps no chat history after the panel closes.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="speed" aria-labelledby="speed-title">
+      <div class="wrap">
+        <h2 id="speed-title">Measured speed of the overlay and panel</h2>
+        <div class="proof">
+          <div class="stat">
+            <p class="stat__n">12 ms</p>
+            <p class="stat__what">Shortcut to overlay visible, median.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
+          </div>
+          <div class="stat">
+            <p class="stat__n">22 ms</p>
+            <p class="stat__what">Click to input ready, median.<sup><a href="#source-1" aria-label="Source 1">1</a></sup></p>
+          </div>
+          <div class="stat">
+            <p class="stat__n">0</p>
+            <p class="stat__what">Third-party dependencies. The app is native Swift and AppKit.<sup><a href="#source-2" aria-label="Source 2">2</a></sup></p>
+          </div>
+        </div>
+        <ol class="sources">
+          <li id="source-1">Measured on one Mac running macOS 26 with OSSignposter. Time to the first word of a reply depends on your connection. <a class="link" href="https://github.com/airshiplabs/thataway#speed">Read the speed table in the README</a></li>
+          <li id="source-2">The package manifest lists no dependencies. <a class="link" href="https://github.com/airshiplabs/thataway/blob/main/Package.swift">Read Package.swift</a></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section section--band" id="price" aria-labelledby="price-title">
+      <div class="wrap price">
+        <div class="price__copy">
+          <h2 id="price-title">Thataway costs nothing</h2>
+          <p class="price__n">$0</p>
+          <p class="lede">It is free and open source under the MIT license. There is no prebuilt download yet, so you build it from source with one command.</p>
+          <a class="btn btn--primary" href="https://github.com/airshiplabs/thataway">Get the source on GitHub</a>
+        </div>
+        <div class="price__build">
+          <h3>Build and run</h3>
+          <pre class="shell"><code>git clone https://github.com/airshiplabs/thataway.git
+cd thataway
+make run</code></pre>
+          <p class="note">You need macOS 14 or later and the Xcode command line tools. The build signs the app with your Apple Development identity.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer__row">
+      <p class="footer__brand">Thataway <span>by Airship Labs</span></p>
+      <nav class="footer__links" aria-label="Project links">
+        <a class="link" href="https://github.com/airshiplabs/thataway">Source on GitHub</a>
+        <a class="link" href="https://github.com/airshiplabs/thataway#permissions">Permissions</a>
+        <a class="link" href="https://github.com/airshiplabs/thataway#limits">Known limits</a>
+        <a class="link" href="https://github.com/airshiplabs/thataway/blob/main/LICENSE">MIT license</a>
+        <a class="link" href="https://github.com/airshiplabs">Airship Labs</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
