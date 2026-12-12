@@ -16,6 +16,8 @@ final class ChatViewModel {
     var isStreaming = false
     var errorText: String?
     var focusRequests = 0
+    var inputMode: InputMode
+    var isListening = false
     let chip: ChatChip?
     let appState: AppState
 
@@ -23,11 +25,15 @@ final class ChatViewModel {
     @ObservationIgnored var onOpenSettings: () -> Void = {}
     @ObservationIgnored private let contextTask: Task<PointContext?, Never>
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private let listener = SpeechListener()
+    @ObservationIgnored private var dictationBase = ""
+    @ObservationIgnored private var lastDictated = ""
 
     init(chip: ChatChip?, appState: AppState, contextTask: Task<PointContext?, Never>) {
         self.chip = chip
         self.appState = appState
         self.contextTask = contextTask
+        inputMode = appState.defaultInputMode
     }
 
     var canSend: Bool {
@@ -47,6 +53,7 @@ final class ChatViewModel {
         errorText = nil
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
+        if inputMode == .speech { startDictation() }
         let history = messages
         let reply = ChatMessage(role: .assistant, text: "")
         messages.append(reply)
@@ -79,6 +86,50 @@ final class ChatViewModel {
 
     func stop() {
         streamTask?.cancel()
+    }
+
+    func beginInput() {
+        if inputMode == .speech { startDictation() }
+    }
+
+    func toggleInputMode() {
+        inputMode = inputMode.toggled
+        if inputMode == .speech { startDictation() } else { endDictation() }
+        focusRequests += 1
+    }
+
+    func endDictation() {
+        listener.stop()
+        isListening = false
+    }
+
+    private func startDictation() {
+        dictationBase = draft
+        lastDictated = draft
+        isListening = true
+        listener.start(
+            onText: { [weak self] in self?.heard($0) },
+            onEnd: { [weak self] in self?.dictationEnded($0) }
+        )
+    }
+
+    private func heard(_ text: String) {
+        if draft != lastDictated {
+            startDictation()
+            return
+        }
+        draft = Dictation.draft(base: dictationBase, heard: text)
+        lastDictated = draft
+    }
+
+    private func dictationEnded(_ failure: SpeechFailure?) {
+        isListening = false
+        if let failure {
+            errorText = failure.localizedDescription
+            inputMode = .typing
+        } else if inputMode == .speech {
+            startDictation()
+        }
     }
 
     private func append(_ piece: String, to id: UUID) {

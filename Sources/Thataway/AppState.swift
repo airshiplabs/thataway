@@ -11,6 +11,7 @@ struct MissingConnectionError: LocalizedError {
 final class AppState {
     private static let hotKeyDefaultsKey = "HotKey"
     private static let askHotKeyDefaultsKey = "AskHotKey"
+    private static let inputModeDefaultsKey = "DefaultInputMode"
 
     var settings: ConnectionSettings {
         didSet { saveSettings() }
@@ -28,6 +29,10 @@ final class AppState {
             UserDefaults.standard.set(try? JSONEncoder().encode(askHotKey), forKey: Self.askHotKeyDefaultsKey)
             onHotKeyChange?()
         }
+    }
+
+    var defaultInputMode: InputMode {
+        didSet { UserDefaults.standard.set(defaultInputMode.rawValue, forKey: Self.inputModeDefaultsKey) }
     }
 
     var hotKeyError: String?
@@ -60,6 +65,8 @@ final class AppState {
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standard
         askHotKey = UserDefaults.standard.data(forKey: Self.askHotKeyDefaultsKey)
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standardAsk
+        defaultInputMode = UserDefaults.standard.string(forKey: Self.inputModeDefaultsKey)
+            .flatMap(InputMode.init(rawValue:)) ?? .typing
     }
 
     func loadShellEnvironment() {

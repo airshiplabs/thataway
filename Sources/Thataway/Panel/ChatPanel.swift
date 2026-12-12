@@ -138,10 +138,12 @@ final class ChatPanelController {
         panel.orderFrontRegardless()
         panel.makeKey()
         DispatchQueue.main.async { model.focusRequests += 1 }
+        model.beginInput()
     }
 
     func close() {
         model?.stop()
+        model?.endDictation()
         panel?.orderOut(nil)
         panel = nil
         model = nil
