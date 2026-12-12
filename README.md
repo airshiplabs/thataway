@@ -27,7 +27,7 @@ This builds `build/Wield.app`, signs it, and launches it. `make test` runs
 the unit tests. `make stop` quits the app.
 
 `scripts/bundle.sh` signs with your "Apple Development" identity. To use
-another one, set `THATAWAY_SIGN_IDENTITY`. With no identity the script stops
+another one, set `WIELD_SIGN_IDENTITY`. With no identity the script stops
 and tells you why. macOS ties the Accessibility grant to the code signature,
 so an ad hoc signature loses the grant on every build.
 
@@ -37,7 +37,7 @@ If you have no "Apple Development" identity, run this once before `make run`:
 scripts/dev-cert.sh
 ```
 
-It creates a self-signed certificate named "Thataway Dev" in its own keychain,
+It creates a self-signed certificate named "Wield Dev" in its own keychain,
 and `scripts/bundle.sh` signs with it from then on. The header of the script
 says how to remove it.
 
@@ -69,7 +69,7 @@ A connection is where your question goes. Add them in Settings.
   it a base URL, a model, and a key. The key is stored in the Keychain.
 - **Command**: any shell command. Wield writes the prompt to stdin and
   streams stdout into the panel. When there is a screenshot, its path is in
-  the prompt and in `$THATAWAY_IMAGE`. If the command exits with an error,
+  the prompt and in `$WIELD_IMAGE`. If the command exits with an error,
   the panel shows stderr.
 
 Settings has presets for Claude Code, Codex, and Ollama. They live in

@@ -196,7 +196,7 @@ private struct ConnectionEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
                     .font(.system(.body, design: .monospaced))
-                    Text("The prompt is sent on stdin. The reply is read from stdout. A screenshot path is in $THATAWAY_IMAGE.")
+                    Text("The prompt is sent on stdin. The reply is read from stdout. A screenshot path is in $WIELD_IMAGE.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

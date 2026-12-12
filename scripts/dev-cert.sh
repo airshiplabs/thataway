@@ -1,19 +1,19 @@
 #!/bin/sh
 # Usage: scripts/dev-cert.sh
 # For contributors with no "Apple Development" identity. Creates a self-signed
-# code-signing certificate named "Thataway Dev". scripts/bundle.sh signs with
+# code-signing certificate named "Wield Dev". scripts/bundle.sh signs with
 # it when it exists, so the Accessibility grant survives rebuilds.
 #
 # The certificate goes in its own keychain, which is added to your keychain
 # search list. The keychain password below is not a secret: the key signs
 # local builds only, and nothing trusts the certificate.
 #
-# Undo: security delete-keychain ~/Library/Keychains/thataway-dev.keychain-db
+# Undo: security delete-keychain ~/Library/Keychains/wield-dev.keychain-db
 set -eu
 
-name="Thataway Dev"
-keychain="${HOME}/Library/Keychains/thataway-dev.keychain-db"
-password="thataway-dev"
+name="Wield Dev"
+keychain="${HOME}/Library/Keychains/wield-dev.keychain-db"
+password="wield-dev"
 
 if [ -e "$keychain" ]; then
     echo "\"${name}\" already exists in ${keychain}"

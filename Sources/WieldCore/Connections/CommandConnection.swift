@@ -27,7 +27,7 @@ public struct CommandConnection: Connection {
     static let jobControlWrapper = """
         exec 3>&2 2>/dev/null
         set -m
-        ( eval "$THATAWAY_COMMAND" ) <&0 2>&3 3>&- &
+        ( eval "$WIELD_COMMAND" ) <&0 2>&3 3>&- &
         child=$!
         trap 'kill -TERM -- "-$child" 2>/dev/null' TERM INT
         wait "$child"
@@ -94,8 +94,8 @@ private final class Run: @unchecked Sendable {
         let stdout = Pipe()
         let stderr = Pipe()
         var environment = connection.environment
-        environment["THATAWAY_COMMAND"] = connection.command
-        environment["THATAWAY_IMAGE"] = imagePath
+        environment["WIELD_COMMAND"] = connection.command
+        environment["WIELD_IMAGE"] = imagePath
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", CommandConnection.jobControlWrapper]
         process.environment = environment

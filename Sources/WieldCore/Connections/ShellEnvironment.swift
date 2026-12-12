@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ShellEnvironment {
-    static let marker = "__THATAWAY_ENV_START__"
+    static let marker = "__WIELD_ENV_START__"
 
     public static func parse(_ output: Data) -> [String: String]? {
         guard let markerRange = output.range(of: Data(marker.utf8)) else { return nil }

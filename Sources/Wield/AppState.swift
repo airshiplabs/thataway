@@ -46,20 +46,13 @@ final class AppState {
     init() {
         let directory = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Thataway")
+            .appendingPathComponent("Wield")
         store = ConnectionStore(fileURL: directory.appendingPathComponent("connections.json"))
         do {
             settings = try store.load()
         } catch {
             Log.app.error("could not read connections: \(error.localizedDescription, privacy: .public)")
             settings = ConnectionSettings()
-        }
-        if let old = UserDefaults(suiteName: LegacyDefaults.oldBundleIdentifier) {
-            LegacyDefaults.copyMissing(
-                [Self.hotKeyDefaultsKey, Self.askHotKeyDefaultsKey],
-                from: old,
-                to: .standard
-            )
         }
         hotKey = UserDefaults.standard.data(forKey: Self.hotKeyDefaultsKey)
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standard
@@ -115,7 +108,7 @@ final class AppState {
                 command: command,
                 format: format,
                 environment: shellEnvironment,
-                workingDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("Thataway")
+                workingDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("Wield")
             )
         }
     }

@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>Wield</string>
     <key>CFBundleIdentifier</key>
-    <string>com.airshiplabs.thataway</string>
+    <string>com.airshiplabs.wield</string>
     <key>CFBundleExecutable</key>
     <string>Wield</string>
     <key>CFBundleIconFile</key>

@@ -63,7 +63,7 @@ import Testing
     @Test func screenshotIsWrittenForTheCommandAndRemovedAfterwards() async throws {
         var withImage = request
         withImage.context?.imagePNG = Data(repeating: 7, count: 1234)
-        let reader = connection(#"cat >/dev/null; wc -c < "$THATAWAY_IMAGE""#)
+        let reader = connection(#"cat >/dev/null; wc -c < "$WIELD_IMAGE""#)
         let output = try await collect(reader, withImage)
         #expect(output.trimmingCharacters(in: .whitespacesAndNewlines) == "1234")
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: reader.workingDirectory.path)
