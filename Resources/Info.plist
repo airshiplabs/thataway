@@ -26,6 +26,10 @@
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>MIT License</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Thataway listens to your voice when you ask in speech mode.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Thataway turns your speech into the text of your question.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

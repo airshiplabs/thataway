@@ -117,15 +117,36 @@ struct ChatView: View {
         model.isStreaming || model.canSend ? Color.accentColor : Color.primary.opacity(0.18)
     }
 
+    private var placeholder: String {
+        model.inputMode == .speech && model.isListening ? "Listening…" : "Ask about this…"
+    }
+
+    private var inputModeToggle: some View {
+        Button(action: model.toggleInputMode) {
+            Image(systemName: model.inputMode == .speech ? "mic.fill" : "keyboard")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(model.inputMode == .speech ? Color.accentColor : Color.secondary)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("d", modifiers: [.command, .shift])
+        .help("\(model.inputMode.title) mode. Switch to \(model.inputMode.toggled.title.lowercased()) (⇧⌘D)")
+        .accessibilityLabel("Input mode")
+        .accessibilityValue(model.inputMode.title)
+        .accessibilityHint("Switches to \(model.inputMode.toggled.title.lowercased())")
+    }
+
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Ask about this…", text: $model.draft, axis: .vertical)
+            TextField(placeholder, text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .lineLimit(1...5)
                 .focused($inputFocused)
                 .onSubmit { model.send() }
                 .padding(.vertical, 3)
+            inputModeToggle
             Button {
                 if model.isStreaming { model.stop() } else { model.send() }
             } label: {

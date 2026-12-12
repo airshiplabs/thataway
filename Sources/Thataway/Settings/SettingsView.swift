@@ -67,6 +67,14 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Input") {
+                Picker("Start the chat with", selection: $appState.defaultInputMode) {
+                    ForEach(InputMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            }
+
             Section("Connections") {
                 if appState.settings.connections.isEmpty {
                     Text("Add a connection to choose which model or harness answers.")
