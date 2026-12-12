@@ -47,8 +47,10 @@ struct SettingsView: View {
                         detail: "Lets Thataway send a picture of what you pointed at. Relaunch Thataway after turning it on.",
                         granted: Permissions.screenRecordingGranted,
                         grant: {
-                            Permissions.promptForScreenRecording()
-                            Permissions.openScreenRecordingSettings()
+                            Task {
+                                await Permissions.promptForScreenRecording()
+                                Permissions.openScreenRecordingSettings()
+                            }
                         }
                     )
                 }

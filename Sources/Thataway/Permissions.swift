@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+@preconcurrency import ScreenCaptureKit
 
 @MainActor
 enum Permissions {
@@ -16,8 +17,11 @@ enum Permissions {
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
-    static func promptForScreenRecording() {
-        _ = CGRequestScreenCaptureAccess()
+    // On recent macOS, CGRequestScreenCaptureAccess can return without a prompt and without
+    // listing Thataway in System Settings. A real ScreenCaptureKit query does both.
+    static func promptForScreenRecording() async {
+        if CGRequestScreenCaptureAccess() { return }
+        _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     }
 
     static func openAccessibilitySettings() {
