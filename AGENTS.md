@@ -9,6 +9,8 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
 - `make stop` quits the running app.
 - `scripts/release.sh <major|minor|patch>` signs and pushes the next version
   tag. Add `-n` to print the tag and its commits without tagging.
+- `scripts/cut-changelog.sh <version>` moves the `## [Unreleased]` entries in
+  `CHANGELOG.md` to a section for that version.
 
 ## Layout
 
@@ -24,6 +26,8 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
 
 ## Rules
 
+- A change a user of the app would notice gets a bullet under
+  `## [Unreleased]` in `CHANGELOG.md`, in the same pull request.
 - No third-party dependencies.
 - Launch the app with `make run`, never `swift run`. macOS grants Accessibility
   to the signed bundle, not to the bare binary.

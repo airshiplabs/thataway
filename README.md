@@ -136,6 +136,11 @@ secrets from the `release` environment, which only `v*` tags can use.
 - **The tag is the version.** The workflow writes it into the bundled
   `Info.plist`, so a release needs no version-bump commit. Local builds keep
   the version in `Resources/Info.plist`.
+- **Release notes come from `CHANGELOG.md`, not from commit subjects.** Pull
+  requests add bullets under `## [Unreleased]`. `scripts/cut-changelog.sh`
+  moves them to a version section in a pull request of its own, and merging
+  that pull request approves the release. `scripts/release.sh` stops unless
+  that commit is the newest on `origin/main`, so the notes match the tag.
 - **The tag is signed on a developer's Mac, not in the workflow.** A workflow
   cannot sign with a person's key. The workflow stops unless the tag is signed
   by a key in `.github/release-signers` on `main`.

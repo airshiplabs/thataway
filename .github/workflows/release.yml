@@ -42,6 +42,7 @@ jobs:
           git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
           git show origin/main:.github/release-signers > "${RUNNER_TEMP}/release-signers"
           git -c gpg.ssh.allowedSignersFile="${RUNNER_TEMP}/release-signers" tag -v "$TAG"
+          scripts/release-notes.sh "${TAG#v}" < CHANGELOG.md > "${RUNNER_TEMP}/notes.md"
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - run: swift test
@@ -87,4 +88,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" "build/Wield-${VERSION}.zip" --verify-tag \
-            --generate-notes --title "Wield ${VERSION}"
+            --notes-file "${RUNNER_TEMP}/notes.md" --title "Wield ${VERSION}"

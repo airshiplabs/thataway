@@ -2,6 +2,8 @@
 # Usage: scripts/release.sh [-n] <major|minor|patch>
 # Signs a tag for the next version on origin/main and pushes it. The Release
 # workflow builds and publishes the app from that tag.
+# Stops unless the newest commit on origin/main is the one that added the
+# version's entry to CHANGELOG.md. scripts/cut-changelog.sh writes that entry.
 # With -n, prints the next tag and the commits it would release, and stops.
 set -eu
 
@@ -50,6 +52,14 @@ if [ "$dry_run" -eq 1 ]; then
     echo "$tag"
     echo "$commits"
     exit 0
+fi
+
+git show origin/main:CHANGELOG.md |
+    "$(dirname "$0")/release-notes.sh" "$next" >/dev/null
+changelog_commit=$(git log -1 --format=%H origin/main -- CHANGELOG.md)
+if [ "$changelog_commit" != "$(git rev-parse origin/main)" ]; then
+    echo "error: origin/main has commits after the changelog entry for ${next}." >&2
+    exit 1
 fi
 
 git tag -s "$tag" -m "Wield ${next}" origin/main
