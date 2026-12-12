@@ -84,6 +84,29 @@ import Testing
         #expect(output == "hello there")
     }
 
+    @Test func gooseStreamJSONYieldsOnlyTheAssistantText() async throws {
+        let lines = [
+            #"{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"thinking","thinking":"plan"},{"type":"toolRequest","id":"t1","toolCall":{"status":"success","value":{"name":"web_search"}}}]}}"#,
+            #"{"type":"message","message":{"id":"u","role":"user","content":[{"type":"toolResponse","id":"t1","toolResult":{"status":"success","value":{"content":[{"type":"text","text":"title Matt Patricia - Wikipedia"}]}}}]}}"#,
+            #"{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"He coached "}]}}"#,
+            #"{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"linebackers."}]}}"#,
+            #"{"type":"complete","total_tokens":10}"#,
+        ]
+        let script = "cat >/dev/null; cat <<'JSONL'\n" + lines.joined(separator: "\n") + "\nJSONL"
+        let output = try await collect(connection(script, format: .gooseStreamJSON), request)
+        #expect(output == "He coached linebackers.")
+    }
+
+    @Test func gooseStreamJSONSeparatesAssistantMessages() async throws {
+        let lines = [
+            #"{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"text","text":"Searching."}]}}"#,
+            #"{"type":"message","message":{"id":"b","role":"assistant","content":[{"type":"text","text":"Found it."}]}}"#,
+        ]
+        let script = "cat >/dev/null; cat <<'JSONL'\n" + lines.joined(separator: "\n") + "\nJSONL"
+        let output = try await collect(connection(script, format: .gooseStreamJSON), request)
+        #expect(output == "Searching.\n\nFound it.")
+    }
+
     @Test func cancellingStopsEveryProcessTheCommandStarted() async throws {
         let marker = "4\(Int.random(in: 100_000...999_999))"
         let stuck = connection("cat >/dev/null; sleep \(marker) | cat")
@@ -117,7 +140,12 @@ import Testing
         defer { try? FileManager.default.removeItem(at: bin) }
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let fakeGoose = bin.appendingPathComponent("goose")
-        try "#!/bin/sh\necho \"args: $*\"\ncat\n".write(to: fakeGoose, atomically: true, encoding: .utf8)
+        let script = #"""
+        #!/bin/sh
+        bytes=$(wc -c | tr -d ' ')
+        echo '{"type":"message","message":{"id":"a","role":"assistant","content":[{"type":"text","text":"args: '"$*"' stdin: '"$bytes"'"}]}}'
+        """#
+        try script.write(to: fakeGoose, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeGoose.path)
 
         let config = ConnectionPreset.goose.makeConfig()
@@ -136,7 +164,8 @@ import Testing
 
         let output = try await collect(goose, request)
         #expect(config.name == "Goose")
-        #expect(output == "args: run --no-session -q -i -\n" + PromptComposer.transcript(for: request, imagePath: nil))
+        let promptBytes = PromptComposer.transcript(for: request, imagePath: nil).utf8.count
+        #expect(output == "args: run --no-session -q --output-format stream-json -i - stdin: \(promptBytes)")
     }
 }
 
@@ -209,6 +238,25 @@ import Testing
         try store.save(settings)
         #expect(try store.load() == settings)
         #expect(try store.load().selected == configs[1])
+    }
+
+    @Test func unreadableFileIsSetAsideNotOverwritten() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileURL = directory.appendingPathComponent("connections.json")
+        let unreadable = #"{"connections":[{"kind":{"command":{"format":"fromTheFuture"}}}]}"#
+        try unreadable.write(to: fileURL, atomically: true, encoding: .utf8)
+        let store = ConnectionStore(fileURL: fileURL)
+
+        let error = try #require(throws: ConnectionStore.UnreadableFile.self) { try store.load() }
+        try store.save(ConnectionSettings())
+
+        #expect(try String(contentsOf: error.setAsideURL, encoding: .utf8) == unreadable)
+        #expect(error.setAsideURL.deletingLastPathComponent().path == directory.path)
+        #expect(error.errorDescription?.contains(error.setAsideURL.path) == true)
+        #expect(try store.load() == ConnectionSettings())
     }
 
     @Test func firstConnectionIsSelectedWhenNoneIsChosen() {

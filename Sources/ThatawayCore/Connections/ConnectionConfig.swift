@@ -41,6 +41,15 @@ public struct ConnectionSettings: Codable, Sendable, Equatable {
 }
 
 public struct ConnectionStore: Sendable {
+    public struct UnreadableFile: LocalizedError {
+        public let setAsideURL: URL
+        public let reason: String
+
+        public var errorDescription: String? {
+            "Could not read connections (\(reason)). The file was moved to \(setAsideURL.path)."
+        }
+    }
+
     public let fileURL: URL
 
     public init(fileURL: URL) {
@@ -51,7 +60,14 @@ public struct ConnectionStore: Sendable {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return ConnectionSettings()
         }
-        return try JSONDecoder().decode(ConnectionSettings.self, from: Data(contentsOf: fileURL))
+        do {
+            return try JSONDecoder().decode(ConnectionSettings.self, from: Data(contentsOf: fileURL))
+        } catch {
+            let setAsideURL = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("connections.unreadable-\(UUID().uuidString).json")
+            try FileManager.default.moveItem(at: fileURL, to: setAsideURL)
+            throw UnreadableFile(setAsideURL: setAsideURL, reason: String(describing: error))
+        }
     }
 
     public func save(_ settings: ConnectionSettings) throws {
@@ -100,8 +116,8 @@ public enum ConnectionPreset: String, CaseIterable, Identifiable, Sendable {
             ))
         case .goose:
             ConnectionConfig(name: title, kind: .command(
-                command: "goose run --no-session -q -i -",
-                format: .text
+                command: "goose run --no-session -q --output-format stream-json -i -",
+                format: .gooseStreamJSON
             ))
         case .ollama:
             ConnectionConfig(name: title, kind: .api(

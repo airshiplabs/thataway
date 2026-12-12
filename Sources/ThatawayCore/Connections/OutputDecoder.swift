@@ -101,11 +101,43 @@ struct ClaudeStreamJSON {
     }
 }
 
+struct GooseStreamJSON {
+    private var lastMessageID: String?
+    private var emittedText = false
+
+    mutating func event(fromLine line: String) -> ReplyEvent? {
+        guard
+            let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+            object["type"] is String
+        else {
+            return line.isEmpty ? nil : .text(line + "\n")
+        }
+        guard
+            object["type"] as? String == "message",
+            let message = object["message"] as? [String: Any],
+            message["role"] as? String == "assistant",
+            let blocks = message["content"] as? [[String: Any]]
+        else { return nil }
+        let text = blocks
+            .filter { $0["type"] as? String == "text" }
+            .compactMap { $0["text"] as? String }
+            .joined()
+        guard !text.isEmpty else { return nil }
+        let id = message["id"] as? String
+        defer {
+            lastMessageID = id
+            emittedText = true
+        }
+        return .text(emittedText && id != lastMessageID ? "\n\n" + text : text)
+    }
+}
+
 struct OutputDecoder {
     private let format: CommandConnection.OutputFormat
     private var utf8 = UTF8StreamDecoder()
     private var lines = LineBuffer()
     private var claude = ClaudeStreamJSON()
+    private var goose = GooseStreamJSON()
 
     init(format: CommandConnection.OutputFormat) {
         self.format = format
@@ -117,7 +149,7 @@ struct OutputDecoder {
 
     mutating func finish() throws -> [ReplyEvent] {
         var result = try events(from: utf8.flush())
-        if format == .claudeStreamJSON, let last = lines.flush(), let event = try claude.event(fromLine: last) {
+        if format != .text, let last = lines.flush(), let event = try event(fromLine: last) {
             result.append(event)
         }
         return result
@@ -128,8 +160,16 @@ struct OutputDecoder {
         switch format {
         case .text:
             return [.text(text)]
-        case .claudeStreamJSON:
-            return try lines.append(text).compactMap { try claude.event(fromLine: $0) }
+        case .claudeStreamJSON, .gooseStreamJSON:
+            return try lines.append(text).compactMap { try event(fromLine: $0) }
+        }
+    }
+
+    private mutating func event(fromLine line: String) throws -> ReplyEvent? {
+        switch format {
+        case .text: .text(line)
+        case .claudeStreamJSON: try claude.event(fromLine: line)
+        case .gooseStreamJSON: goose.event(fromLine: line)
         }
     }
 }
