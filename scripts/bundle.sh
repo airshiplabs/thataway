@@ -3,6 +3,10 @@
 # Builds a release binary and assembles a signed build/Wield.app.
 # Set WIELD_SIGN_IDENTITY to pick the codesigning identity.
 # With no "Apple Development" identity, run scripts/dev-cert.sh once first.
+# Set WIELD_ARCHS to pick the architectures, for example "arm64 x86_64" for a
+# universal binary. The default is the architecture of this Mac.
+# Set WIELD_VERSION and WIELD_BUILD to replace the version and build number
+# from Resources/Info.plist.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,15 +32,45 @@ if [ -z "$identity" ]; then
     fi
 fi
 
-swift build -c release --package-path "$root"
-binary="$(swift build -c release --package-path "$root" --show-bin-path)/Wield"
+archs=${WIELD_ARCHS:-$(uname -m)}
+slices="${root}/build/slices"
+plist="${app}/Contents/Info.plist"
 
-rm -rf "$app"
-mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
-cp "$binary" "${app}/Contents/MacOS/Wield"
-cp "${root}/Resources/Info.plist" "${app}/Contents/Info.plist"
+rm -rf "$app" "$slices"
+mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources" "$slices"
+
+for arch in $archs; do
+    swift build -c release --package-path "$root" --arch "$arch"
+    bin_path=$(swift build -c release --package-path "$root" --arch "$arch" --show-bin-path)
+    cp "${bin_path}/Wield" "${slices}/${arch}"
+done
+
+set -- "$slices"/*
+if [ "$#" -eq 1 ]; then
+    cp "$1" "${app}/Contents/MacOS/Wield"
+else
+    lipo -create "$@" -output "${app}/Contents/MacOS/Wield"
+fi
+rm -rf "$slices"
+for arch in $archs; do
+    lipo "${app}/Contents/MacOS/Wield" -verify_arch "$arch"
+done
+
+cp "${root}/Resources/Info.plist" "$plist"
 cp "${root}/Resources/AppIcon.icns" "${app}/Contents/Resources/AppIcon.icns"
 
-codesign --force --sign "$identity" --identifier com.airshiplabs.wield "$app"
+if [ -n "${WIELD_VERSION:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${WIELD_VERSION}" "$plist"
+fi
+if [ -n "${WIELD_BUILD:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${WIELD_BUILD}" "$plist"
+fi
+
+set -- --force --sign "$identity" --identifier com.airshiplabs.wield \
+    --options runtime --entitlements "${root}/Resources/Wield.entitlements"
+case "$identity" in
+    "Developer ID"*) set -- "$@" --timestamp ;;
+esac
+codesign "$@" "$app"
 codesign --verify --strict "$app"
 echo "$app"

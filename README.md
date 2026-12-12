@@ -117,6 +117,35 @@ graph TD
 - Text read from the screen is untrusted. `PromptComposer` wraps it and tells
   the model not to follow instructions inside it. This lowers the risk when
   the connection is an agent with tools. It does not remove it.
+- Every build is signed with the hardened runtime. A new protected resource,
+  such as the camera, needs a key in `Resources/Wield.entitlements` as well as
+  a usage string in `Resources/Info.plist`. Without the key macOS denies
+  access and shows no prompt.
+
+## Release
+
+```sh
+scripts/release.sh minor
+```
+
+This signs a tag for the next version on `origin/main` and pushes it.
+`.github/workflows/release.yml` builds a universal app from that tag, signs
+and notarizes it, and attaches it to a GitHub release. The workflow reads its
+secrets from the `release` environment, which only `v*` tags can use.
+
+- **The tag is the version.** The workflow writes it into the bundled
+  `Info.plist`, so a release needs no version-bump commit. Local builds keep
+  the version in `Resources/Info.plist`.
+- **Release notes come from `CHANGELOG.md`, not from commit subjects.** Pull
+  requests add bullets under `## [Unreleased]`. `scripts/cut-changelog.sh`
+  moves them to a version section in a pull request of its own, and merging
+  that pull request approves the release. `scripts/release.sh` stops unless
+  that commit is the newest on `origin/main`, so the notes match the tag.
+- **The tag is signed on a developer's Mac, not in the workflow.** A workflow
+  cannot sign with a person's key. The workflow stops unless the tag is signed
+  by a key in `.github/release-signers` on `main`.
+- **One universal binary, not one download per chip.** Nobody has to know
+  which Mac they have.
 
 ## Speed
 
