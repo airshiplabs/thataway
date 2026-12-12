@@ -68,6 +68,7 @@ public struct ConnectionStore: Sendable {
 public enum ConnectionPreset: String, CaseIterable, Identifiable, Sendable {
     case claudeCode
     case codex
+    case goose
     case ollama
     case openAICompatible
     case customCommand
@@ -78,6 +79,7 @@ public enum ConnectionPreset: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .claudeCode: "Claude Code"
         case .codex: "Codex"
+        case .goose: "Goose"
         case .ollama: "Ollama"
         case .openAICompatible: "OpenAI-compatible API"
         case .customCommand: "Custom command"
@@ -94,6 +96,11 @@ public enum ConnectionPreset: String, CaseIterable, Identifiable, Sendable {
         case .codex:
             ConnectionConfig(name: title, kind: .command(
                 command: "codex exec --skip-git-repo-check",
+                format: .text
+            ))
+        case .goose:
+            ConnectionConfig(name: title, kind: .command(
+                command: "goose run --no-session -q -i -",
                 format: .text
             ))
         case .ollama:
