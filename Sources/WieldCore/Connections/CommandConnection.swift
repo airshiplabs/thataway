@@ -69,24 +69,28 @@ private final class Run: @unchecked Sendable {
 
     func start() {
         signal(SIGPIPE, SIG_IGN)
-        var imageURL: URL?
-        defer { imageURL.map { try? FileManager.default.removeItem(at: $0) } }
         do {
-            try FileManager.default.createDirectory(
-                at: connection.workingDirectory,
-                withIntermediateDirectories: true
-            )
-            if let imagePNG = request.context?.imagePNG {
-                let url = connection.workingDirectory
-                    .appendingPathComponent("pointed-\(UUID().uuidString).png")
-                try imagePNG.write(to: url)
-                imageURL = url
-            }
-            try run(imagePath: imageURL?.path)
+            try runWithScreenshotFile()
             continuation.finish()
         } catch {
             continuation.finish(throwing: error)
         }
+    }
+
+    private func runWithScreenshotFile() throws {
+        var imageURL: URL?
+        defer { imageURL.map { try? FileManager.default.removeItem(at: $0) } }
+        try FileManager.default.createDirectory(
+            at: connection.workingDirectory,
+            withIntermediateDirectories: true
+        )
+        if let imagePNG = request.context?.imagePNG {
+            let url = connection.workingDirectory
+                .appendingPathComponent("pointed-\(UUID().uuidString).png")
+            try imagePNG.write(to: url)
+            imageURL = url
+        }
+        try run(imagePath: imageURL?.path)
     }
 
     private func run(imagePath: String?) throws {
