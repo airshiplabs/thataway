@@ -4,6 +4,7 @@ public struct CommandConnection: Connection {
     public enum OutputFormat: String, Codable, Sendable, CaseIterable {
         case text
         case claudeStreamJSON
+        case gooseStreamJSON
     }
 
     public let command: String

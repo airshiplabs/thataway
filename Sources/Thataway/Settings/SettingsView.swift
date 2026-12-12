@@ -199,6 +199,7 @@ private struct ConnectionEditor: View {
                 )) {
                     Text("Plain text").tag(CommandConnection.OutputFormat.text)
                     Text("Claude Code stream-json").tag(CommandConnection.OutputFormat.claudeStreamJSON)
+                    Text("Goose stream-json").tag(CommandConnection.OutputFormat.gooseStreamJSON)
                 }
             }
             Button("Delete Connection", role: .destructive, action: onDelete)
