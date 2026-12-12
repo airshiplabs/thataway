@@ -164,7 +164,10 @@ kbd {
   font: 0.75rem/1.5 var(--sans); white-space: nowrap;
 }
 .demo__chip b { color: var(--ink); font-weight: 600; margin-right: 4px; }
-.demo__pointer { position: absolute; left: 62%; top: 58%; width: 18px; }
+.demo__pointer {
+  position: absolute; left: 58%; top: 52%; width: 22px; height: 30px; margin: -3px 0 0 -3px;
+  overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
 .demo__panel {
   position: absolute; right: 0; bottom: 0; width: min(330px, 86%);
   padding-bottom: 10px;
