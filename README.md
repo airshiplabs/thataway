@@ -72,7 +72,7 @@ A connection is where your question goes. Add them in Settings.
   the prompt and in `$WIELD_IMAGE`. If the command exits with an error,
   the panel shows stderr.
 
-Settings has presets for Claude Code, Codex, and Ollama. They live in
+Settings has presets for Claude Code, Codex, Goose, and Ollama. They live in
 `ConnectionPreset`.
 
 Commands run with the environment of your login shell, so tools installed by
