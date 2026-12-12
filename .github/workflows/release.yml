@@ -39,6 +39,9 @@ jobs:
         run: |
           grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<< "$TAG"
           git merge-base --is-ancestor HEAD origin/main
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          git show origin/main:.github/release-signers > "${RUNNER_TEMP}/release-signers"
+          git -c gpg.ssh.allowedSignersFile="${RUNNER_TEMP}/release-signers" tag -v "$TAG"
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
           echo "BUILD=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - run: swift test

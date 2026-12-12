@@ -137,7 +137,8 @@ secrets from the `release` environment, which only `v*` tags can use.
   `Info.plist`, so a release needs no version-bump commit. Local builds keep
   the version in `Resources/Info.plist`.
 - **The tag is signed on a developer's Mac, not in the workflow.** A workflow
-  cannot sign with a person's key.
+  cannot sign with a person's key. The workflow stops unless the tag is signed
+  by a key in `.github/release-signers` on `main`.
 - **One universal binary, not one download per chip.** Nobody has to know
   which Mac they have.
 
