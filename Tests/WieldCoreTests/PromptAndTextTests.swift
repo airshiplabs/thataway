@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import ThatawayCore
+@testable import WieldCore
 
 @Suite struct PromptComposerTests {
     private let context = PointContext(

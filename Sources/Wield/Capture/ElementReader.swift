@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import os
-import ThatawayCore
+import WieldCore
 
 struct AXElementBox: @unchecked Sendable {
     let element: AXUIElement

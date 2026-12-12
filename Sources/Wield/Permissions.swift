@@ -18,7 +18,7 @@ enum Permissions {
     }
 
     // On recent macOS, CGRequestScreenCaptureAccess can return without a prompt and without
-    // listing Thataway in System Settings. A real ScreenCaptureKit query does both.
+    // listing Wield in System Settings. A real ScreenCaptureKit query does both.
     static func promptForScreenRecording() async {
         if CGRequestScreenCaptureAccess() { return }
         _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)

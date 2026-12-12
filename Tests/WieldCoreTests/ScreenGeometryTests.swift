@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import ThatawayCore
+@testable import WieldCore
 
 @Suite struct ScreenGeometryTests {
     @Test func topLeftRectBecomesBottomLeftRect() {

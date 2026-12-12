@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ThatawayCore
+@testable import WieldCore
 
 @Suite struct CommandConnectionTests {
     private let request = ChatRequest(
@@ -17,7 +17,7 @@ import Testing
             format: format,
             environment: ProcessInfo.processInfo.environment,
             workingDirectory: FileManager.default.temporaryDirectory
-                .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+                .appendingPathComponent("wield-tests-\(UUID().uuidString)")
         )
     }
 
@@ -136,7 +136,7 @@ import Testing
 
     @Test func goosePresetSendsThePromptToGooseOnStdin() async throws {
         let bin = FileManager.default.temporaryDirectory
-            .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+            .appendingPathComponent("wield-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: bin) }
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let fakeGoose = bin.appendingPathComponent("goose")
@@ -230,7 +230,7 @@ import Testing
 
     @Test func savedSettingsLoadBackUnchanged() throws {
         let fileURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("thataway-tests-\(UUID().uuidString)/connections.json")
+            .appendingPathComponent("wield-tests-\(UUID().uuidString)/connections.json")
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
         let configs = ConnectionPreset.allCases.map { $0.makeConfig() }
         let settings = ConnectionSettings(selectedID: configs[1].id, connections: configs)
@@ -242,7 +242,7 @@ import Testing
 
     @Test func unreadableFileIsSetAsideNotOverwritten() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+            .appendingPathComponent("wield-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let fileURL = directory.appendingPathComponent("connections.json")
@@ -261,7 +261,7 @@ import Testing
 
     @Test func fileThatCannotBeReadStaysInPlace() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+            .appendingPathComponent("wield-tests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let fileURL = directory.appendingPathComponent("connections.json")
         try FileManager.default.createDirectory(at: fileURL, withIntermediateDirectories: true)

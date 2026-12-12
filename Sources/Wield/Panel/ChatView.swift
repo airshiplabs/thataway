@@ -1,5 +1,5 @@
 import SwiftUI
-import ThatawayCore
+import WieldCore
 
 struct ChatView: View {
     static let width: CGFloat = 400
@@ -37,7 +37,7 @@ struct ChatView: View {
                     Text(snippet).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                 }
             } else {
-                Text("Thataway").fontWeight(.semibold)
+                Text("Wield").fontWeight(.semibold)
             }
             Spacer(minLength: 8)
             connectionMenu

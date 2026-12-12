@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ThatawayCore
+@testable import WieldCore
 
 @Suite struct InputModeTests {
     @Test func toggleSwitchesToTheOtherMode() {

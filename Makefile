@@ -4,11 +4,11 @@ app:
 	scripts/bundle.sh
 
 run: app stop
-	until open build/Thataway.app 2>/dev/null; do sleep 0.2; done
+	until open build/Wield.app 2>/dev/null; do sleep 0.2; done
 
 stop:
-	-pkill -x Thataway
-	while pgrep -x Thataway >/dev/null; do sleep 0.1; done
+	-pkill -x Wield
+	while pgrep -x Wield >/dev/null; do sleep 0.1; done
 
 test:
 	swift test

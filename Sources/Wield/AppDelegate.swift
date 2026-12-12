@@ -1,5 +1,5 @@
 import AppKit
-import ThatawayCore
+import WieldCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let appName = app?.localizedName ?? "Screen"
             chip = ChatChip(icon: app?.icon, title: appName, snippet: "Selected area")
             if !Permissions.screenRecordingGranted {
-                notice = "Screen Recording is off, so Thataway cannot see this area. Turn it on in Settings."
+                notice = "Screen Recording is off, so Wield cannot see this area. Turn it on in Settings."
             }
             contextTask = Task {
                 let context = PointContext(
@@ -153,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(
             systemSymbolName: "cursorarrow.rays",
-            accessibilityDescription: "Thataway"
+            accessibilityDescription: "Wield"
         )
         let menu = NSMenu()
         let point = menu.addItem(withTitle: "Point at Something", action: #selector(togglePointMode), keyEquivalent: "")
@@ -167,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .target = self
         menu.addItem(.separator())
         menu.addItem(
-            withTitle: "Quit Thataway",
+            withTitle: "Quit Wield",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -183,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
             .target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Thataway", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Wield", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         mainMenu.addItem(appItem)
 

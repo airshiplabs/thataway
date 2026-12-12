@@ -41,7 +41,7 @@ final class OverlayWindow: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    // The overlay covers the screen, so an accessibility hit test on Thataway itself would
+    // The overlay covers the screen, so an accessibility hit test on Wield itself would
     // land here. Answer for the Settings window beneath so it can be pointed at.
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         let window = MainActor.assumeIsolated {

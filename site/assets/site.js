@@ -26,7 +26,7 @@ function mountHero() {
   };
   const flow = createFlow(canvas, { focus });
   runWhileVisible(canvas, flow);
-  window.thatawayHero = flow;
+  window.wieldHero = flow;
 }
 
 mountHero();

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ThatawayCore
+@testable import WieldCore
 
 final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     struct Stub {

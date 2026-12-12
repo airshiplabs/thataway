@@ -1,5 +1,5 @@
 import AppKit
-import ThatawayCore
+import WieldCore
 @preconcurrency import ScreenCaptureKit
 
 enum Screenshotter {

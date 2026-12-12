@@ -1,6 +1,6 @@
 import AppKit
 import Observation
-import ThatawayCore
+import WieldCore
 
 struct MissingConnectionError: LocalizedError {
     let errorDescription: String?

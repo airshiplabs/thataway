@@ -10,9 +10,9 @@ enum SpeechFailure: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .speechNotAllowed:
-            "Speech Recognition is off for Thataway. Turn it on in System Settings > Privacy & Security."
+            "Speech Recognition is off for Wield. Turn it on in System Settings > Privacy & Security."
         case .microphoneNotAllowed:
-            "The microphone is off for Thataway. Turn it on in System Settings > Privacy & Security."
+            "The microphone is off for Wield. Turn it on in System Settings > Privacy & Security."
         case .unavailable:
             "Speech recognition is not available right now."
         case let .failed(message):

@@ -1,10 +1,10 @@
 import Foundation
 import Testing
-@testable import ThatawayCore
+@testable import WieldCore
 
 @Suite struct LegacyDefaultsTests {
     private func freshSuite() -> UserDefaults {
-        let name = "thataway-tests-\(UUID().uuidString)"
+        let name = "wield-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return defaults

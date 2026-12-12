@@ -1,5 +1,5 @@
 import AppKit
-import ThatawayCore
+import WieldCore
 
 struct Selection {
     enum Source {

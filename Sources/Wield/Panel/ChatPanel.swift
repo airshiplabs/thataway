@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
-import ThatawayCore
+import WieldCore
 
 final class ChatPanel: NSPanel {
     var onCancel: (() -> Void)?

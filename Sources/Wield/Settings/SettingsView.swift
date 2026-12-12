@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
-import ThatawayCore
+import WieldCore
 
 @MainActor
 final class SettingsWindowController {
@@ -15,7 +15,7 @@ final class SettingsWindowController {
                 backing: .buffered,
                 defer: false
             )
-            created.title = "Thataway Settings"
+            created.title = "Wield Settings"
             created.isReleasedWhenClosed = false
             created.contentView = NSHostingView(rootView: SettingsView(appState: appState))
             created.center()
@@ -35,7 +35,7 @@ struct SettingsView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     PermissionRow(
                         title: "Accessibility",
-                        detail: "Lets Thataway find and read the element under your pointer.",
+                        detail: "Lets Wield find and read the element under your pointer.",
                         granted: Permissions.accessibilityGranted,
                         grant: {
                             Permissions.promptForAccessibility()
@@ -44,7 +44,7 @@ struct SettingsView: View {
                     )
                     PermissionRow(
                         title: "Screen Recording",
-                        detail: "Lets Thataway send a picture of what you pointed at. Relaunch Thataway after turning it on.",
+                        detail: "Lets Wield send a picture of what you pointed at. Relaunch Wield after turning it on.",
                         granted: Permissions.screenRecordingGranted,
                         grant: {
                             Task {

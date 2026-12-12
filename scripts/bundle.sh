@@ -1,12 +1,12 @@
 #!/bin/sh
 # Usage: scripts/bundle.sh
-# Builds a release binary and assembles a signed build/Thataway.app.
+# Builds a release binary and assembles a signed build/Wield.app.
 # Set THATAWAY_SIGN_IDENTITY to pick the codesigning identity.
 # With no "Apple Development" identity, run scripts/dev-cert.sh once first.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-app="${root}/build/Thataway.app"
+app="${root}/build/Wield.app"
 dev_keychain="${HOME}/Library/Keychains/thataway-dev.keychain-db"
 
 identity=${THATAWAY_SIGN_IDENTITY:-}
@@ -29,11 +29,11 @@ if [ -z "$identity" ]; then
 fi
 
 swift build -c release --package-path "$root"
-binary="$(swift build -c release --package-path "$root" --show-bin-path)/Thataway"
+binary="$(swift build -c release --package-path "$root" --show-bin-path)/Wield"
 
 rm -rf "$app"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
-cp "$binary" "${app}/Contents/MacOS/Thataway"
+cp "$binary" "${app}/Contents/MacOS/Wield"
 cp "${root}/Resources/Info.plist" "${app}/Contents/Info.plist"
 cp "${root}/Resources/AppIcon.icns" "${app}/Contents/Resources/AppIcon.icns"
 
