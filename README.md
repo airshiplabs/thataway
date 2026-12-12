@@ -1,8 +1,8 @@
-# Thataway
+# Wield
 
 Point at anything on your Mac and ask about it.
 
-Website: <https://thataway.ai>
+Website: <https://getwield.ai>
 
 Press a shortcut, hover something in any app, and click. A small chat panel
 opens next to it. Your question goes to the model or command you chose, along
@@ -12,7 +12,7 @@ with the text you pointed at. The app you pointed at stays in front.
 
 The reply in the recording is from Claude Code. The waits are cut.
 
-Thataway is a native menu-bar app written in Swift. It has no third-party
+Wield is a native menu-bar app written in Swift. It has no third-party
 dependencies. MIT licensed.
 
 ## Build and run
@@ -23,11 +23,11 @@ You need macOS 14 or later and the Xcode command line tools.
 make run
 ```
 
-This builds `build/Thataway.app`, signs it, and launches it. `make test` runs
+This builds `build/Wield.app`, signs it, and launches it. `make test` runs
 the unit tests. `make stop` quits the app.
 
 `scripts/bundle.sh` signs with your "Apple Development" identity. To use
-another one, set `THATAWAY_SIGN_IDENTITY`. With no identity the script stops
+another one, set `WIELD_SIGN_IDENTITY`. With no identity the script stops
 and tells you why. macOS ties the Accessibility grant to the code signature,
 so an ad hoc signature loses the grant on every build.
 
@@ -37,7 +37,7 @@ If you have no "Apple Development" identity, run this once before `make run`:
 scripts/dev-cert.sh
 ```
 
-It creates a self-signed certificate named "Thataway Dev" in its own keychain,
+It creates a self-signed certificate named "Wield Dev" in its own keychain,
 and `scripts/bundle.sh` signs with it from then on. The header of the script
 says how to remove it.
 
@@ -46,9 +46,9 @@ says how to remove it.
 Open Settings from the menu-bar icon. It shows both grants and links to the
 right System Settings pane.
 
-- **Accessibility** lets Thataway read the text under the pointer.
+- **Accessibility** lets Wield read the text under the pointer.
 - **Screen Recording** lets it send a picture of what you pointed at. Relaunch
-  Thataway after you turn this on.
+  Wield after you turn this on.
 
 With Accessibility alone you get text context. A dragged rectangle needs
 Screen Recording, because it has no text.
@@ -67,35 +67,35 @@ A connection is where your question goes. Add them in Settings.
 
 - **API**: any endpoint that speaks the OpenAI chat completions format. Give
   it a base URL, a model, and a key. The key is stored in the Keychain.
-- **Command**: any shell command. Thataway writes the prompt to stdin and
+- **Command**: any shell command. Wield writes the prompt to stdin and
   streams stdout into the panel. When there is a screenshot, its path is in
-  the prompt and in `$THATAWAY_IMAGE`. If the command exits with an error,
+  the prompt and in `$WIELD_IMAGE`. If the command exits with an error,
   the panel shows stderr.
 
-Settings has presets for Claude Code, Codex, and Ollama. They live in
+Settings has presets for Claude Code, Codex, Goose, and Ollama. They live in
 `ConnectionPreset`.
 
 Commands run with the environment of your login shell, so tools installed by
 Homebrew or nvm are found even though the app was not started from a terminal.
 
-Each turn sends the whole conversation. Thataway keeps no session with the
+Each turn sends the whole conversation. Wield keeps no session with the
 model, and no history after the panel closes.
 
 ## How it is built
 
 ```mermaid
 graph TD
-    App[Thataway app] --> Core[ThatawayCore]
-    Tests[ThatawayCoreTests] --> Core
+    App[Wield app] --> Core[WieldCore]
+    Tests[WieldCoreTests] --> Core
     App --> AX[Accessibility API]
     App --> SCK[ScreenCaptureKit]
     Core --> API[OpenAI-compatible endpoint]
     Core --> CMD[Your shell command]
 ```
 
-- `Sources/ThatawayCore` has no UI. It holds connections, prompt building,
+- `Sources/WieldCore` has no UI. It holds connections, prompt building,
   and panel placement. All of it has tests.
-- `Sources/Thataway` is the app. Start at `AppDelegate.swift`.
+- `Sources/Wield` is the app. Start at `AppDelegate.swift`.
 - `Capture/` reads the screen, `PointMode/` is the overlay and shortcut,
   `Panel/` is the chat, `Settings/` is the settings window.
 
@@ -103,7 +103,7 @@ graph TD
 
 - **Swift and AppKit, not Electron or Tauri.** The overlay and the panel need
   window behaviour that only AppKit gives, and a web view adds startup time.
-- **A panel that takes typing without activating Thataway.** A normal window
+- **A panel that takes typing without activating Wield.** A normal window
   would pull focus from the app you pointed at and close its menus.
 - **Text first, picture second.** Text is small and every model accepts it.
   The picture covers canvas content that has no accessibility text.
@@ -114,7 +114,7 @@ graph TD
 
 ### Rules that span files
 
-- The chat panel never activates Thataway. Only the settings window may call
+- The chat panel never activates Wield. Only the settings window may call
   `NSApp.activate`.
 - Accessibility calls run on `ElementReader`'s queue, never the main thread.
   A hung app must not freeze the overlay.
@@ -137,7 +137,7 @@ has not been measured yet.
 ## Limits
 
 - Canvas content such as the Google Sheets grid or Figma has no text.
-  Thataway sends the picture only.
+  Wield sends the picture only.
 - Chrome and Arc expose web text only some of the time.
 - Electron apps such as Slack may show no text on the first hover. Move the
   pointer and it reads again.

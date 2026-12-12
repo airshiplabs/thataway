@@ -116,7 +116,7 @@ func renderPNG(pixels: Int) -> Data {
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let iconset = FileManager.default.temporaryDirectory
-    .appendingPathComponent("Thataway-\(UUID().uuidString)")
+    .appendingPathComponent("Wield-\(UUID().uuidString)")
     .appendingPathComponent("AppIcon.iconset")
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 

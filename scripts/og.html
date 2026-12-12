@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Wield link preview</title>
+  <link rel="stylesheet" href="../site/assets/site.css">
+  <style>
+    html, body { width: 1200px; height: 630px; overflow: hidden; }
+    .og { position: relative; isolation: isolate; width: 1200px; height: 630px; overflow: hidden; }
+    .og .hero__scrim {
+      background: radial-gradient(ellipse 58% 82% at 20% 50%, color-mix(in srgb, var(--bg) 95%, transparent) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 58%, transparent 100%);
+    }
+    .og__copy { position: absolute; left: 48px; top: 0; bottom: 0; width: 560px; display: flex; flex-direction: column; justify-content: center; }
+    .og__brand { display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+    .og__brand svg { width: 46px; height: 46px; }
+    .og h1 { margin-top: 40px; font-size: 76px; line-height: 1.02; }
+    .og__sub { margin-top: 26px; font-size: 24px; line-height: 1.4; }
+    .og__url { margin-top: 30px; font: 700 26px var(--mono); color: var(--accent); }
+    .og .demo { position: absolute; left: 656px; top: 84px; width: 495px; padding-bottom: 132px; }
+  </style>
+</head>
+<body>
+  <div class="og hero">
+    <canvas class="hero__canvas" aria-hidden="true"></canvas>
+    <span class="hero__scrim" aria-hidden="true"></span>
+
+    <div class="og__copy">
+      <div class="og__brand">
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="var(--accent)"/>
+          <rect x="6.5" y="7.5" width="12" height="7.5" rx="2" fill="none" stroke="var(--bg)" stroke-width="1.8"/>
+          <path d="M14.5 11.5v9l2.4-2 1.6 3.6 1.6-.7-1.6-3.6h3z" fill="var(--bg)"/>
+        </svg>
+        <span>Wield</span>
+      </div>
+      <h1>Wield any AI, in any app.</h1>
+      <p class="og__sub">Point at anything on your Mac and a small chat opens right beside it.</p>
+      <p class="og__url">getwield.ai</p>
+    </div>
+
+    <div class="demo">
+      <div class="demo__window">
+        <div class="demo__bar">
+          <span class="demo__dots"><i></i><i></i><i></i></span>
+          <span class="demo__title">TextEdit: Lease agreement</span>
+        </div>
+        <pre class="demo__code demo__code--doc"><b>8. Rent and liability</b>
+Rent is due on the first day of each month.
+
+<span class="demo__pick"><span class="demo__chip"><b>TextEdit</b> The Tenant shall be jointly…</span>The Tenant shall be jointly and severally
+liable for all rent and damages.<svg class="demo__pointer" viewBox="0 0 22 30" aria-hidden="true"><defs><linearGradient id="pointer-fill-og" gradientUnits="userSpaceOnUse" x1="3.5" y1="26.8" x2="17.5" y2="2.7"><stop offset="0" stop-color="#FFB838"/><stop offset="0.55" stop-color="#FF6B3D"/><stop offset="1" stop-color="#ED3861"/></linearGradient></defs><path d="M3 3v20l5-4.5 3.5 8 3.3-1.5-3.5-8H18z" fill="url(#pointer-fill-og)" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></svg></span>
+
+<b>9. Deposit</b>
+<span class="dim">The deposit is returned within 30 days
+of the end of the tenancy.</span></pre>
+      </div>
+      <div class="demo__panel">
+        <div class="demo__head">
+          <b>TextEdit</b>
+          <span class="demo__snippet">The Tenant shall be jointly and…</span>
+          <span class="demo__conn">Claude Code</span>
+          <span class="demo__close">×</span>
+        </div>
+        <p class="bubble bubble--user">What does this mean?</p>
+        <p class="bubble bubble--reply">Each tenant can be made to pay the full rent and any damages, not only their own share. If a roommate does not pay, the landlord can ask you for all of it.</p>
+        <div class="demo__input">
+          <span>Ask about this…</span>
+          <i>↑</i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createFlow } from '../site/assets/hero-flow.js';
+    const canvas = document.querySelector('.hero__canvas');
+    const picked = document.querySelector('.demo__pick');
+    createFlow(canvas, {
+      focus() {
+        const area = canvas.getBoundingClientRect();
+        const target = picked.getBoundingClientRect();
+        return {
+          x: (target.left + target.width / 2 - area.left) / area.width,
+          y: (target.top + target.height / 2 - area.top) / area.height,
+        };
+      },
+    });
+  </script>
+</body>
+</html>
