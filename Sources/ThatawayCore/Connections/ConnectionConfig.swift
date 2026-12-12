@@ -60,8 +60,9 @@ public struct ConnectionStore: Sendable {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return ConnectionSettings()
         }
+        let data = try Data(contentsOf: fileURL)
         do {
-            return try JSONDecoder().decode(ConnectionSettings.self, from: Data(contentsOf: fileURL))
+            return try JSONDecoder().decode(ConnectionSettings.self, from: data)
         } catch {
             let setAsideURL = fileURL.deletingLastPathComponent()
                 .appendingPathComponent("connections.unreadable-\(UUID().uuidString).json")

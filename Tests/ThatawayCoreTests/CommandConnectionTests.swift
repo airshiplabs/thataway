@@ -259,6 +259,18 @@ import Testing
         #expect(try store.load() == ConnectionSettings())
     }
 
+    @Test func fileThatCannotBeReadStaysInPlace() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("thataway-tests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("connections.json")
+        try FileManager.default.createDirectory(at: fileURL, withIntermediateDirectories: true)
+        let store = ConnectionStore(fileURL: fileURL)
+
+        #expect(throws: (any Error).self) { try store.load() }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["connections.json"])
+    }
+
     @Test func firstConnectionIsSelectedWhenNoneIsChosen() {
         let config = ConnectionPreset.ollama.makeConfig()
         #expect(ConnectionSettings(connections: [config]).selected == config)
