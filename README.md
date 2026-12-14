@@ -220,9 +220,16 @@ not through the panel, in TextEdit, a native text field, and web text fields
 in Safari and Chrome. So were a click on a web button and typing into the
 field it opened, in Safari.
 
+Actions checked by hand through the panel in TextEdit on macOS 26, with the
+Claude Code preset: a paragraph replace, a selection replace, a follow-up edit
+of the new text, and Cancel. So were the refusal when the text changed after
+you pointed at it, a button click, and typing into a field Wield listed.
+
 Not checked yet: macOS 14 and 15, a second display, full-screen apps, canvas
-apps, the Codex preset, and actions through the panel, in Gmail, in Mail, in
-Electron apps, and in Arc.
+apps, the Codex preset, and actions through the panel in Safari, Chrome,
+Gmail, Mail, Electron apps, and Arc. Also not checked: actions with an API
+connection, Stop and Esc during a run, and the Continue wait after a click
+opens a new field.
 
 ## License
 
