@@ -15,6 +15,8 @@ struct HoverTarget: Sendable {
     let snippet: String?
     var paragraph: String?
     var pointedIndex: Int? = nil
+    /// True when the target is the text selected before point mode started.
+    var isSelection = false
 }
 
 /// The text range a `replace` writes over, in UTF-16 offsets of the element's value.
@@ -149,14 +151,17 @@ final class ElementReader: @unchecked Sendable {
             var targets = ActionTargets(pid: target.pid, window: window.map(AXElementBox.init), edit: nil)
             let editable: EditableText
             switch self.findEdit(for: target) {
-            case let .range(edit):
+            // Chrome's web area reports an edit range with no text for a page selection.
+            // A selection is editable only when its field gives the selected text back.
+            case let .range(edit) where !target.isSelection
+                || TextFlattening.flatten([edit.original], limit: Self.textLimit) == target.paragraph:
                 context.text = edit.original
                 editable = .replaceable
                 targets.edit = edit
             case .tooLong:
                 context.text = target.paragraph ?? self.readableText(of: element)
                 editable = .tooLong
-            case .notEditable:
+            case .notEditable, .range:
                 context.text = target.paragraph ?? self.readableText(of: element)
                 editable = .readOnly
             }
@@ -194,7 +199,8 @@ final class ElementReader: @unchecked Sendable {
                 topLeftFrame: bounds,
                 role: self.string(focused, kAXRoleAttribute),
                 snippet: TextFlattening.snippet(text, limit: 48),
-                paragraph: text
+                paragraph: text,
+                isSelection: true
             )
         }
     }
