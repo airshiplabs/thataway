@@ -18,6 +18,15 @@ import Testing
         #expect(roundTrip == rect)
     }
 
+    @Test func wrappedTextFrameEnclosesTheSiblingItWrapsAround() {
+        let wrappedText = CGRect(x: 80, y: 100, width: 600, height: 48)
+        let inlineCode = CGRect(x: 200, y: 102, width: 70, height: 20)
+        let listMarker = CGRect(x: 60, y: 102, width: 12, height: 20)
+        #expect(ScreenGeometry.enclosesCenter(of: [listMarker, inlineCode], in: wrappedText))
+        #expect(!ScreenGeometry.enclosesCenter(of: [listMarker], in: wrappedText))
+        #expect(!ScreenGeometry.enclosesCenter(of: [], in: wrappedText))
+    }
+
     @Test func pointOnADisplayAboveThePrimaryHasNegativeTopLeftY() {
         let appKitPoint = CGPoint(x: 10, y: 1500)
         let topLeft = ScreenGeometry.flipped(appKitPoint, primaryScreenHeight: 1000)

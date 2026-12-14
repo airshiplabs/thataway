@@ -63,6 +63,29 @@ import Testing
         #expect(flat == String(repeating: "a", count: 9) + "…")
     }
 
+    @Test func listMarkersHaveNoWords() {
+        #expect(!TextFlattening.hasWords("•"))
+        #expect(!TextFlattening.hasWords(" - "))
+        #expect(TextFlattening.hasWords("• Buy milk"))
+        #expect(TextFlattening.hasWords("3"))
+    }
+
+    @Test func snippetJoinsFragmentsAndDropsTheLeadingMarker() {
+        let item = ["• ", "focusedSelection()", " in ", "ElementReader.swift", " reads it", "."]
+        #expect(
+            TextFlattening.snippet(joining: item, limit: 80)
+                == "focusedSelection() in ElementReader.swift reads it."
+        )
+        #expect(TextFlattening.snippet(joining: ["Save", "Cancel"], limit: 80) == "Save Cancel")
+        #expect(TextFlattening.snippet(joining: ["- ", "Ignore it", ": as before"], limit: 12) == "Ignore it: …")
+        #expect(TextFlattening.snippet(joining: ["1. ", "Ignore it"], limit: 80) == "1. Ignore it")
+    }
+
+    @Test func snippetOfOnlyAMarkerIsTheMarker() {
+        #expect(TextFlattening.snippet(joining: ["• "], limit: 80) == "•")
+        #expect(TextFlattening.snippet(joining: [" ", ""], limit: 80) == nil)
+    }
+
     @Test func snippetIsOneLine() {
         #expect(TextFlattening.snippet("can you\n  find   somewhere", limit: 40) == "can you find somewhere")
         #expect(TextFlattening.snippet("abcdefghij", limit: 5) == "abcd…")

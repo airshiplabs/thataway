@@ -38,7 +38,10 @@ final class ElementReader: @unchecked Sendable {
     private static let firstLayerAboveAppWindows = 20
     private static let paragraphSearchRadius = 2000
     private static let paragraphRowTolerance: CGFloat = 6
-    private static let snippetChildLimit = 6
+    private static let snippetLimit = 48
+    private static let snippetNodeLimit = 12
+    private static let snippetDepthLimit = 4
+    private static let siblingFrameLimit = 12
 
     private let queue = DispatchQueue(label: "com.airshiplabs.wield.element-reader", qos: .userInteractive)
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -111,7 +114,34 @@ final class ElementReader: @unchecked Sendable {
         guard error == .success, let found, let target = describe(found, pid: window.pid) else {
             return .nothing
         }
-        return .target(paragraphTarget(in: target, at: point) ?? target)
+        return .target(paragraphTarget(in: target, at: point) ?? containerOfWrappedText(target) ?? target)
+    }
+
+    // The frame of text that wraps across lines is its bounding box, which also covers
+    // the siblings it wraps around. Outlining that box would show more than the text holds.
+    private func containerOfWrappedText(_ target: HoverTarget) -> HoverTarget? {
+        guard
+            target.role == kAXStaticTextRole,
+            let parent = element(target.element.element, kAXParentAttribute)
+        else { return nil }
+        let siblingFrames = children(of: parent)
+            .prefix(Self.siblingFrameLimit)
+            .filter { !CFEqual($0, target.element.element) }
+            .compactMap(frame)
+        guard ScreenGeometry.enclosesCenter(of: siblingFrames, in: target.topLeftFrame) else { return nil }
+        return describe(parent, pid: target.pid)
+    }
+
+    private func frame(of element: AXUIElement) -> CGRect? {
+        var origin = CGPoint.zero
+        var size = CGSize.zero
+        guard
+            let position = copy(element, kAXPositionAttribute).flatMap(axValue),
+            AXValueGetValue(position, .cgPoint, &origin),
+            let extent = copy(element, kAXSizeAttribute).flatMap(axValue),
+            AXValueGetValue(extent, .cgSize, &size)
+        else { return nil }
+        return CGRect(origin: origin, size: size)
     }
 
     private func paragraphTarget(in target: HoverTarget, at point: CGPoint) -> HoverTarget? {
@@ -162,7 +192,7 @@ final class ElementReader: @unchecked Sendable {
             pid: target.pid,
             topLeftFrame: bounds.intersection(target.topLeftFrame),
             role: target.role,
-            snippet: TextFlattening.snippet(paragraph, limit: 48),
+            snippet: TextFlattening.snippet(paragraph, limit: Self.snippetLimit),
             paragraph: paragraph
         )
     }
@@ -229,17 +259,22 @@ final class ElementReader: @unchecked Sendable {
             let extent = axValue(values[2]), AXValueGetValue(extent, .cgSize, &size),
             size.width > 0, size.height > 0
         else { return nil }
-        let text = [values[3], values[4], values[5]]
+        let ownTexts = [values[3], values[4], values[5]]
             .compactMap { $0 as? String }
-            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            ?? ownText(of: element)
-            ?? firstChildText(of: element)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var fragments = Array(ownTexts.prefix(1))
+        if !fragments.contains(where: TextFlattening.hasWords) {
+            var visited = 0
+            for child in children(of: element) {
+                collectSnippetFragments(from: child, depth: 1, visited: &visited, into: &fragments)
+            }
+        }
         return HoverTarget(
             element: AXElementBox(element: element),
             pid: pid,
             topLeftFrame: CGRect(origin: origin, size: size),
             role: values[0] as? String,
-            snippet: text.map { TextFlattening.snippet($0, limit: 48) }
+            snippet: TextFlattening.snippet(joining: fragments, limit: Self.snippetLimit)
         )
     }
 
@@ -250,9 +285,29 @@ final class ElementReader: @unchecked Sendable {
             .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    private func firstChildText(of element: AXUIElement) -> String? {
-        guard let children = copy(element, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
-        return children.prefix(Self.snippetChildLimit).lazy.compactMap(ownText).first
+    private func children(of element: AXUIElement) -> [AXUIElement] {
+        copy(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+
+    private func collectSnippetFragments(
+        from element: AXUIElement,
+        depth: Int,
+        visited: inout Int,
+        into fragments: inout [String]
+    ) {
+        guard
+            depth <= Self.snippetDepthLimit,
+            visited < Self.snippetNodeLimit,
+            fragments.reduce(0, { $0 + $1.count }) < Self.snippetLimit * 2
+        else { return }
+        visited += 1
+        if let text = ownText(of: element) {
+            fragments.append(text)
+            return
+        }
+        for child in children(of: element) {
+            collectSnippetFragments(from: child, depth: depth + 1, visited: &visited, into: &fragments)
+        }
     }
 
     private func readableText(of element: AXUIElement) -> String? {
