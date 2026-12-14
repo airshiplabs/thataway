@@ -26,6 +26,14 @@ that.
    it again afterward; `AGENTS.md` describes it. Each verifier exits 0 for pass, 1 for a failed
    check, 2 when a check could not run.
 
+   `make e2e` quits every running Wield, whichever worktree started it. List
+   them first with `pgrep -lf 'MacOS/Wield$'`.
+
+   When one runs from another worktree, ask the user for the run before the
+   pull request is opened: an unchecked `make e2e` box in the test plan
+   fails the pull request's `task-list-completed` check until the run has
+   happened.
+
    Other worktrees can run their verifiers at the same time as yours. The
    parts that drive the pointer wait for each other, so a run can print
    `Waiting for the desktop: ...` and sit for a few minutes. Let it wait. Do
@@ -52,6 +60,14 @@ that.
    tool). Fix it or report the check as not run.
 6. After changing the verify tooling itself, break one expectation on
    purpose, confirm the run reports FAIL and exits 1, and undo it.
+
+   A change to the desktop lock, the shared app copy, or anything else two
+   worktrees share also gets one `make` target run in three worktrees at
+   once: `git worktree add` two more at `HEAD`, start all three together,
+   and compare the `Desktop` rows of the three app reports.
+
+   No two may hold the lock at the same time. Remove the two worktrees
+   afterward.
 7. Report in the pull request body, under `## Verification`:
    - One line per verifier: verdict, counts, commit, and the working-tree
      hash from the report header.
