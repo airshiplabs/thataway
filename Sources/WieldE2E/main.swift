@@ -341,7 +341,8 @@ func main() throws {
     }
     let window = descendants(page).first { role($0) == "AXWindow" }.flatMap(frame)
         ?? CGRect(x: 120, y: 120, width: 680, height: 560)
-    let shot = window.insetBy(dx: -20, dy: -50)
+    // Screenshots hold the fixture window only, so they show nothing else on the screen.
+    let shot = window
 
     // Hovers read whatever window is frontmost under the pointer, so the fixture must be on top.
     NSRunningApplication(processIdentifier: browser.processIdentifier)?.activate()
@@ -443,7 +444,7 @@ func main() throws {
     let shown = poll(timeout: 5) { allText(wieldApp).contains(reply) ? true : nil } != nil
     check("reply: the chat panel shows the command's output",
           expected: reply, actual: shown ? reply : "not in Wield's windows", shown)
-    screenshot("6-chat-panel.png", of: shot.insetBy(dx: -60, dy: -160).intersection(CGDisplayBounds(CGMainDisplayID())))
+    screenshot("6-chat-panel.png", of: shot)
     pressKey(escapeKey, pid: wieldPID)
 }
 
