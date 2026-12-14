@@ -301,3 +301,17 @@ final class OverlayView: NSView {
         )
     }
 }
+
+#if WIELD_TEST_HOOKS
+extension OverlayView {
+    var probe: [String: Any] {
+        var drawn: [String: Any] = [:]
+        if !outlineLayer.isHidden, let path = outlineLayer.path, let window {
+            let outlined = path.boundingBoxOfPath.insetBy(dx: 2, dy: 2)
+            drawn["outline"] = Probe.topLeft(appKitRect: window.convertToScreen(convert(outlined, to: nil)))
+        }
+        if !chipView.isHidden { drawn["chip"] = chipLabel.stringValue }
+        return drawn
+    }
+}
+#endif

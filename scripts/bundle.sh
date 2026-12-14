@@ -7,10 +7,23 @@
 # universal binary. The default is the architecture of this Mac.
 # Set WIELD_VERSION and WIELD_BUILD to replace the version and build number
 # from Resources/Info.plist.
+# Set WIELD_TEST_HOOKS=1 to compile the test hooks in Sources/Wield/TestHooks
+# and write build/verify/Wield.app instead. Never set it for a release.
+# That app's executable is named WieldVerify, so "make stop" in any checkout
+# leaves it running.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-app="${root}/build/Wield.app"
+out="${root}/build"
+executable=Wield
+set --
+if [ -n "${WIELD_TEST_HOOKS:-}" ]; then
+    out="${root}/build/verify"
+    executable=WieldVerify
+    set -- --scratch-path "${root}/.build/verify" -Xswiftc -DWIELD_TEST_HOOKS
+fi
+app="${out}/Wield.app"
+binary="${app}/Contents/MacOS/${executable}"
 dev_keychain="${HOME}/Library/Keychains/wield-dev.keychain-db"
 
 identity=${WIELD_SIGN_IDENTITY:-}
@@ -33,31 +46,32 @@ if [ -z "$identity" ]; then
 fi
 
 archs=${WIELD_ARCHS:-$(uname -m)}
-slices="${root}/build/slices"
+slices="${out}/slices"
 plist="${app}/Contents/Info.plist"
 
 rm -rf "$app" "$slices"
 mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources" "$slices"
 
 for arch in $archs; do
-    swift build -c release --package-path "$root" --arch "$arch"
-    bin_path=$(swift build -c release --package-path "$root" --arch "$arch" --show-bin-path)
+    swift build -c release --package-path "$root" --arch "$arch" "$@"
+    bin_path=$(swift build -c release --package-path "$root" --arch "$arch" "$@" --show-bin-path)
     cp "${bin_path}/Wield" "${slices}/${arch}"
 done
 
 set -- "$slices"/*
 if [ "$#" -eq 1 ]; then
-    cp "$1" "${app}/Contents/MacOS/Wield"
+    cp "$1" "$binary"
 else
-    lipo -create "$@" -output "${app}/Contents/MacOS/Wield"
+    lipo -create "$@" -output "$binary"
 fi
 rm -rf "$slices"
 for arch in $archs; do
-    lipo "${app}/Contents/MacOS/Wield" -verify_arch "$arch"
+    lipo "$binary" -verify_arch "$arch"
 done
 
 cp "${root}/Resources/Info.plist" "$plist"
 cp "${root}/Resources/AppIcon.icns" "${app}/Contents/Resources/AppIcon.icns"
+/usr/libexec/PlistBuddy -c "Set :CFBundleExecutable ${executable}" "$plist"
 
 if [ -n "${WIELD_VERSION:-}" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${WIELD_VERSION}" "$plist"

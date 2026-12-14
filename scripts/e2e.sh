@@ -4,6 +4,7 @@
 # Tests/EndToEnd/fixture.html in a Chromium-based browser. Takes over the pointer for
 # about 20 seconds. Writes build/e2e/report.md, trace.jsonl, prompt.txt and screenshots.
 # Exits 0 when every check passes, 1 when a check fails, 2 when the run cannot start.
+# Waits while a run in any checkout is driving the pointer. See scripts/verify/with-desktop.
 # Set WIELD_APP to test another build, for example one from an older commit.
 # Set WIELD_E2E_BROWSER to the path of a Chromium-based browser binary.
 set -eu
@@ -12,4 +13,4 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 [ -n "${WIELD_APP:-}" ] || scripts/bundle.sh
 swift build --product WieldE2E
-exec "$(swift build --product WieldE2E --show-bin-path)/WieldE2E"
+exec scripts/verify/with-desktop "$(swift build --product WieldE2E --show-bin-path)/WieldE2E"

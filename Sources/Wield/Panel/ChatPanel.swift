@@ -167,3 +167,24 @@ final class ChatPanelController {
         panel.invalidateShadow()
     }
 }
+
+#if WIELD_TEST_HOOKS
+extension ChatPanelController {
+    var probe: [String: Any] {
+        guard let panel, let model else { return ["open": false] }
+        var result: [String: Any] = [
+            "open": true,
+            "visible": panel.isVisible,
+            "frame": Probe.topLeft(appKitRect: panel.frame),
+            "messages": model.messages.map { ["role": $0.role.rawValue, "text": $0.text] },
+            "draft": model.draft,
+            "streaming": model.isStreaming,
+            "inputMode": model.inputMode.rawValue,
+        ]
+        result["chipTitle"] = model.chip?.title
+        result["chipSnippet"] = model.chip?.snippet
+        result["error"] = model.errorText
+        return result
+    }
+}
+#endif

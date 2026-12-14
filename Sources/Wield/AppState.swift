@@ -19,20 +19,20 @@ final class AppState {
 
     var hotKey: KeyCombo {
         didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(hotKey), forKey: Self.hotKeyDefaultsKey)
+            Profile.defaults.set(try? JSONEncoder().encode(hotKey), forKey: Self.hotKeyDefaultsKey)
             onHotKeyChange?()
         }
     }
 
     var askHotKey: KeyCombo {
         didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(askHotKey), forKey: Self.askHotKeyDefaultsKey)
+            Profile.defaults.set(try? JSONEncoder().encode(askHotKey), forKey: Self.askHotKeyDefaultsKey)
             onHotKeyChange?()
         }
     }
 
     var defaultInputMode: InputMode {
-        didSet { UserDefaults.standard.set(defaultInputMode.rawValue, forKey: Self.inputModeDefaultsKey) }
+        didSet { Profile.defaults.set(defaultInputMode.rawValue, forKey: Self.inputModeDefaultsKey) }
     }
 
     var hotKeyError: String?
@@ -44,23 +44,18 @@ final class AppState {
     @ObservationIgnored private let store: ConnectionStore
 
     init() {
-        let directory = UserDefaults.standard.string(forKey: "SupportDirectory")
-            .map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Wield")
-        store = ConnectionStore(fileURL: directory.appendingPathComponent("connections.json"))
+        store = ConnectionStore(fileURL: Profile.directory.appendingPathComponent("connections.json"))
         do {
             settings = try store.load()
         } catch {
             Log.app.error("could not read connections: \(error.localizedDescription, privacy: .public)")
             settings = ConnectionSettings()
         }
-        hotKey = UserDefaults.standard.data(forKey: Self.hotKeyDefaultsKey)
+        hotKey = Profile.defaults.data(forKey: Self.hotKeyDefaultsKey)
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standard
-        askHotKey = UserDefaults.standard.data(forKey: Self.askHotKeyDefaultsKey)
+        askHotKey = Profile.defaults.data(forKey: Self.askHotKeyDefaultsKey)
             .flatMap { try? JSONDecoder().decode(KeyCombo.self, from: $0) } ?? .standardAsk
-        defaultInputMode = UserDefaults.standard.string(forKey: Self.inputModeDefaultsKey)
+        defaultInputMode = Profile.defaults.string(forKey: Self.inputModeDefaultsKey)
             .flatMap(InputMode.init(rawValue:)) ?? .typing
     }
 

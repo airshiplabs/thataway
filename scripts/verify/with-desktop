@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Usage: with-desktop [--wait <seconds>] [--lock <file>] <command> [<argument> ...]
+
+Runs the command while holding the lock on this Mac's pointer, keyboard, and
+frontmost app. make verify-app, make verify-up, and make e2e take the same
+lock in every checkout, so they go one at a time. Waits for the holder to
+finish, for 15 minutes unless --wait gives another time. Exits with the
+command's status, or 2 when the wait runs out.
+
+--lock names another lock file. The checks of this script use it."""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+import harness
+
+
+def main():
+    parser = argparse.ArgumentParser(usage=__doc__)
+    parser.add_argument("--wait", type=float, default=harness.DESKTOP_WAIT)
+    parser.add_argument("--lock", type=Path, default=harness.DESKTOP_LOCK)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    arguments = parser.parse_args()
+    if not arguments.command:
+        sys.exit(__doc__)
+    try:
+        desktop = harness.take_desktop(Path(arguments.command[0]).name, arguments.wait, arguments.lock)
+    except harness.DesktopBusy as busy:
+        print("error: %s" % busy, file=sys.stderr)
+        sys.exit(2)
+    with desktop:
+        status = subprocess.call(arguments.command)
+    sys.exit(status if status >= 0 else 128 - status)
+
+
+if __name__ == "__main__":
+    main()

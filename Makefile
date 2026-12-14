@@ -1,4 +1,4 @@
-.PHONY: app run stop test e2e
+.PHONY: app run stop test e2e verify verify-app verify-site verify-scripts verify-up verify-down
 
 app:
 	scripts/bundle.sh
@@ -15,3 +15,22 @@ test:
 
 e2e:
 	scripts/e2e.sh
+
+verify: test verify-scripts verify-site verify-app
+
+verify-app:
+	scripts/verify/build.sh
+	scripts/verify/app.py
+
+verify-site:
+	scripts/verify/site.py
+
+verify-scripts:
+	scripts/verify/scripts.py
+
+verify-up:
+	scripts/verify/build.sh
+	scripts/verify/session.py up
+
+verify-down:
+	scripts/verify/session.py down

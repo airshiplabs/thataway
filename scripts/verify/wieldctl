@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Usage: wieldctl <command> [arguments]
+
+Drives the hooked Wield that scripts/verify/session.py started. Input
+commands post real system events: the pointer moves and keys go to whatever
+has focus.
+
+  state [key.path]            Print the app's state as JSON, or one value of it.
+  fixture [element]           Print the fixture's elements and screen frames.
+  shortcut point|ask          Press the point-mode or ask-without-pointing shortcut.
+  key <combo>                 Press a key: escape, return, cmd+w, control+option+f18.
+  type <text>                 Type text.
+  move <x> <y> | <element>    Move the pointer. An element is a name from fixture.
+  click <x> <y> | <element>   Click.
+  drag <x1> <y1> <x2> <y2>    Press, move, and release.
+  scroll <deltaY>             Scroll. Positive widens the selection in point mode.
+  screenshot [file.png]       Save a picture of the main display. Prints the path.
+                              It shows every window on the display, so look
+                              before you share it.
+  wait <expression> [seconds] Wait until a Python expression over `state` is true,
+                              for example: wait 'state["panel"]["open"]'
+  select-connection <name>    Choose the connection that answers.
+  last-request                Print the last request the stub model received,
+                              with image data shortened.
+
+Coordinates are points from the top-left corner of the main display."""
+
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import harness
+
+
+def location(session, arguments):
+    if len(arguments) == 2:
+        return float(arguments[0]), float(arguments[1])
+    point = fixture(session)[arguments[0]]["point"]
+    return point["x"], point["y"]
+
+
+def fixture(session):
+    return json.loads((Path(session["directory"]) / "fixture.json").read_text())
+
+
+def shorten_images(value):
+    if isinstance(value, dict):
+        return {key: shorten_images(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [shorten_images(item) for item in value]
+    if isinstance(value, str) and value.startswith("data:image/"):
+        return "%s… (%d characters)" % (value[:40], len(value))
+    return value
+
+
+def show(value):
+    print(json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True))
+
+
+def main(command, arguments):
+    session = harness.load_session()
+    wield = harness.Wield(session["socket"])
+    if command == "state":
+        value = wield.state()
+        for key in arguments[0].split(".") if arguments else []:
+            value = value[key]
+        show(value)
+    elif command == "fixture":
+        show(fixture(session)[arguments[0]] if arguments else fixture(session))
+    elif command == "shortcut":
+        wield.shortcut(arguments[0])
+    elif command == "key":
+        wield.key(arguments[0])
+    elif command == "type":
+        wield.type(arguments[0])
+    elif command == "move":
+        wield.move(*location(session, arguments))
+    elif command == "click":
+        wield.click(*location(session, arguments))
+    elif command == "drag":
+        wield.drag(*[float(argument) for argument in arguments])
+    elif command == "scroll":
+        wield.scroll(int(arguments[0]))
+    elif command == "screenshot":
+        default = harness.VERIFY / "shots" / time.strftime("%Y%m%d-%H%M%S.png")
+        path = Path(arguments[0]).resolve() if arguments else default
+        path.parent.mkdir(parents=True, exist_ok=True)
+        wield.screenshot(path)
+        print(path)
+    elif command == "wait":
+        timeout = float(arguments[1]) if len(arguments) > 1 else 5.0
+        met, state = wield.wait(lambda state: eval(arguments[0], {"state": state}), timeout)
+        if not met:
+            show(state)
+            sys.exit("error: still false after %gs: %s" % (timeout, arguments[0]))
+    elif command == "select-connection":
+        wield.select_connection(arguments[0])
+    elif command == "last-request":
+        requests = sorted((Path(session["directory"]) / "requests").glob("*.json"))
+        if not requests:
+            sys.exit("error: the stub model has received no request")
+        show(shorten_images(json.loads(requests[-1].read_text())))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    try:
+        main(sys.argv[1], sys.argv[2:])
+    except harness.Failure as failure:
+        sys.exit("error: %s" % failure)
+    except (IndexError, ValueError):
+        sys.exit(__doc__)

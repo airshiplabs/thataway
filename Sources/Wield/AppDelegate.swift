@@ -21,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKeys()
         appState.loadShellEnvironment()
         pointMode.onSelection = { [weak self] selection in self?.openPanel(for: selection) }
+        #if WIELD_TEST_HOOKS
+        startControlServer()
+        #endif
 
         Log.app.notice("launched; accessibility: \(Permissions.accessibilityGranted, privacy: .public), screen recording: \(Permissions.screenRecordingGranted, privacy: .public)")
         Trace.write("launched", ["accessibility": Permissions.accessibilityGranted])
@@ -116,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "text": context.text ?? "",
             "imageBytes": context.imagePNG?.count ?? 0,
         ])
-        guard UserDefaults.standard.bool(forKey: "DebugContextDump") else { return }
+        guard Profile.defaults.bool(forKey: "DebugContextDump") else { return }
         Log.app.notice("""
             context app=\(context.appName, privacy: .public) \
             window=\(context.windowTitle ?? "-", privacy: .public) \
@@ -215,3 +218,123 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = mainMenu
     }
 }
+
+#if WIELD_TEST_HOOKS
+extension AppDelegate {
+    private func startControlServer() {
+        guard let directory = Profile.verifyDirectory else { return }
+        do {
+            try ControlServer.start(socketPath: directory.appendingPathComponent("control.sock").path) {
+                [weak self] request in
+                await self?.controlReply(to: request) ?? Data()
+            }
+        } catch {
+            fatalError("control server did not start: \(error.localizedDescription)")
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Profile.verifyDirectory != nil else { return .terminateNow }
+        Log.app.notice("ignored a quit request; scripts/verify/session.py down stops this app")
+        return .terminateCancel
+    }
+
+    private func controlReply(to request: Data) async -> Data {
+        var reply: [String: Any]
+        do {
+            guard let command = try JSONSerialization.jsonObject(with: request) as? [String: Any] else {
+                throw ControlError("the request is not a JSON object")
+            }
+            reply = try await run(command)
+            reply["ok"] = true
+        } catch {
+            reply = ["ok": false, "error": error.localizedDescription]
+        }
+        do {
+            return try JSONSerialization.data(withJSONObject: reply, options: [.sortedKeys])
+        } catch {
+            return Data(#"{"ok":false,"error":"the reply could not be encoded as JSON"}"#.utf8)
+        }
+    }
+
+    private func run(_ command: [String: Any]) async throws -> [String: Any] {
+        func number(_ name: String) throws -> Double {
+            guard let value = command[name] as? Double else { throw ControlError("missing number \"\(name)\"") }
+            return value
+        }
+        func text(_ name: String) throws -> String {
+            guard let value = command[name] as? String else { throw ControlError("missing string \"\(name)\"") }
+            return value
+        }
+        func point(_ x: String, _ y: String) throws -> CGPoint {
+            CGPoint(x: try number(x), y: try number(y))
+        }
+
+        let name = try text("command")
+        switch name {
+        case "state":
+            return state
+        case "key":
+            try await InputSynthesizer.key(
+                code: CGKeyCode(try number("code")),
+                flags: InputSynthesizer.flags(named: command["modifiers"] as? [String] ?? [])
+            )
+        case "type":
+            try await InputSynthesizer.type(try text("text"))
+        case "move":
+            try await InputSynthesizer.move(to: try point("x", "y"))
+        case "click":
+            try await InputSynthesizer.click(at: try point("x", "y"))
+        case "drag":
+            try await InputSynthesizer.drag(from: try point("x1", "y1"), to: try point("x2", "y2"))
+        case "scroll":
+            try await InputSynthesizer.scroll(deltaY: Int32(try number("deltaY")))
+        case "screenshot":
+            let crop = command["width"] == nil ? nil : CGRect(
+                origin: try point("x", "y"),
+                size: CGSize(width: try number("width"), height: try number("height"))
+            )
+            try await ScreenSnapshot.mainDisplayPNG(croppedTo: crop)
+                .write(to: URL(fileURLWithPath: try text("path")))
+        case "select-connection":
+            appState.settings.selectedID = try connection(named: try text("name")).id
+        case "write-api-key":
+            Keychain.write(try text("key"), account: try connection(named: try text("name")).id.uuidString)
+        default:
+            throw ControlError("unknown command \"\(name)\"")
+        }
+        return [:]
+    }
+
+    private func connection(named name: String) throws -> ConnectionConfig {
+        guard let connection = appState.settings.connections.first(where: { $0.name == name }) else {
+            throw ControlError("no connection named \"\(name)\"")
+        }
+        return connection
+    }
+
+    private var state: [String: Any] {
+        let pointer = ScreenGeometry.flipped(NSEvent.mouseLocation, primaryScreenHeight: Probe.primaryScreenHeight)
+        var result: [String: Any] = [
+            "pid": Int(ProcessInfo.processInfo.processIdentifier),
+            "accessibility": Permissions.accessibilityGranted,
+            "screenRecording": Permissions.screenRecordingGranted,
+            "pointer": ["x": Double(pointer.x), "y": Double(pointer.y)],
+            "pointMode": pointMode.probe,
+            "panel": chatPanel.probe,
+            "connections": appState.settings.connections.map(\.name),
+            "pointShortcut": appState.hotKey.display,
+            "askShortcut": appState.askHotKey.display,
+        ]
+        let settings = NSApp.windows.first { $0.title == "Wield Settings" && $0.isVisible }
+        result["settingsVisible"] = settings != nil
+        result["settingsFrame"] = settings.map { Probe.topLeft(appKitRect: $0.frame) }
+        result["frontmostApp"] = NSWorkspace.shared.frontmostApplication?.localizedName
+        result["selectedConnection"] = appState.settings.selected.map {
+            $0.title(reportedModel: appState.reportedModels[$0.id])
+        }
+        result["shortcutError"] = appState.hotKeyError ?? appState.askHotKeyError
+        return result
+    }
+}
+#endif
