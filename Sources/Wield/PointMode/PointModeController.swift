@@ -170,3 +170,14 @@ final class PointModeController: OverlayViewDelegate {
         overlays.forEach { $0.overlayView.show(appKitRect: rect, chip: chip) }
     }
 }
+
+#if WIELD_TEST_HOOKS
+extension PointModeController {
+    var probe: [String: Any] {
+        var result: [String: Any] = ["active": isActive, "widenedLevels": widened.count]
+        result["role"] = displayed?.role
+        let drawn = overlays.map(\.overlayView.probe).first { $0["outline"] != nil } ?? [:]
+        return result.merging(drawn) { current, _ in current }
+    }
+}
+#endif
