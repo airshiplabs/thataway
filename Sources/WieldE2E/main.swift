@@ -4,7 +4,8 @@ import WieldCore
 
 // Drives the built Wield.app the way a person does: presses the Point shortcut, moves the
 // real mouse over a fixture page in a Chromium window, clicks, types a question, and sends
-// it. Checks what Wield showed and what it sent. Run it with scripts/e2e.sh.
+// it. Checks what Wield showed and what it sent. Ends with a text selection in Safari.
+// Run it with scripts/e2e.sh.
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -115,10 +116,32 @@ func moveMouse(to point: CGPoint) {
 
 func click(at point: CGPoint) {
     for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        event?.flags = []
+        event?.post(tap: .cghidEventTap)
         wait(0.05)
     }
+}
+
+/// Selects text the way a hand does. The flags are cleared and the steps paced because
+/// otherwise the ⌃⌥ of an earlier shortcut can ride along and the app sees a modified drag.
+func drag(from start: CGPoint, to end: CGPoint) {
+    func post(_ type: CGEventType, _ point: CGPoint) {
+        let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        event?.flags = []
+        event?.post(tap: .cghidEventTap)
+        wait(0.02)
+    }
+    post(.mouseMoved, start)
+    wait(0.15)
+    post(.leftMouseDown, start)
+    wait(0.15)
+    for step in 1...30 {
+        let t = CGFloat(step) / 30
+        post(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t))
+    }
+    wait(0.15)
+    post(.leftMouseUp, end)
 }
 
 /// With no `pid` the key goes through the HID system, as a global shortcut needs. With a
@@ -446,6 +469,108 @@ func main() throws {
           expected: reply, actual: shown ? reply : "not in Wield's windows", shown)
     screenshot("6-chat-panel.png", of: shot)
     pressKey(escapeKey, pid: wieldPID)
+    wait(0.5)
+
+    // 7. Text already selected in the page: the shortcut starts with it highlighted.
+    let sentence = "Wield reads the selected sentence."
+    guard
+        let sentenceText = descendants(page).first(where: { ownText($0) == sentence }),
+        let sentenceFrame = frame(sentenceText)
+    else { throw Failure(description: "no \"\(sentence)\" text in the fixture") }
+    NSRunningApplication(processIdentifier: browser.processIdentifier)?.activate()
+    wait(0.5)
+    let selectionEnd = CGPoint(x: sentenceFrame.maxX - 1, y: sentenceFrame.midY)
+    drag(from: CGPoint(x: sentenceFrame.minX + 1, y: sentenceFrame.midY), to: selectionEnd)
+    wait(0.5)
+    let beforeSelectionShortcut = traceEvents().count
+    pressKey(spaceKey, flags: [.maskControl, .maskAlternate])
+    let started = poll(timeout: 5) {
+        traceEvents().dropFirst(beforeSelectionShortcut).first { $0["event"] as? String == "pointStarted" }
+    }
+    let preselected = (started?["preselected"] as? [Double]).flatMap { numbers -> CGRect? in
+        numbers.count == 4 ? CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]) : nil
+    }
+    check("selection: the shortcut starts with the selection highlighted",
+          expected: describe(sentenceFrame), actual: describe(preselected), near(preselected, sentenceFrame))
+    let label = traceEvents().dropFirst(beforeSelectionShortcut).last { $0["event"] as? String == "hover" }?["snippet"] as? String
+    check("selection: the label is the selected text",
+          expected: sentence, actual: label ?? "none", label == sentence)
+    wait(0.3)
+    screenshot("7-selection-highlighted.png", of: shot)
+
+    click(at: selectionEnd)
+    let selectionContext = poll(timeout: 5) {
+        traceEvents().dropFirst(beforeSelectionShortcut).last { $0["event"] as? String == "context" }
+    }
+    let selectionText = selectionContext?["text"] as? String ?? "none"
+    check("selection: one click captures exactly the selected text",
+          expected: sentence, actual: selectionText, selectionText == sentence)
+    wait(0.6)
+    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    check("selection: the browser stays frontmost while the chat is open",
+          expected: "pid \(browser.processIdentifier)", actual: "pid \(front.map(String.init) ?? "none")",
+          front == browser.processIdentifier)
+    screenshot("8-selection-chat-panel.png", of: shot)
+    pressKey(escapeKey, pid: wieldPID)
+    wait(0.5)
+
+    // 8. Nothing selected: the shortcut starts plain point mode.
+    click(at: CGPoint(x: window.maxX - 40, y: window.maxY - 40))
+    wait(0.5)
+    let beforePlainShortcut = traceEvents().count
+    pressKey(spaceKey, flags: [.maskControl, .maskAlternate])
+    let plainStart = poll(timeout: 5) {
+        traceEvents().dropFirst(beforePlainShortcut).first { $0["event"] as? String == "pointStarted" }
+    }
+    check("no selection: the shortcut starts point mode with nothing highlighted",
+          expected: "pointStarted without a preselection",
+          actual: plainStart.map { $0["preselected"] == nil ? "no preselection" : "preselected \($0["preselected"]!)" } ?? "no event",
+          plainStart != nil && plainStart?["preselected"] == nil)
+    pressKey(escapeKey)
+    wait(0.5)
+
+    // 9. Safari reports a page selection differently from Chromium, so select there too.
+    try run("/usr/bin/open", ["-a", "Safari", fixtureURL.path])
+    defer {
+        let closeFixtureTabs = """
+            tell application "Safari" to repeat with w in windows
+                close (every tab of w whose URL contains "\(fixtureURL.lastPathComponent)")
+            end repeat
+            """
+        try? run("/usr/bin/osascript", ["-e", closeFixtureTabs])
+    }
+    guard
+        let safari = poll(timeout: 10, { NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").first }),
+        let safariText = poll(timeout: 20, { descendants(axApp(safari.processIdentifier)).first { ownText($0) == sentence } }),
+        let safariFrame = frame(safariText)
+    else { throw Failure(description: "the fixture did not open in Safari within 20 s") }
+    safari.activate()
+    wait(1)
+    let safariShot = safariFrame.insetBy(dx: -200, dy: -150)
+    let safariEnd = CGPoint(x: safariFrame.maxX - 1, y: safariFrame.midY)
+    drag(from: CGPoint(x: safariFrame.minX + 1, y: safariFrame.midY), to: safariEnd)
+    wait(0.5)
+    let beforeSafari = traceEvents().count
+    pressKey(spaceKey, flags: [.maskControl, .maskAlternate])
+    let safariStart = poll(timeout: 5) {
+        traceEvents().dropFirst(beforeSafari).first { $0["event"] as? String == "pointStarted" }
+    }
+    let safariPreselected = (safariStart?["preselected"] as? [Double]).flatMap { numbers -> CGRect? in
+        numbers.count == 4 ? CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]) : nil
+    }
+    check("Safari selection: the shortcut starts with the selection highlighted",
+          expected: describe(safariFrame), actual: describe(safariPreselected), near(safariPreselected, safariFrame))
+    wait(0.3)
+    screenshot("9-safari-selection-highlighted.png", of: safariShot)
+    click(at: safariEnd)
+    let safariContext = poll(timeout: 5) {
+        traceEvents().dropFirst(beforeSafari).last { $0["event"] as? String == "context" }
+    }
+    let safariContextText = safariContext?["text"] as? String ?? "none"
+    check("Safari selection: one click captures exactly the selected text",
+          expected: sentence, actual: safariContextText, safariContextText == sentence)
+    pressKey(escapeKey, pid: wieldPID)
+    wait(0.5)
 }
 
 do {

@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   underneath in front.
 - The selection stays outlined while the chat panel is open.
 - A shortcut for asking without pointing.
+- Point mode starts with text you already selected highlighted, so one click
+  asks about it.
 - Speech input, with a toggle between typing and speaking.
 - API connections for any endpoint that speaks the OpenAI chat completions
   format.

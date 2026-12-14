@@ -95,6 +95,55 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
+    func focusedSelection() async -> HoverTarget? {
+        await onQueue {
+            let systemWide = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(systemWide, Self.messagingTimeout)
+            guard let app = self.element(systemWide, kAXFocusedApplicationAttribute) else { return nil }
+            var pid: pid_t = 0
+            guard AXUIElementGetPid(app, &pid) == .success, pid != self.ownPID else { return nil }
+            guard
+                let focused = self.element(self.appElement(for: pid), kAXFocusedUIElementAttribute),
+                let selected = self.selectedText(of: focused),
+                let text = TextFlattening.flatten([selected], limit: Self.textLimit)
+            else { return nil }
+
+            guard let bounds = self.selectionBounds(of: focused) else { return nil }
+            return HoverTarget(
+                element: AXElementBox(element: focused),
+                pid: pid,
+                topLeftFrame: bounds,
+                role: self.string(focused, kAXRoleAttribute),
+                snippet: TextFlattening.snippet(text, limit: 48),
+                paragraph: text
+            )
+        }
+    }
+
+    // Safari's web area has no AXSelectedText; its selection is only a text-marker range.
+    private func selectedText(of element: AXUIElement) -> String? {
+        string(element, kAXSelectedTextAttribute)
+            ?? copy(element, "AXSelectedTextMarkerRange")
+                .flatMap { parameterized(element, "AXStringForTextMarkerRange", $0) as? String }
+    }
+
+    // Chrome answers AXBoundsForRange on a web area with an empty rect, so
+    // fall back to the text-marker range that WebKit and Chromium expose.
+    private func selectionBounds(of element: AXUIElement) -> CGRect? {
+        let byRange = copy(element, kAXSelectedTextRangeAttribute)
+            .flatMap { parameterized(element, kAXBoundsForRangeParameterizedAttribute, $0) }
+        let byMarker = copy(element, "AXSelectedTextMarkerRange")
+            .flatMap { parameterized(element, "AXBoundsForTextMarkerRange", $0) }
+        for value in [byRange, byMarker] {
+            var bounds = CGRect.zero
+            if let value = value.flatMap(axValue), AXValueGetValue(value, .cgRect, &bounds),
+               bounds.width > 0, bounds.height > 0 {
+                return bounds
+            }
+        }
+        return nil
+    }
+
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: work()) }
