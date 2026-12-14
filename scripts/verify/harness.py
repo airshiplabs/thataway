@@ -27,6 +27,10 @@ SESSION_FILE = VERIFY / "session.json"
 EVIDENCE = VERIFY / "evidence"
 
 DEFAULTS_DOMAIN = "com.airshiplabs.wield.verify"
+KEYCHAIN_SERVICE = DEFAULTS_DOMAIN
+APP_KEYCHAIN_SERVICE = "com.airshiplabs.wield"
+STUB_API_ID = "A0000000-0000-4000-8000-000000000001"
+MACHINE_LOCK = Path("/tmp/wield-verify.lock")
 STUB_API_KEY = "wield-verify-key"
 
 CARBON_MODIFIERS = {"command": 256, "shift": 512, "option": 2048, "control": 4096}
@@ -172,7 +176,7 @@ def connections(directory, stub_port):
 
     return {
         "connections": [
-            {"id": "A0000000-0000-4000-8000-000000000001", "name": STUB_API, "kind": api("stub-ok")},
+            {"id": STUB_API_ID, "name": STUB_API, "kind": api("stub-ok")},
             {"id": "A0000000-0000-4000-8000-000000000002", "name": STUB_API_ERROR, "kind": api("stub-500")},
             {
                 "id": "A0000000-0000-4000-8000-000000000003",
@@ -201,6 +205,45 @@ def seed_shortcuts():
         run("defaults", "write", DEFAULTS_DOMAIN, SHORTCUT_DEFAULTS_KEYS[name], "-data", encoded)
 
 
+def keychain_has_stub_key(service):
+    found = run("security", "find-generic-password", "-s", service, "-a", STUB_API_ID, check=False)
+    return found.returncode == 0
+
+
+def session_is_live(session_file):
+    session = read_json(Path(session_file))
+    if not session:
+        return False
+    return "scripts/verify/" in process_name(session.get("harness", 0)) or any(
+        name in process_name(pid) for name, pid in session["pids"].items()
+    )
+
+
+def claim_machine(session_file=SESSION_FILE):
+    """Lets one session run per machine. Sessions share the pointer, the
+    verify shortcuts, and the verify defaults domain, so a second one would
+    break the first. Raises Failure while another session is live."""
+    for _ in range(2):
+        try:
+            with open(MACHINE_LOCK, "x") as lock:
+                lock.write(str(session_file))
+            return
+        except FileExistsError:
+            owner = MACHINE_LOCK.read_text().strip()
+            if owner != str(session_file) and session_is_live(owner):
+                raise Failure(
+                    "another verify session is up (%s). Stop it with "
+                    "scripts/verify/session.py down in that checkout." % owner
+                )
+            MACHINE_LOCK.unlink()
+    raise Failure("could not take %s" % MACHINE_LOCK)
+
+
+def release_machine():
+    if MACHINE_LOCK.exists() and MACHINE_LOCK.read_text().strip() == str(SESSION_FILE):
+        MACHINE_LOCK.unlink()
+
+
 def save_session(session):
     VERIFY.mkdir(parents=True, exist_ok=True)
     SESSION_FILE.write_text(json.dumps(session, indent=2))
@@ -220,8 +263,10 @@ def up(empty_profile=False):
     if SESSION_FILE.exists():
         raise Failure("a session is already up; run scripts/verify/session.py down")
 
+    claim_machine()
     directory = Path(tempfile.mkdtemp(prefix="wield-verify.", dir="/tmp"))
     session = {
+        "harness": os.getpid(),
         "directory": str(directory),
         "socket": str(directory / "control.sock"),
         "started": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -294,6 +339,7 @@ def down():
     run("defaults", "delete", DEFAULTS_DOMAIN, check=False)
     shutil.rmtree(session["directory"], ignore_errors=True)
     SESSION_FILE.unlink()
+    release_machine()
 
 
 def git(*arguments):

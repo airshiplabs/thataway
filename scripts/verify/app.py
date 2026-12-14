@@ -290,6 +290,24 @@ def launch(run):
         "⌃⌥F18 and ⌃⌥F19, no error",
         "%s and %s, error: %s" % (state["pointShortcut"], state["askShortcut"], state.get("shortcutError")),
     )
+    in_verify, in_app = (harness.keychain_has_stub_key(s) for s in (harness.KEYCHAIN_SERVICE, harness.APP_KEYCHAIN_SERVICE))
+    run.e.check(
+        "launch", "the stub API key is in the verify Keychain service and not in the app's",
+        in_verify and not in_app,
+        "an item under %s, none under %s" % (harness.KEYCHAIN_SERVICE, harness.APP_KEYCHAIN_SERVICE),
+        "under %s: %s, under %s: %s" % (harness.KEYCHAIN_SERVICE, in_verify, harness.APP_KEYCHAIN_SERVICE, in_app),
+    )
+    elsewhere = "/tmp/wield-verify-another-checkout/session.json"
+    try:
+        harness.claim_machine(elsewhere)
+        refusal = "the second session was let in"
+    except harness.Failure as failure:
+        refusal = str(failure)
+    run.e.check(
+        "launch", "a second session on this machine is refused while this one is up",
+        "another verify session is up" in refusal and harness.MACHINE_LOCK.read_text() == str(harness.SESSION_FILE),
+        "a refusal, and the lock still names this session", refusal,
+    )
     run.expect(
         "launch", "the fixture is the frontmost app", run.in_front,
         "%s frontmost and active" % FIXTURE, run.front,
@@ -730,6 +748,18 @@ def with_session(evidence, profile, scenarios):
         attempt(evidence, "teardown", lambda: timings(evidence, run.collect()), run.settle)
     finally:
         harness.down()
+    left = [
+        thing for thing, present in (
+            ("the stub key in the Keychain", harness.keychain_has_stub_key(harness.KEYCHAIN_SERVICE)),
+            ("the machine lock", harness.MACHINE_LOCK.exists()),
+            ("the session file", harness.SESSION_FILE.exists()),
+            ("the verify defaults", harness.run("defaults", "read", harness.DEFAULTS_DOMAIN, check=False).returncode == 0),
+        ) if present
+    ]
+    evidence.check(
+        "teardown", "stopping the %s session leaves nothing behind" % profile,
+        not left, "no Keychain item, lock, session file, or defaults", left or "nothing left",
+    )
 
 
 def main(names):

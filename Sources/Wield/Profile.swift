@@ -21,6 +21,13 @@ enum Profile {
         return .standard
     }
 
+    static var keychainService: String {
+        #if WIELD_TEST_HOOKS
+        if verifyDirectory != nil { return "com.airshiplabs.wield.verify" }
+        #endif
+        return Log.subsystem
+    }
+
     #if WIELD_TEST_HOOKS
     static let verifyDirectory = ProcessInfo.processInfo.environment["WIELD_VERIFY_DIR"]
         .map { URL(fileURLWithPath: $0, isDirectory: true) }

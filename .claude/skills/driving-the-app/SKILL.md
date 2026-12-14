@@ -8,8 +8,10 @@ description: Drives the real Wield app the way a user does, with real pointer an
 The hooked build is the normal app compiled with `-DWIELD_TEST_HOOKS`. It
 listens on a Unix socket and posts real system input events to itself, so the
 shortcut, the overlay, and the panel take the same path as hardware input. It
-keeps its own profile and its own shortcuts (⌃⌥F18 to point, ⌃⌥F19 to ask),
-so the user's Wield and its settings are left alone.
+keeps its own profile, defaults, Keychain service, and shortcuts (⌃⌥F18 to
+point, ⌃⌥F19 to ask), so the user's Wield and its settings are left alone.
+One session runs per machine: a second `up`, from any checkout, is refused
+until the first is down.
 
 ## Start and stop
 

@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static let service = Log.subsystem
+    private static var service: String { Profile.keychainService }
 
     static func read(account: String) -> String? {
         var query = baseQuery(account: account)
