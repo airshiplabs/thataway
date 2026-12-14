@@ -62,7 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             highlightsAnchor: false,
             chip: nil,
             appState: appState,
-            contextTask: Task { nil },
+            captureTask: Task { nil },
+            reader: reader,
             notice: nil,
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
@@ -78,19 +79,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let reader = reader
         let frame = selection.topLeftFrame
         let chip: ChatChip
-        let contextTask: Task<PointContext?, Never>
+        let captureTask: Task<PointCapture?, Never>
         var notice: String?
 
         switch selection.source {
         case let .element(target):
             let app = NSRunningApplication(processIdentifier: target.pid)
             chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
-            contextTask = Task {
+            captureTask = Task {
                 async let image = Screenshotter.capturePNG(ofTopLeftRect: frame)
-                var context = await reader.capture(target)
-                context.imagePNG = await image
-                Self.dumpIfAsked(context)
-                return context
+                var capture = await reader.capture(target)
+                capture.context.imagePNG = await image
+                Self.dumpIfAsked(capture.context)
+                return capture
             }
         case let .region(ownerPID):
             let app = ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
@@ -99,14 +100,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !Permissions.screenRecordingGranted {
                 notice = "Screen Recording is off, so Wield cannot see this area. Turn it on in Settings."
             }
-            contextTask = Task {
+            let reason = Permissions.accessibilityGranted
+                ? "a dragged area has no element that Wield can act on. Tell the user to point at the element instead"
+                : "the Accessibility permission is off. Tell the user to turn it on in Wield Settings, then point at the element again"
+            captureTask = Task {
                 let context = PointContext(
                     appName: appName,
                     role: "screen region",
-                    imagePNG: await Screenshotter.capturePNG(ofTopLeftRect: frame)
+                    imagePNG: await Screenshotter.capturePNG(ofTopLeftRect: frame),
+                    actions: .unavailable(reason: reason)
                 )
                 Self.dumpIfAsked(context)
-                return context
+                return PointCapture(context: context, targets: nil)
             }
         }
 
@@ -115,7 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             highlightsAnchor: true,
             chip: chip,
             appState: appState,
-            contextTask: contextTask,
+            captureTask: captureTask,
+            reader: reader,
             notice: notice,
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
@@ -130,11 +136,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "imageBytes": context.imagePNG?.count ?? 0,
         ])
         guard Profile.defaults.bool(forKey: "DebugContextDump") else { return }
+        let scope = switch context.actions {
+        case .element: "element"
+        case .unavailable: "unavailable"
+        }
         Log.app.notice("""
             context app=\(context.appName, privacy: .public) \
             window=\(context.windowTitle ?? "-", privacy: .public) \
             document=\(context.documentURL ?? "-", privacy: .public) \
             role=\(context.role ?? "-", privacy: .public) \
+            scope=\(scope, privacy: .public) \
             imageBytes=\(context.imagePNG?.count ?? 0, privacy: .public) \
             text=\(context.text ?? "-", privacy: .public)
             """)

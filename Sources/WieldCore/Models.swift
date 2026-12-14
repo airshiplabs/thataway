@@ -7,6 +7,7 @@ public struct PointContext: Sendable, Equatable {
     public var role: String?
     public var text: String?
     public var imagePNG: Data?
+    public var actions: ActionScope
 
     public init(
         appName: String,
@@ -14,7 +15,8 @@ public struct PointContext: Sendable, Equatable {
         documentURL: String? = nil,
         role: String? = nil,
         text: String? = nil,
-        imagePNG: Data? = nil
+        imagePNG: Data? = nil,
+        actions: ActionScope = .nothingToActOn
     ) {
         self.appName = appName
         self.windowTitle = windowTitle
@@ -22,6 +24,7 @@ public struct PointContext: Sendable, Equatable {
         self.role = role
         self.text = text
         self.imagePNG = imagePNG
+        self.actions = actions
     }
 }
 

@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The connection's provider and model shown in the chat box.
 - A screenshot of what you pointed at, sent when Screen Recording is on.
 - A download for Apple silicon and Intel Macs, signed and notarized.
+- Wield can change the text you point at. Ask for an edit, such as "fix the
+  grammar", and a card under the reply shows the exact new text. Nothing
+  changes until you click Run, and Cancel drops the change.
 
 ### Fixed
 

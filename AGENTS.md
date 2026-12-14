@@ -163,3 +163,4 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   the accessibility tree the target app reports for that element and work
   from it. A tree's shape cannot be told from how the content looks: inline
   formatting, list markers, and wrapped text each change it.
+- Wield never acts on another app until the user clicks Run in the panel.

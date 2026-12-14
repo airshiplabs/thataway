@@ -35,6 +35,11 @@ public enum TextFlattening {
         text.contains { $0.isLetter || $0.isNumber }
     }
 
+    // Placeholder: slice 2 trims both ends and moves `location` in UTF-16 units.
+    public static func trimmedRange(_ text: String, location: Int) -> (location: Int, text: String) {
+        (location, text)
+    }
+
     static func truncate(_ text: String, limit: Int) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(max(limit - 1, 0))) + "…"

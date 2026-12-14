@@ -42,7 +42,8 @@ says how to remove it.
 Open Settings from the menu-bar icon. It shows both grants and links to the
 right System Settings pane.
 
-- **Accessibility** lets Wield read the text under the pointer.
+- **Accessibility** lets Wield read the text under the pointer, and change it
+  when you click Run.
 - **Screen Recording** lets it send a picture of what you pointed at. Relaunch
   Wield after you turn this on.
 
@@ -56,6 +57,9 @@ Screen Recording, because it has no text.
 3. Scroll up to widen the outline to the parent element.
 4. Click to pick the element, or drag to pick a rectangle.
 5. Type your question and press Return. Esc closes the panel.
+6. To change what you pointed at, say what to do, such as "fix the grammar".
+   A card lists each step and the exact new text. Nothing changes until you
+   click Run (⌘Return). Cancel drops the steps.
 
 ## Connections
 
@@ -107,6 +111,10 @@ graph TD
   CLI works with one line of setup.
 - **Carbon hotkeys, not an event tap.** An event tap sees every keystroke.
   A hotkey sees only its own key combination.
+- **Actions as a tagged block of text, not tool calls.** The model ends its
+  reply with one `<wield_actions>` JSON block. Every connection returns text,
+  so API and command connections share one parser, and Wield hosts no tool
+  server.
 
 ### Rules that span files
 
@@ -117,6 +125,7 @@ graph TD
 - Text read from the screen is untrusted. `PromptComposer` wraps it and tells
   the model not to follow instructions inside it. This lowers the risk when
   the connection is an agent with tools. It does not remove it.
+- Wield acts only after the user clicks Run on the card that lists the steps.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies
@@ -168,6 +177,18 @@ has not been measured yet.
   pointer and it reads again.
 - A command that buffers its output shows the reply all at once at the end.
 - The panel does not follow the element when the app underneath scrolls.
+- Some web apps ignore text that Wield writes through Accessibility. The card
+  then says that the app did not take the change.
+- Apps that reformat written text, such as smart quotes or a rich text field
+  that adds a line end, make the card say the text changed in a way Wield did
+  not expect. Look at the field.
+- Leave the field alone while Wield writes. A change to its text or selection
+  at that moment can make Wield overwrite text anywhere in the field.
+- Safari and Chrome ignore Wield's write of a selection in a web field, so
+  Wield replaces the field's whole value. That drops formatting in rich text
+  fields, such as an email body.
+- Chrome reports a change to a web field late, so the card can say that Chrome
+  did not take a change that it took. Look at the field.
 
 ## Status
 

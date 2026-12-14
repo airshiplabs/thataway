@@ -18,26 +18,41 @@ final class ChatViewModel {
     var focusRequests = 0
     var inputMode: InputMode
     var isListening = false
+    var actionRuns: [UUID: ActionRun] = [:]
     let chip: ChatChip?
     let appState: AppState
 
     @ObservationIgnored var onClose: () -> Void = {}
     @ObservationIgnored var onOpenSettings: () -> Void = {}
-    @ObservationIgnored private let contextTask: Task<PointContext?, Never>
+    @ObservationIgnored private let captureTask: Task<PointCapture?, Never>
+    @ObservationIgnored private let reader: ElementReader
+    @ObservationIgnored private var capture: PointCapture?
+    @ObservationIgnored private var captureLoaded = false
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var runWatch: Stopwatch?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
     @ObservationIgnored private var lastDictated = ""
 
-    init(chip: ChatChip?, appState: AppState, contextTask: Task<PointContext?, Never>) {
+    init(chip: ChatChip?, appState: AppState, captureTask: Task<PointCapture?, Never>, reader: ElementReader) {
         self.chip = chip
         self.appState = appState
-        self.contextTask = contextTask
+        self.captureTask = captureTask
+        self.reader = reader
         inputMode = appState.defaultInputMode
     }
 
     var canSend: Bool {
-        !isStreaming && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isStreaming && !isActing && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var isActing: Bool {
+        actionRuns.values.contains { $0.phase == .running }
+    }
+
+    var actionAppName: String {
+        capture?.context.appName ?? chip?.title ?? "the app"
     }
 
     func send() {
@@ -51,6 +66,7 @@ final class ChatViewModel {
             return
         }
         errorText = nil
+        dismissProposals()
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
@@ -63,7 +79,8 @@ final class ChatViewModel {
             let watch = Stopwatch("send-to-first-token")
             var sawFirstToken = false
             do {
-                let request = ChatRequest(context: await contextTask.value, messages: history)
+                let context = await loadCapture()?.context
+                let request = ChatRequest(context: context, messages: history)
                 for try await event in connection.reply(to: request) {
                     switch event {
                     case let .model(name):
@@ -76,6 +93,7 @@ final class ChatViewModel {
                         append(piece, to: reply.id)
                     }
                 }
+                if !Task.isCancelled { proposeActions(in: reply.id, scope: context?.actions, replacing: context?.text) }
             } catch {
                 if !Task.isCancelled { errorText = error.localizedDescription }
             }
@@ -86,6 +104,32 @@ final class ChatViewModel {
 
     func stop() {
         streamTask?.cancel()
+    }
+
+    func runActions(for messageID: UUID) {
+        guard var run = actionRuns[messageID], run.phase == .proposed, let targets = capture?.targets else { return }
+        runWatch = runWatch ?? Stopwatch("action-run")
+        guard Permissions.accessibilityGranted else {
+            run.block(reason: Permissions.accessibilityNeededToAct)
+            actionRuns[messageID] = run
+            stopRunWatchAtSummary(of: run)
+            return
+        }
+        run.approve()
+        actionRuns[messageID] = run
+        let appName = actionAppName
+        runTask = Task {
+            let updated = await reader.run(run.steps, on: targets, appName: appName) { result in
+                self.actionRuns[messageID]?.record(result)
+            }
+            capture?.targets = updated
+            actionRuns[messageID]?.chunkEnded()
+            if let ended = actionRuns[messageID] { stopRunWatchAtSummary(of: ended) }
+        }
+    }
+
+    func dismissActions(for messageID: UUID) {
+        actionRuns[messageID]?.dismiss()
     }
 
     func beginInput() {
@@ -130,6 +174,36 @@ final class ChatViewModel {
         } else if inputMode == .speech {
             startDictation()
         }
+    }
+
+    private func loadCapture() async -> PointCapture? {
+        if !captureLoaded {
+            capture = await captureTask.value
+            captureLoaded = true
+        }
+        return capture
+    }
+
+    private func proposeActions(in messageID: UUID, scope: ActionScope?, replacing: String?) {
+        guard let reply = messages.last(where: { $0.id == messageID }) else { return }
+        do {
+            let steps = try ActionReply.steps(in: reply.text, scope: scope)
+            if !steps.isEmpty { actionRuns[messageID] = ActionRun(steps: steps, replacing: replacing) }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func dismissProposals() {
+        for (id, run) in actionRuns where run.phase == .proposed {
+            actionRuns[id]?.dismiss()
+        }
+    }
+
+    private func stopRunWatchAtSummary(of run: ActionRun) {
+        guard run.summary != nil else { return }
+        runWatch?.stop()
+        runWatch = nil
     }
 
     private func append(_ piece: String, to id: UUID) {
