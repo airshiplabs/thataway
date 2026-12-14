@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it. Scroll up to widen the selection, or drag to pick a rectangle.
 - A chat panel that opens next to what you pointed at and leaves the app
   underneath in front.
+- The selection stays outlined while the chat panel is open.
 - A shortcut for asking without pointing.
 - Speech input, with a toggle between typing and speaking.
 - API connections for any endpoint that speaks the OpenAI chat completions

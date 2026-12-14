@@ -75,6 +75,7 @@ final class ChatPanelController {
     }
 
     private var panel: ChatPanel?
+    private var highlight: SelectionHighlight?
     private var model: ChatViewModel?
     private var side: PanelPlacement.Side = .below
     private var visibleFrame: CGRect = .zero
@@ -83,6 +84,7 @@ final class ChatPanelController {
 
     func show(
         anchorAppKitFrame anchor: CGRect,
+        highlightsAnchor: Bool,
         chip: ChatChip?,
         appState: AppState,
         contextTask: Task<PointContext?, Never>,
@@ -133,6 +135,11 @@ final class ChatPanelController {
             ),
             display: true
         )
+        if highlightsAnchor {
+            let highlight = SelectionHighlight(appKitRect: anchor)
+            highlight.orderFrontRegardless()
+            self.highlight = highlight
+        }
         self.panel = panel
         self.model = model
         panel.orderFrontRegardless()
@@ -146,6 +153,8 @@ final class ChatPanelController {
         model?.endDictation()
         panel?.orderOut(nil)
         panel = nil
+        highlight?.orderOut(nil)
+        highlight = nil
         model = nil
     }
 

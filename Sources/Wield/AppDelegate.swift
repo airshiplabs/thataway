@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pointer = NSEvent.mouseLocation
         chatPanel.show(
             anchorAppKitFrame: CGRect(x: pointer.x, y: pointer.y, width: 1, height: 1),
+            highlightsAnchor: false,
             chip: nil,
             appState: appState,
             contextTask: Task { nil },
@@ -103,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         chatPanel.show(
             anchorAppKitFrame: selection.appKitFrame,
+            highlightsAnchor: true,
             chip: chip,
             appState: appState,
             contextTask: contextTask,
