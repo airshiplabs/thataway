@@ -7,6 +7,9 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
 - `make test` runs the unit tests.
 - `make run` builds, signs, and launches `build/Wield.app`.
 - `make stop` quits the running app.
+- `make run` and `make stop` quit every running Wield, whichever worktree
+  started it: `stop` is `pkill -x Wield`. The hooked `WieldVerify` that the
+  verifiers start is not affected.
 - `make e2e` builds the app and checks it end to end. See below.
 - `scripts/release.sh <major|minor|patch>` signs and pushes the next version
   tag. Add `-n` to print the tag and its commits without tagging.
@@ -91,7 +94,10 @@ evidence in the pull request; name anything not verified.
 Each verifier writes `build/verify/evidence/<UTC time>-<commit>-<name>/`
 with `report.md`, `report.json`, pictures, the requests the stubs received,
 and the app log. Exit 0 is pass, 1 is a failed check, 2 is a check that
-could not run. Read the report and look at the pictures.
+could not run. Those are the verifier scripts' own statuses. Run through
+`make`, a failed verifier and a blocked one both end with `make`'s exit 2,
+so take the verdict from the report. Read the report and look at the
+pictures.
 
 ### Several worktrees at once
 
@@ -107,6 +113,10 @@ Every verifier can run in several worktrees at the same time.
   prints who holds the lock. After 15 minutes it stops with exit 2.
 - The lock is released when its holder exits, however it exits. A session
   left up keeps it: run `scripts/verify/session.py down` in that worktree.
+- The lock file's text names its last holder and stays after the lock is
+  released. To see whether the lock is free, run
+  `scripts/verify/with-desktop --wait 0 true`: exit 0 means free, exit 2
+  means held, and the message names the holder.
 - The app report's `Desktop` rows show how long each session waited and when
   it held the lock.
 - The hooked Wield runs from a copy at
