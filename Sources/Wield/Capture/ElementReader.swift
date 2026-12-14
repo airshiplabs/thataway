@@ -120,16 +120,21 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
+    // Chrome answers AXBoundsForRange on a web area with an empty rect, so
+    // fall back to the text-marker range that WebKit and Chromium expose.
     private func selectionBounds(of element: AXUIElement) -> CGRect? {
-        var bounds = CGRect.zero
-        guard
-            let rangeValue = copy(element, kAXSelectedTextRangeAttribute),
-            let boundsValue = parameterized(element, kAXBoundsForRangeParameterizedAttribute, rangeValue)
-                .flatMap(axValue),
-            AXValueGetValue(boundsValue, .cgRect, &bounds),
-            bounds.width > 0, bounds.height > 0
-        else { return nil }
-        return bounds
+        let byRange = copy(element, kAXSelectedTextRangeAttribute)
+            .flatMap { parameterized(element, kAXBoundsForRangeParameterizedAttribute, $0) }
+        let byMarker = copy(element, "AXSelectedTextMarkerRange")
+            .flatMap { parameterized(element, "AXBoundsForTextMarkerRange", $0) }
+        for value in [byRange, byMarker] {
+            var bounds = CGRect.zero
+            if let value = value.flatMap(axValue), AXValueGetValue(value, .cgRect, &bounds),
+               bounds.width > 0, bounds.height > 0 {
+                return bounds
+            }
+        }
+        return nil
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
