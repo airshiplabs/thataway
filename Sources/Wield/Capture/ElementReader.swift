@@ -266,6 +266,12 @@ final class ElementReader: @unchecked Sendable {
                         await report(.failed(reason: "No new text field got focus after the click."))
                         break steps
                     }
+                    // A Stop during the last poll's read comes after every check in the wait,
+                    // so the type needs its own check before its send.
+                    guard !Task.isCancelled else {
+                        cancelled = true
+                        break steps
+                    }
                 }
                 outcome = await onQueue { [targets] in self.typeAtFocus(text, targets: targets, appName: appName) }
             }
@@ -294,7 +300,8 @@ final class ElementReader: @unchecked Sendable {
             if await onQueue({ self.hasNewFocusedField(after: before, targets: targets) }) { return .found }
             if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
         }
-        return .timedOut
+        // A Stop during the last poll's read is a stop, not a step failure.
+        return Task.isCancelled ? .cancelled : .timedOut
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
