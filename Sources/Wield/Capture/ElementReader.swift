@@ -128,7 +128,7 @@ final class ElementReader: @unchecked Sendable {
             .prefix(Self.siblingFrameLimit)
             .filter { !CFEqual($0, target.element.element) }
             .compactMap(frame)
-        guard ScreenGeometry.enclosesCenter(of: siblingFrames, in: target.topLeftFrame) else { return nil }
+        guard ScreenGeometry.wrapsAround(target.topLeftFrame, siblings: siblingFrames) else { return nil }
         return describe(parent, pid: target.pid)
     }
 
