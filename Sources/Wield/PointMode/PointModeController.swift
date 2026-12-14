@@ -18,6 +18,7 @@ final class PointModeController: OverlayViewDelegate {
 
     private static let scrollStep: CGFloat = 24
     private static let smallestRegionSide: CGFloat = 8
+    private static let preselectionSlop: CGFloat = 40
 
     private let reader: ElementReader
     private var overlays: [OverlayWindow] = []
@@ -25,6 +26,7 @@ final class PointModeController: OverlayViewDelegate {
     private var hovered: HoverTarget?
     private var widened: [HoverTarget] = []
     private var scrollAccumulator: CGFloat = 0
+    private var preselectedAt: CGPoint?
 
     init(reader: ElementReader) {
         self.reader = reader
@@ -38,11 +40,7 @@ final class PointModeController: OverlayViewDelegate {
         NSScreen.screens.first?.frame.height ?? 0
     }
 
-    func toggle() {
-        if isActive { stop() } else { start() }
-    }
-
-    func start() {
+    func start(preselected: HoverTarget? = nil) {
         guard !isActive else { return }
         let watch = Stopwatch("hotkey-to-overlay")
         overlays = NSScreen.screens.map { screen in
@@ -58,7 +56,14 @@ final class PointModeController: OverlayViewDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.overlays.first?.overlayView.showThemedPointer()
         }
-        overlayPointerMoved()
+        Trace.write("pointStarted", preselected.map { ["preselected": Trace.frame($0.topLeftFrame)] } ?? [:])
+        if let preselected {
+            hovered = preselected
+            preselectedAt = NSEvent.mouseLocation
+            render()
+        } else {
+            overlayPointerMoved()
+        }
     }
 
     func stop() {
@@ -71,10 +76,17 @@ final class PointModeController: OverlayViewDelegate {
         hovered = nil
         widened = []
         scrollAccumulator = 0
+        preselectedAt = nil
     }
 
     func overlayPointerMoved() {
         let point = ScreenGeometry.flipped(NSEvent.mouseLocation, primaryScreenHeight: primaryScreenHeight)
+        if let start = preselectedAt, let preselected = hovered {
+            let pointer = NSEvent.mouseLocation
+            let nearStart = hypot(pointer.x - start.x, pointer.y - start.y) <= Self.preselectionSlop
+            if nearStart || preselected.topLeftFrame.contains(point) { return }
+            preselectedAt = nil
+        }
         if let wide = widened.last, wide.topLeftFrame.contains(point) { return }
         widened = []
         Task {

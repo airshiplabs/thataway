@@ -42,8 +42,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showSettings()
             return
         }
+        if pointMode.isActive {
+            pointMode.stop()
+            return
+        }
         chatPanel.close()
-        pointMode.toggle()
+        Task {
+            let selected = await reader.focusedSelection()
+            guard !pointMode.isActive else { return }
+            pointMode.start(preselected: selected)
+        }
     }
 
     @objc private func askWithoutPointing() {

@@ -95,6 +95,43 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
+    func focusedSelection() async -> HoverTarget? {
+        await onQueue {
+            let systemWide = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(systemWide, Self.messagingTimeout)
+            guard let app = self.element(systemWide, kAXFocusedApplicationAttribute) else { return nil }
+            var pid: pid_t = 0
+            guard AXUIElementGetPid(app, &pid) == .success, pid != self.ownPID else { return nil }
+            guard
+                let focused = self.element(self.appElement(for: pid), kAXFocusedUIElementAttribute),
+                let selected = self.string(focused, kAXSelectedTextAttribute),
+                let text = TextFlattening.flatten([selected], limit: Self.textLimit)
+            else { return nil }
+
+            guard let bounds = self.selectionBounds(of: focused) else { return nil }
+            return HoverTarget(
+                element: AXElementBox(element: focused),
+                pid: pid,
+                topLeftFrame: bounds,
+                role: self.string(focused, kAXRoleAttribute),
+                snippet: TextFlattening.snippet(text, limit: 48),
+                paragraph: text
+            )
+        }
+    }
+
+    private func selectionBounds(of element: AXUIElement) -> CGRect? {
+        var bounds = CGRect.zero
+        guard
+            let rangeValue = copy(element, kAXSelectedTextRangeAttribute),
+            let boundsValue = parameterized(element, kAXBoundsForRangeParameterizedAttribute, rangeValue)
+                .flatMap(axValue),
+            AXValueGetValue(boundsValue, .cgRect, &bounds),
+            bounds.width > 0, bounds.height > 0
+        else { return nil }
+        return bounds
+    }
+
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: work()) }
