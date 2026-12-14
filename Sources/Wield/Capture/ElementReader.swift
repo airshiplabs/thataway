@@ -104,7 +104,7 @@ final class ElementReader: @unchecked Sendable {
             guard AXUIElementGetPid(app, &pid) == .success, pid != self.ownPID else { return nil }
             guard
                 let focused = self.element(self.appElement(for: pid), kAXFocusedUIElementAttribute),
-                let selected = self.string(focused, kAXSelectedTextAttribute),
+                let selected = self.selectedText(of: focused),
                 let text = TextFlattening.flatten([selected], limit: Self.textLimit)
             else { return nil }
 
@@ -118,6 +118,13 @@ final class ElementReader: @unchecked Sendable {
                 paragraph: text
             )
         }
+    }
+
+    // Safari's web area has no AXSelectedText; its selection is only a text-marker range.
+    private func selectedText(of element: AXUIElement) -> String? {
+        string(element, kAXSelectedTextAttribute)
+            ?? copy(element, "AXSelectedTextMarkerRange")
+                .flatMap { parameterized(element, "AXStringForTextMarkerRange", $0) as? String }
     }
 
     // Chrome answers AXBoundsForRange on a web area with an empty rect, so
