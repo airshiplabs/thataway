@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "WieldCore"),
         .executableTarget(name: "Wield", dependencies: ["WieldCore"]),
+        .executableTarget(name: "WieldE2E", dependencies: ["WieldCore"]),
         .testTarget(name: "WieldCoreTests", dependencies: ["WieldCore"]),
     ]
 )

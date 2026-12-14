@@ -44,7 +44,9 @@ final class AppState {
     @ObservationIgnored private let store: ConnectionStore
 
     init() {
-        let directory = FileManager.default
+        let directory = UserDefaults.standard.string(forKey: "SupportDirectory")
+            .map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Wield")
         store = ConnectionStore(fileURL: directory.appendingPathComponent("connections.json"))

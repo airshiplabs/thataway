@@ -17,6 +17,24 @@ public enum TextFlattening {
         return truncate(singleLine, limit: limit)
     }
 
+    public static func snippet(joining fragments: [String], limit: Int) -> String? {
+        let present = fragments.filter { !$0.allSatisfy(\.isWhitespace) }
+        let fromFirstWords = Array(present.drop { !hasWords($0) })
+        let kept = fromFirstWords.isEmpty ? present : fromFirstWords
+        guard !kept.isEmpty else { return nil }
+        var joined = ""
+        for fragment in kept {
+            let startsWord = fragment.first.map { $0.isLetter || $0.isNumber } ?? false
+            let needsSpace = startsWord && !(joined.last?.isWhitespace ?? true)
+            joined += (needsSpace ? " " : "") + fragment
+        }
+        return snippet(joined, limit: limit)
+    }
+
+    public static func hasWords(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
+    }
+
     static func truncate(_ text: String, limit: Int) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(max(limit - 1, 0))) + "…"

@@ -1,4 +1,4 @@
-.PHONY: app run stop test
+.PHONY: app run stop test e2e
 
 app:
 	scripts/bundle.sh
@@ -12,3 +12,6 @@ stop:
 
 test:
 	swift test
+
+e2e:
+	scripts/e2e.sh

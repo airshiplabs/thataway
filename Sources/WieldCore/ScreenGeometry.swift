@@ -5,6 +5,13 @@ public enum ScreenGeometry {
         CGPoint(x: point.x, y: primaryScreenHeight - point.y)
     }
 
+    public static func wrapsAround(_ textFrame: CGRect, siblings: [CGRect]) -> Bool {
+        siblings.contains { sibling in
+            textFrame.contains(CGPoint(x: sibling.midX, y: sibling.midY))
+                && textFrame.height >= sibling.height * 1.5
+        }
+    }
+
     public static func flipped(_ rect: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
         CGRect(
             x: rect.minX,

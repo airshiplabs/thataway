@@ -152,8 +152,14 @@ final class PointModeController: OverlayViewDelegate {
     private func render() {
         guard let target = displayed else {
             overlays.forEach { $0.overlayView.show(appKitRect: nil, chip: nil) }
+            Trace.write("hover")
             return
         }
+        Trace.write("hover", [
+            "role": target.role ?? "",
+            "snippet": target.snippet ?? "",
+            "frame": Trace.frame(target.topLeftFrame),
+        ])
         let app = NSRunningApplication(processIdentifier: target.pid)
         let chip = OverlayChip(
             icon: app?.icon,

@@ -21,3 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The connection's provider and model shown in the chat box.
 - A screenshot of what you pointed at, sent when Screen Recording is on.
 - A download for Apple silicon and Intel Macs, signed and notarized.
+
+### Fixed
+
+- Pointing at a bulleted list item now shows the item's text in the label
+  instead of only the bullet.
+- Pointing at text that wraps around inline code or a link now selects the
+  whole paragraph or list item, so the outline matches what is sent.
