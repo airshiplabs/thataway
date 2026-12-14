@@ -14,6 +14,7 @@ struct HoverTarget: Sendable {
     let role: String?
     let snippet: String?
     var paragraph: String?
+    var pointedIndex: Int? = nil
 }
 
 /// The text range a `replace` writes over, in UTF-16 offsets of the element's value.
@@ -75,10 +76,7 @@ final class ElementReader: @unchecked Sendable {
     private static let snippetDepthLimit = 4
     private static let siblingFrameLimit = 12
     private static let editAncestorLimit = 3
-    private static let paragraphInFieldReason = """
-        the pointed text is one paragraph of a larger field, and Wield can change only a whole \
-        field for now. Tell the user to point at a single-line field
-        """
+    private static let paragraphReadRadius = 2 * textLimit
 
     private let queue = DispatchQueue(label: "com.airshiplabs.wield.element-reader", qos: .userInteractive)
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -140,9 +138,6 @@ final class ElementReader: @unchecked Sendable {
             case .notEditable:
                 context.text = target.paragraph ?? self.readableText(of: element)
                 context.actions = .element(text: .readOnly, controls: [], listCut: false)
-            case .paragraphInField:
-                context.text = target.paragraph
-                context.actions = .unavailable(reason: Self.paragraphInFieldReason)
             }
             return PointCapture(context: context, targets: targets)
         }
@@ -233,25 +228,56 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
+    /// Picks the range a `replace` writes over: a selection that overlaps the pointed paragraph,
+    /// else that paragraph, else the whole value. `pointedIndex` counts offsets in the pointed
+    /// element's value, so an ancestor edit element never gets a paragraph.
     private func findEdit(for target: HoverTarget) -> EditFinding {
-        guard let element = editableElement(from: target.element.element) else { return .notEditable }
-        if target.paragraph != nil { return .paragraphInField }
+        let pointed = target.element.element
+        guard let element = editableElement(from: pointed), let count = characterCount(of: element) else {
+            return .notEditable
+        }
+        let paragraph = CFEqual(element, pointed)
+            ? target.pointedIndex.flatMap { self.paragraph(around: $0, in: element, valueLength: count) }
+            : nil
+        let selection = range(copy(element, kAXSelectedTextRangeAttribute))
+            .map { NSRange(location: $0.location, length: $0.length) }
+            .flatMap { $0.length > 0 ? $0 : nil }
+
         let editRange: NSRange
-        if let selected = range(copy(element, kAXSelectedTextRangeAttribute)), selected.length > 0 {
-            editRange = NSRange(location: selected.location, length: selected.length)
-        } else {
-            guard let count = characterCount(of: element) else { return .notEditable }
+        switch (paragraph, selection) {
+        case let (nil, selected?):
+            editRange = selected
+        case let (.range(found)?, selected?) where NSIntersectionRange(found, selected).length > 0,
+             let (.cut(found)?, selected?) where NSIntersectionRange(found, selected).length > 0:
+            editRange = selected
+        case let (.range(found)?, _):
+            editRange = found
+        case (.cut?, _):
+            return .tooLong
+        case (nil, nil):
             guard count <= Self.textLimit else { return .tooLong }
             editRange = NSRange(location: 0, length: count)
         }
-        guard editRange.length <= Self.textLimit else { return .tooLong }
+
         guard let text = text(of: element, in: editRange) else { return .notEditable }
+        let trimmed = TextFlattening.trimmedRange(text, location: editRange.location)
+        let length = trimmed.text.utf16.count
+        guard length <= Self.textLimit else { return .tooLong }
         return .range(EditTarget(
             element: AXElementBox(element: element),
-            location: editRange.location,
-            length: editRange.length,
-            original: text
+            location: trimmed.location,
+            length: length,
+            original: trimmed.text
         ))
+    }
+
+    private func paragraph(around index: Int, in element: AXUIElement, valueLength: Int) -> EditRange.Paragraph? {
+        let start = max(0, index - Self.paragraphReadRadius)
+        let end = min(valueLength, index + Self.paragraphReadRadius)
+        guard end > start, let read = text(of: element, in: NSRange(location: start, length: end - start)) else {
+            return nil
+        }
+        return EditRange.paragraph(around: index, in: read, textStart: start, valueLength: valueLength)
     }
 
     private func editableElement(from pointed: AXUIElement) -> AXUIElement? {
@@ -563,7 +589,8 @@ final class ElementReader: @unchecked Sendable {
             topLeftFrame: bounds.intersection(target.topLeftFrame),
             role: target.role,
             snippet: TextFlattening.snippet(paragraph, limit: Self.snippetLimit),
-            paragraph: paragraph
+            paragraph: paragraph,
+            pointedIndex: hit.location
         )
     }
 
@@ -770,7 +797,6 @@ private enum EditFinding {
     case range(EditTarget)
     case tooLong
     case notEditable
-    case paragraphInField
 }
 
 private struct StepFailure: Error {

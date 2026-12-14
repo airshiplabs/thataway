@@ -220,8 +220,6 @@ private struct MessageBubble: View {
 }
 
 private struct ActionCard: View {
-    private static let replacedTextLimit = 48
-
     let run: ActionRun
     let appName: String
     let onRun: () -> Void
@@ -264,7 +262,7 @@ private struct ActionCard: View {
             stateMark(state, isNext: isNext(number))
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(number). \(line(for: step))")
+                Text("\(number). \(step.wording(controls: [], appName: appName, replacing: run.replacing))")
                 if let newText = newText(of: step) {
                     Text(verbatim: newText)
                         .textSelection(.enabled)
@@ -296,18 +294,6 @@ private struct ActionCard: View {
 
     private func isNext(_ number: Int) -> Bool {
         run.phase == .running && run.states.firstIndex(of: .pending) == number - 1
-    }
-
-    private func line(for step: ActionStep) -> String {
-        let start = TextFlattening.snippet(run.replacing ?? "", limit: Self.replacedTextLimit)
-        switch step {
-        case let .replace(text):
-            return text.isEmpty
-                ? "Delete \"\(start)\" in \(appName)."
-                : "Replace \"\(start)\" in \(appName) with:"
-        case .press, .type:
-            return ""
-        }
     }
 
     private func newText(of step: ActionStep) -> String? {

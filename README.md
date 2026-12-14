@@ -196,8 +196,13 @@ Checked by hand on macOS 26: point mode, paragraph and element selection in
 TextEdit, Safari, and Chrome, the chat panel, an API connection, the Claude
 Code preset, and screenshots of a clicked element and a dragged rectangle.
 
+The Accessibility writes behind text edits were checked with a test harness,
+not through the panel, in TextEdit, a native text field, and web text fields
+in Safari and Chrome.
+
 Not checked yet: macOS 14 and 15, a second display, full-screen apps, canvas
-apps, and the Codex preset.
+apps, the Codex preset, and text edits through the panel, in Gmail, in
+Electron apps, and in Arc.
 
 ## License
 

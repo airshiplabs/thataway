@@ -53,8 +53,21 @@ public enum ActionStep: Sendable, Equatable {
 }
 
 public extension ActionStep {
-    // Placeholder: slices 2, 3, and 5 write the card line for each step kind.
-    func wording(controls: [PointControl], appName: String, replacing: String?) -> String { "" }
+    /// The card line for this step. `replacing` is the text that a `replace` writes over.
+    func wording(controls: [PointControl], appName: String, replacing: String?) -> String {
+        switch self {
+        case let .replace(text):
+            let start = TextFlattening.snippet(replacing ?? "", limit: Self.cardTextLimit)
+            return text.isEmpty ? "Delete \"\(start)\" in \(appName)." : "Replace \"\(start)\" in \(appName) with:"
+        case .press, .type:
+            // Placeholder: slices 3 and 5 write the lines for press and type.
+            return ""
+        }
+    }
+}
+
+extension ActionStep {
+    static let cardTextLimit = 48
 }
 
 /// Reads the one `<wield_actions>` block that a model reply may end with.
@@ -211,9 +224,23 @@ public enum EditRange {
         case cut(NSRange)
     }
 
-    // Placeholder: slice 2 finds the paragraph in value offsets.
+    /// The paragraph around `index`, without its line end, in UTF-16 offsets of the whole value.
+    /// `text` is a read of the value that starts at `textStart`. A paragraph that reaches an edge
+    /// of the read that is not an edge of the value is `.cut`, with the part inside the read.
     public static func paragraph(around index: Int, in text: String, textStart: Int, valueLength: Int) -> Paragraph {
-        .cut(NSRange(location: 0, length: 0))
+        let read = text as NSString
+        let pointed = min(max(index - textStart, 0), max(read.length - 1, 0))
+        let withLineEnd = read.paragraphRange(for: NSRange(location: pointed, length: 0))
+        var end = NSMaxRange(withLineEnd)
+        while end > withLineEnd.location, isLineEnd(read.character(at: end - 1)) { end -= 1 }
+        let found = NSRange(location: textStart + withLineEnd.location, length: end - withLineEnd.location)
+        let cutAtStart = withLineEnd.location == 0 && textStart > 0
+        let cutAtEnd = end == read.length && textStart + read.length < valueLength
+        return cutAtStart || cutAtEnd ? .cut(found) : .range(found)
+    }
+
+    private static func isLineEnd(_ unit: unichar) -> Bool {
+        Unicode.Scalar(unit).map(CharacterSet.newlines.contains) ?? false
     }
 
     // Placeholder: slice 6 moves the range after a write.
