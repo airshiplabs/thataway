@@ -12,12 +12,32 @@ public struct PointControl: Sendable, Equatable {
         case textArea
         case comboBox
 
-        // Placeholder: slice 3 gives each kind its own noun.
-        public var noun: String { "" }
+        /// The word the card uses for this kind. No two kinds share one.
+        public var noun: String {
+            switch self {
+            case .button: "button"
+            case .link: "link"
+            case .checkBox: "checkbox"
+            case .radioButton: "radio button"
+            case .popUpButton: "pop-up button"
+            case .menuButton: "menu button"
+            case .textField: "text field"
+            case .textArea: "text area"
+            case .comboBox: "combo box"
+            }
+        }
 
-        // Placeholder: slice 3 sets the group from the design table.
-        public var takesText: Bool { false }
+        /// The group of the kind for `ActionScope.canTarget`.
+        public var takesText: Bool {
+            switch self {
+            case .textField, .textArea, .comboBox: true
+            case .button, .link, .checkBox, .radioButton, .popUpButton, .menuButton: false
+            }
+        }
     }
+
+    /// The longest label the card shows. A longer scanned label keeps its first 47 characters.
+    public static let labelLimit = 48
 
     public var id: Int
     public var kind: Kind
@@ -42,8 +62,19 @@ public enum ActionScope: Sendable, Equatable {
 
     public static let nothingToActOn = ActionScope.unavailable(reason: "Wield found nothing here that it can act on")
 
-    // Placeholder: slice 3 adds the D5 unique-name rule.
-    public func canTarget(control id: Int) -> Bool { false }
+    /// True when a step may use the control: the scan did not cut the list, the control has a
+    /// label, and no other control in its group has the same label. Each kind has its own noun
+    /// and one group, so a true result means no other control gets the same card line.
+    public func canTarget(control id: Int) -> Bool {
+        guard
+            case let .element(_, controls, listCut) = self, !listCut,
+            let control = controls.first(where: { $0.id == id }),
+            let label = control.label
+        else { return false }
+        return !controls.contains { other in
+            other.id != id && other.label == label && other.kind.takesText == control.kind.takesText
+        }
+    }
 }
 
 public enum ActionStep: Sendable, Equatable {
@@ -57,25 +88,30 @@ public extension ActionStep {
     func wording(controls: [PointControl], appName: String, replacing: String?) -> String {
         switch self {
         case let .replace(text):
-            let start = TextFlattening.snippet(replacing ?? "", limit: Self.cardTextLimit)
+            let start = TextFlattening.snippet(replacing ?? "", limit: PointControl.labelLimit)
             return text.isEmpty ? "Delete \"\(start)\" in \(appName)." : "Replace \"\(start)\" in \(appName) with:"
-        case .press, .type:
-            // Placeholder: slices 3 and 5 write the lines for press and type.
+        case let .press(id):
+            return "Click \(Self.name(of: id, in: controls))."
+        case .type:
+            // Placeholder: slice 5 writes the line for type.
             return ""
         }
     }
-}
 
-extension ActionStep {
-    static let cardTextLimit = 48
+    private static func name(of id: Int, in controls: [PointControl]) -> String {
+        guard let control = controls.first(where: { $0.id == id }) else { return "control \(id)" }
+        return "the \(control.kind.noun) \"\(control.label ?? "")\""
+    }
 }
 
 /// Reads the one `<wield_actions>` block that a model reply may end with.
 public enum ActionReply {
     static let openTag = "<wield_actions>"
+    static let openTagStart = "<wield_actions"
     static let closeTag = "</wield_actions>"
     private static let fence = "```"
     private static let stepTextLimit = 10_000
+    private static let stepLimit = 10
     private static let noContextReason = "you did not point at anything. Point at the element first"
 
     /// The reply as the chat bubble shows it: every block removed, with a code fence line
@@ -97,10 +133,11 @@ public enum ActionReply {
         guard let body = try blockBody(in: reply) else { return [] }
         let entries = try decode(body)
         guard !entries.isEmpty else { return [] }
-        guard case let .element(text, _, _) = scope else {
+        guard let scope, case let .element(text, controls, listCut) = scope else {
             if case let .unavailable(reason) = scope { throw ActionReplyError.cannotAct(reason: reason) }
             throw ActionReplyError.cannotAct(reason: noContextReason)
         }
+        guard entries.count <= stepLimit else { throw ActionReplyError.tooManySteps }
 
         var steps: [ActionStep] = []
         for (index, entry) in entries.enumerated() {
@@ -110,23 +147,44 @@ public enum ActionReply {
             }
             switch action {
             case "replace":
-                guard let raw = entry["text"] as? String else {
-                    throw ActionReplyError.malformed("step \(number) has no text")
-                }
-                let newText = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard newText.count <= stepTextLimit else { throw ActionReplyError.textTooLong(step: number) }
+                let newText = try stepText(of: entry, step: number).trimmingCharacters(in: .whitespacesAndNewlines)
                 switch text {
                 case .readOnly: throw ActionReplyError.notEditable
                 case .tooLong: throw ActionReplyError.tooLong
                 case .replaceable: break
                 }
-                guard steps.isEmpty else { throw ActionReplyError.lateReplace(step: number) }
+                guard !steps.contains(where: \.writesText) else { throw ActionReplyError.lateReplace(step: number) }
                 steps.append(.replace(text: newText))
+            case "press":
+                let id = try controlID(of: entry, step: number)
+                try checkTarget(id, in: scope, controls: controls, listCut: listCut)
+                steps.append(.press(control: id))
             default:
                 throw ActionReplyError.unknownAction(action)
             }
         }
         return steps
+    }
+
+    private static func stepText(of entry: [String: Any], step: Int) throws -> String {
+        guard let text = entry["text"] as? String else { throw ActionReplyError.malformed("step \(step) has no text") }
+        guard text.count <= stepTextLimit else { throw ActionReplyError.textTooLong(step: step) }
+        return text
+    }
+
+    private static func controlID(of entry: [String: Any], step: Int) throws -> Int {
+        guard let id = entry["control"] as? Int else {
+            throw ActionReplyError.malformed("step \(step) has no control number")
+        }
+        return id
+    }
+
+    private static func checkTarget(_ id: Int, in scope: ActionScope, controls: [PointControl], listCut: Bool) throws {
+        guard let control = controls.first(where: { $0.id == id }) else { throw ActionReplyError.unknownControl(id) }
+        guard !scope.canTarget(control: id) else { return }
+        if listCut { throw ActionReplyError.controlListCut }
+        guard let label = control.label else { throw ActionReplyError.unlabeledControl }
+        throw ActionReplyError.ambiguousControl(label: label)
     }
 
     private static func blockBody(in reply: String) throws -> Substring? {
@@ -206,8 +264,18 @@ public enum ActionReplyError: LocalizedError, Equatable {
             "The text you pointed at is longer than Wield can replace, so select a shorter part and ask again."
         case let .cannotAct(reason):
             "Wield cannot act here: \(reason)."
+        case .tooManySteps:
+            "The reply asks for more than 10 steps, and Wield runs at most 10 at once."
+        case let .unknownControl(id):
+            "The reply names control \(id), which is not in the list of controls Wield found."
+        case let .ambiguousControl(label):
+            "More than one control here is labeled \"\(label)\", so point at the one you mean and ask again."
+        case .unlabeledControl:
+            "The control has no label, so Wield cannot show you which one it would use."
+        case .controlListCut:
+            "The area you pointed at has more controls than Wield lists, so point at a smaller area and ask again."
         default:
-            // Placeholder: slices 3 and 5 write the sentences for their cases.
+            // Placeholder: slice 5 writes the sentences for its cases.
             nil
         }
     }
@@ -376,5 +444,14 @@ public struct ActionRun: Sendable, Equatable {
             if case let .failed(reason) = state { return (index + 1, reason) }
         }
         return nil
+    }
+}
+
+private extension ActionStep {
+    var writesText: Bool {
+        switch self {
+        case .replace, .type: true
+        case .press: false
+        }
     }
 }

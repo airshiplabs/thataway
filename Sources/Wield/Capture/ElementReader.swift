@@ -27,10 +27,18 @@ struct EditTarget: Sendable {
     var range: NSRange { NSRange(location: location, length: length) }
 }
 
+/// A listed control as the scan saw it, before the card shortened its label.
+struct ControlTarget: Sendable {
+    let element: AXElementBox
+    let role: String
+    let fullLabel: String?
+}
+
 /// The AX handles that a run acts on. Only `ElementReader` reads the boxed elements.
 struct ActionTargets: Sendable {
     let pid: pid_t
     var edit: EditTarget?
+    var controls: [Int: ControlTarget] = [:]
 }
 
 struct PointCapture: Sendable {
@@ -75,8 +83,17 @@ final class ElementReader: @unchecked Sendable {
     private static let snippetNodeLimit = 12
     private static let snippetDepthLimit = 4
     private static let siblingFrameLimit = 12
+    private static let labelChildLimit = 6
     private static let editAncestorLimit = 3
     private static let paragraphReadRadius = 2 * textLimit
+    private static let controlLimit = 100
+    private static let scanNodeLimit = 1500
+    private static let scanTimeBudget: Duration = .milliseconds(300)
+    private static let linkRole = "AXLink"
+    private static let nodeFieldNames = [
+        kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute, kAXEnabledAttribute,
+        kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute,
+    ]
 
     private let queue = DispatchQueue(label: "com.airshiplabs.wield.element-reader", qos: .userInteractive)
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -127,18 +144,29 @@ final class ElementReader: @unchecked Sendable {
                 role: self.string(element, kAXRoleDescriptionAttribute) ?? target.role
             )
             var targets = ActionTargets(pid: target.pid, edit: nil)
+            let editable: EditableText
             switch self.findEdit(for: target) {
             case let .range(edit):
                 context.text = edit.original
-                context.actions = .element(text: .replaceable, controls: [], listCut: false)
+                editable = .replaceable
                 targets.edit = edit
             case .tooLong:
                 context.text = target.paragraph ?? self.readableText(of: element)
-                context.actions = .element(text: .tooLong, controls: [], listCut: false)
+                editable = .tooLong
             case .notEditable:
                 context.text = target.paragraph ?? self.readableText(of: element)
-                context.actions = .element(text: .readOnly, controls: [], listCut: false)
+                editable = .readOnly
             }
+            let scan = self.scanControls(from: element)
+            targets.controls = scan.targets
+            let scope = ActionScope.element(text: editable, controls: scan.controls, listCut: scan.listCut)
+            context.actions = scope
+            let rejected = scan.controls.filter { !scope.canTarget(control: $0.id) }.count
+            Log.app.notice("""
+                control-scan nodes=\(scan.nodesVisited, privacy: .public) \
+                controls=\(scan.controls.count, privacy: .public) \
+                listCut=\(scan.listCut, privacy: .public) rejected=\(rejected, privacy: .public)
+                """)
             return PointCapture(context: context, targets: targets)
         }
     }
@@ -201,11 +229,20 @@ final class ElementReader: @unchecked Sendable {
         report: @escaping @MainActor @Sendable (StepResult) -> Void
     ) async -> ActionTargets {
         var notes: [StepNote] = []
+        var cancelled = false
         for step in steps {
+            // A closure already on the queue runs even after a cancel, so the send is the
+            // last point where a Stop can keep a step from starting.
+            guard !Task.isCancelled else {
+                cancelled = true
+                break
+            }
             let outcome: StepOutcome = switch step {
             case let .replace(text):
                 await onQueue { self.replace(with: text, edit: targets.edit, appName: appName) }
-            case .press, .type:
+            case let .press(id):
+                await onQueue { self.press(id, among: targets.controls, appName: appName) }
+            case .type:
                 StepOutcome(result: .failed(reason: "Wield cannot do this step."), note: StepNote(kind: "unsupported"))
             }
             notes.append(outcome.note)
@@ -213,7 +250,8 @@ final class ElementReader: @unchecked Sendable {
             if case .failed = outcome.result { break }
         }
         let kinds = steps.map(\.logName).joined(separator: ",")
-        let outcome = notes.firstIndex { $0.failed }.map { "failed step \($0 + 1)" } ?? "all done"
+        let outcome = notes.firstIndex { $0.failed }.map { "failed step \($0 + 1)" }
+            ?? (cancelled ? "stopped before step \(notes.count + 1)" : "all done")
         let details = notes.map(\.logLine).joined(separator: " ")
         Log.app.notice("""
             action-run steps=\(steps.count, privacy: .public) kinds=\(kinds, privacy: .public) \
@@ -278,6 +316,150 @@ final class ElementReader: @unchecked Sendable {
             return nil
         }
         return EditRange.paragraph(around: index, in: read, textStart: start, valueLength: valueLength)
+    }
+
+    /// Lists the controls in the pointed element's subtree, the pointed element included,
+    /// depth first. The limits are checked between AX calls, and a stop cuts the list.
+    private func scanControls(from root: AXUIElement) -> ControlScan {
+        let watch = Stopwatch("control-scan")
+        defer { watch.stop() }
+        let started = ContinuousClock.now
+        var scan = ControlScan()
+        var pending = [root]
+        while let node = pending.popLast() {
+            guard
+                scan.controls.count < Self.controlLimit,
+                scan.nodesVisited < Self.scanNodeLimit,
+                ContinuousClock.now - started < Self.scanTimeBudget
+            else {
+                scan.listCut = true
+                break
+            }
+            scan.nodesVisited += 1
+            guard let fields = readFields(of: node).fields else { continue }
+            if let role = fields.role, let kind = Self.kind(ofRole: role), fields.subrole != kAXSecureTextFieldSubrole {
+                let fullLabel = controlLabel(of: node, kind: kind, fields: fields)
+                let id = scan.controls.count + 1
+                scan.controls.append(PointControl(
+                    id: id,
+                    kind: kind,
+                    label: fullLabel.map { TextFlattening.snippet($0, limit: PointControl.labelLimit) }
+                ))
+                scan.targets[id] = ControlTarget(element: AXElementBox(element: node), role: role, fullLabel: fullLabel)
+            }
+            pending.append(contentsOf: fields.children.reversed())
+        }
+        return scan
+    }
+
+    /// The one label rule for the scan and for the check before a control step. A control that
+    /// takes text never gets a label from its value or child text, because a type changes both.
+    private func controlLabel(of element: AXUIElement, kind: PointControl.Kind, fields: NodeFields) -> String? {
+        let own = (kind.takesText
+            ? [fields.title, fields.description, fields.placeholder]
+            : [fields.value, fields.title, fields.description])
+            .compactMap { $0 }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return kind.takesText ? own : own ?? firstChildText(of: element)
+    }
+
+    private func readFields(of element: AXUIElement) -> (error: AXError, fields: NodeFields?) {
+        var raw: CFArray?
+        let error = AXUIElementCopyMultipleAttributeValues(
+            element,
+            Self.nodeFieldNames as CFArray,
+            AXCopyMultipleAttributeOptions(rawValue: 0),
+            &raw
+        )
+        guard error == .success, let values = raw as? [Any], values.count == Self.nodeFieldNames.count else {
+            return (error, nil)
+        }
+        return (error, NodeFields(
+            role: values[0] as? String,
+            subrole: values[1] as? String,
+            children: values[2] as? [AXUIElement] ?? [],
+            enabled: values[3] as? Bool,
+            value: values[4] as? String,
+            title: values[5] as? String,
+            description: values[6] as? String,
+            placeholder: values[7] as? String
+        ))
+    }
+
+    private static func kind(ofRole role: String) -> PointControl.Kind? {
+        switch role {
+        case kAXButtonRole: .button
+        case linkRole: .link
+        case kAXCheckBoxRole: .checkBox
+        case kAXRadioButtonRole: .radioButton
+        case kAXPopUpButtonRole: .popUpButton
+        case kAXMenuButtonRole: .menuButton
+        case kAXTextFieldRole: .textField
+        case kAXTextAreaRole: .textArea
+        case kAXComboBoxRole: .comboBox
+        default: nil
+        }
+    }
+
+    private func press(_ id: Int, among controls: [Int: ControlTarget], appName: String) -> StepOutcome {
+        var note = StepNote(kind: "press")
+        guard let control = controls[id], let kind = Self.kind(ofRole: control.role) else {
+            note.check = "no-control-target"
+            return StepOutcome(result: .failed(reason: "Wield found no such control here. Point at it again."), note: note)
+        }
+        let name = "\(kind.noun) \"\(TextFlattening.snippet(control.fullLabel ?? "", limit: PointControl.labelLimit))\""
+        let element = control.element.element
+        do throws(StepFailure) {
+            guard try listsPress(element, appName: appName) else {
+                throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
+            }
+            let fields = try checkedFields(of: control, kind: kind, name: name, appName: appName)
+            guard fields.enabled != false else {
+                throw StepFailure("The \(name) is disabled in \(appName), so Wield did not click it.", check: "enabled")
+            }
+            let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
+            try stopOnFatal(error, appName: appName)
+            switch error {
+            case .success:
+                return StepOutcome(result: .done, note: note)
+            case .actionUnsupported:
+                throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
+            default:
+                throw StepFailure("\(appName) does not let Wield change this.", check: "press-refused")
+            }
+        } catch {
+            note.check = error.check
+            return StepOutcome(result: .failed(reason: error.reason), note: note)
+        }
+    }
+
+    /// Reads the control again and throws when its role, subrole, or label differs from the
+    /// scan, so a step never uses a control that became another one after approval.
+    private func checkedFields(
+        of control: ControlTarget,
+        kind: PointControl.Kind,
+        name: String,
+        appName: String
+    ) throws(StepFailure) -> NodeFields {
+        let element = control.element.element
+        let (error, read) = readFields(of: element)
+        try stopOnFatal(error, appName: appName)
+        let changed = { (part: String) in
+            StepFailure("The \(name) in \(appName) changed after you approved the step, so Wield did not use it.", check: part)
+        }
+        guard let fields = read, fields.role == control.role else { throw changed("role") }
+        guard fields.subrole != kAXSecureTextFieldSubrole else { throw changed("subrole") }
+        guard controlLabel(of: element, kind: kind, fields: fields) == control.fullLabel else { throw changed("label") }
+        return fields
+    }
+
+    // Chrome answers AXPress with success on a web control that lists no press action, and
+    // nothing happens. Reading the action names first turns that into a named failure.
+    private func listsPress(_ element: AXUIElement, appName: String) throws(StepFailure) -> Bool {
+        var names: CFArray?
+        let error = AXUIElementCopyActionNames(element, &names)
+        try stopOnFatal(error, appName: appName)
+        return (names as? [String] ?? []).contains(kAXPressAction)
     }
 
     private func editableElement(from pointed: AXUIElement) -> AXUIElement? {
@@ -707,6 +889,10 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
+    private func firstChildText(of element: AXUIElement) -> String? {
+        children(of: element).prefix(Self.labelChildLimit).lazy.compactMap(ownText).first
+    }
+
     private func readableText(of element: AXUIElement) -> String? {
         if let selected = string(element, kAXSelectedTextAttribute), !selected.isEmpty {
             return TextFlattening.flatten([selected], limit: Self.textLimit)
@@ -791,6 +977,24 @@ final class ElementReader: @unchecked Sendable {
         guard CFGetTypeID(reference) == AXValueGetTypeID() else { return nil }
         return (reference as! AXValue)
     }
+}
+
+private struct ControlScan {
+    var controls: [PointControl] = []
+    var targets: [Int: ControlTarget] = [:]
+    var listCut = false
+    var nodesVisited = 0
+}
+
+private struct NodeFields {
+    let role: String?
+    let subrole: String?
+    let children: [AXUIElement]
+    let enabled: Bool?
+    let value: String?
+    let title: String?
+    let description: String?
+    let placeholder: String?
 }
 
 private enum EditFinding {

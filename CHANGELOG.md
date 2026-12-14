@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can change the text you point at. Ask for an edit, such as "fix the
   grammar", and a card under the reply shows the exact new text. Nothing
   changes until you click Run, and Cancel drops the change.
+- Wield can click a button, link, or other control inside what you point at,
+  such as Reply in an email. The card names the control by its kind and
+  label, and Wield clicks it only after you click Run.
 
 ### Fixed
 

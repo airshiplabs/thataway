@@ -55,6 +55,11 @@ final class ChatViewModel {
         capture?.context.appName ?? chip?.title ?? "the app"
     }
 
+    var actionControls: [PointControl] {
+        guard case let .element(_, controls, _) = capture?.context.actions else { return [] }
+        return controls
+    }
+
     func send() {
         guard canSend else { return }
         let connectionID = appState.settings.selected?.id
@@ -104,6 +109,7 @@ final class ChatViewModel {
 
     func stop() {
         streamTask?.cancel()
+        runTask?.cancel()
     }
 
     func runActions(for messageID: UUID) {

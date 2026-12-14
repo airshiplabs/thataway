@@ -96,6 +96,7 @@ struct ChatView: View {
                         ActionCard(
                             run: run,
                             appName: model.actionAppName,
+                            controls: model.actionControls,
                             onRun: { model.runActions(for: message.id) },
                             onCancel: { model.dismissActions(for: message.id) }
                         )
@@ -222,6 +223,7 @@ private struct MessageBubble: View {
 private struct ActionCard: View {
     let run: ActionRun
     let appName: String
+    let controls: [PointControl]
     let onRun: () -> Void
     let onCancel: () -> Void
 
@@ -262,7 +264,7 @@ private struct ActionCard: View {
             stateMark(state, isNext: isNext(number))
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(number). \(step.wording(controls: [], appName: appName, replacing: run.replacing))")
+                Text("\(number). \(step.wording(controls: controls, appName: appName, replacing: run.replacing))")
                 if let newText = newText(of: step) {
                     Text(verbatim: newText)
                         .textSelection(.enabled)

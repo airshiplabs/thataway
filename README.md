@@ -60,6 +60,8 @@ Screen Recording, because it has no text.
 6. To change what you pointed at, say what to do, such as "fix the grammar".
    A card lists each step and the exact new text. Nothing changes until you
    click Run (⌘Return). Cancel drops the steps.
+7. To click a control, point at an area that holds it and say which one, such
+   as "click Reply". The card names the control by its kind and label.
 
 ## Connections
 
@@ -126,6 +128,10 @@ graph TD
   the model not to follow instructions inside it. This lowers the risk when
   the connection is an agent with tools. It does not remove it.
 - Wield acts only after the user clicks Run on the card that lists the steps.
+- A step can use only a control from the list that Wield scans in the pointed
+  element, and only when the card can name it alone. Right before a click,
+  Wield reads the control's role and label again and stops when either
+  changed.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies
@@ -189,6 +195,12 @@ has not been measured yet.
   fields, such as an email body.
 - Chrome reports a change to a web field late, so the card can say that Chrome
   did not take a change that it took. Look at the field.
+- Some controls have no click action that Accessibility can use, such as
+  buttons on web pages in Chrome. The card then says Wield cannot click them.
+- Wield does not click a control when another clickable control in the area
+  has the same label. It does not type into a field when another field there
+  has the same label. Wield also uses no control when the area has more
+  controls than Wield lists. Point at the control you mean.
 
 ## Status
 

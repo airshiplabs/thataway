@@ -136,9 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "imageBytes": context.imagePNG?.count ?? 0,
         ])
         guard Profile.defaults.bool(forKey: "DebugContextDump") else { return }
-        let scope = switch context.actions {
-        case .element: "element"
-        case .unavailable: "unavailable"
+        let (scope, controlCount) = switch context.actions {
+        case let .element(_, controls, _): ("element", controls.count)
+        case .unavailable: ("unavailable", 0)
         }
         Log.app.notice("""
             context app=\(context.appName, privacy: .public) \
@@ -146,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             document=\(context.documentURL ?? "-", privacy: .public) \
             role=\(context.role ?? "-", privacy: .public) \
             scope=\(scope, privacy: .public) \
+            controls=\(controlCount, privacy: .public) \
             imageBytes=\(context.imagePNG?.count ?? 0, privacy: .public) \
             text=\(context.text ?? "-", privacy: .public)
             """)
