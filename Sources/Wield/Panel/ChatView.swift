@@ -97,6 +97,7 @@ struct ChatView: View {
                             run: run,
                             appName: model.actionAppName,
                             controls: model.actionControls,
+                            draftIsEmpty: model.draft.allSatisfy(\.isWhitespace),
                             onRun: { model.runActions(for: message.id) },
                             onCancel: { model.dismissActions(for: message.id) },
                             onStop: { model.stop() }
@@ -229,9 +230,14 @@ private struct ActionCard: View {
     let run: ActionRun
     let appName: String
     let controls: [PointControl]
+    let draftIsEmpty: Bool
     let onRun: () -> Void
     let onCancel: () -> Void
     let onStop: () -> Void
+
+    private var runShortcut: KeyboardShortcut? {
+        draftIsEmpty ? KeyboardShortcut(.return, modifiers: .command) : nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -250,7 +256,7 @@ private struct ActionCard: View {
                     Spacer()
                     Button("Cancel", action: onCancel)
                     Button("Run", action: onRun)
-                        .keyboardShortcut(.return, modifiers: .command)
+                        .keyboardShortcut(runShortcut)
                         .buttonStyle(.borderedProminent)
                 }
                 .controlSize(.small)
@@ -261,7 +267,7 @@ private struct ActionCard: View {
                     Spacer()
                     Button("Stop", action: onStop)
                     Button("Continue", action: onRun)
-                        .keyboardShortcut(.return, modifiers: .command)
+                        .keyboardShortcut(runShortcut)
                         .buttonStyle(.borderedProminent)
                 }
                 .controlSize(.small)

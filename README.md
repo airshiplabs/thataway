@@ -60,7 +60,7 @@ Screen Recording, because it has no text.
    runs steps, Esc stops the run first, and a second Esc closes the panel.
 6. To change what you pointed at, say what to do, such as "fix the grammar".
    A card lists each step and the exact new text. Nothing changes until you
-   click Run (⌘Return). Cancel drops the steps.
+   click Run (⌘Return while the ask field is empty). Cancel drops the steps.
 7. To click a control, point at an area that holds it and say which one, such
    as "click Reply". The card names the control by its kind and label.
 8. Wield can also type at the cursor of a field, such as the reply box that a
