@@ -81,7 +81,7 @@ final class ChatViewModel {
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
-        let history = messages
+        let history = messages.map(withHistoryNote)
         let reply = ChatMessage(role: .assistant, text: "")
         messages.append(reply)
         isStreaming = true
@@ -153,6 +153,7 @@ final class ChatViewModel {
             // No await between these calls: a Continue or a new run must find the new targets
             // and a free Esc once chunkEnded ends the acting phase.
             capture?.targets = updated
+            if let original = updated.edit?.original { capture?.context.text = original }
             releaseRunEscape()
             actionRuns[messageID]?.chunkEnded()
             if let ended = actionRuns[messageID] { runChunkEnded(ended) }
@@ -223,6 +224,15 @@ final class ChatViewModel {
         } catch {
             errorText = error.localizedDescription
         }
+    }
+
+    /// A copy of the message for the request only. The model reads how many proposed steps
+    /// ran, and the transcript on screen keeps the reply as it streamed.
+    private func withHistoryNote(_ message: ChatMessage) -> ChatMessage {
+        guard message.role == .assistant, let run = actionRuns[message.id] else { return message }
+        var noted = message
+        noted.text += "\n" + run.historyNote
+        return noted
     }
 
     private func dismissProposals() {

@@ -231,6 +231,7 @@ final class ElementReader: @unchecked Sendable {
         appName: String,
         report: @escaping @MainActor @Sendable (StepResult) -> Void
     ) async -> ActionTargets {
+        var targets = targets
         var notes: [StepNote] = []
         var cancelled = false
         var focusBeforePress: AXElementBox?
@@ -245,12 +246,12 @@ final class ElementReader: @unchecked Sendable {
             let outcome: StepOutcome
             switch step {
             case let .replace(text):
-                outcome = await onQueue { self.replace(with: text, edit: targets.edit, appName: appName) }
+                outcome = await onQueue { [targets] in self.replace(with: text, edit: targets.edit, appName: appName) }
             case let .press(id):
-                outcome = await onQueue { self.press(id, targets: targets, appName: appName) }
+                outcome = await onQueue { [targets] in self.press(id, targets: targets, appName: appName) }
                 focusBeforePress = outcome.focusBeforePress
             case let .type(text, id?):
-                outcome = await onQueue { self.type(text, intoControl: id, among: targets.controls, appName: appName) }
+                outcome = await onQueue { [targets] in self.type(text, intoControl: id, targets: targets, appName: appName) }
             case let .type(text, nil):
                 if previousWasPress {
                     switch await waitForNewField(after: focusBeforePress, targets: targets) {
@@ -266,9 +267,10 @@ final class ElementReader: @unchecked Sendable {
                         break steps
                     }
                 }
-                outcome = await onQueue { self.typeAtFocus(text, targets: targets, appName: appName) }
+                outcome = await onQueue { [targets] in self.typeAtFocus(text, targets: targets, appName: appName) }
             }
             previousWasPress = if case .press = step { true } else { false }
+            if let moved = outcome.movedEdit { targets.edit = moved }
             notes.append(outcome.note)
             await report(outcome.result)
             if case .failed = outcome.result { break }
@@ -469,21 +471,17 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    private func type(
-        _ text: String,
-        intoControl id: Int,
-        among controls: [Int: ControlTarget],
-        appName: String
-    ) -> StepOutcome {
+    private func type(_ text: String, intoControl id: Int, targets: ActionTargets, appName: String) -> StepOutcome {
         var note = StepNote(kind: "type")
-        guard let control = controls[id], let kind = Self.kind(ofRole: control.role) else {
+        guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
             note.check = "no-control-target"
             return StepOutcome(result: .failed(reason: Self.noSuchControl), note: note)
         }
+        let field = control.element.element
         do throws(StepFailure) {
             _ = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
-            try typeText(text, into: control.element.element, appName: appName, note: &note)
-            return StepOutcome(result: .done, note: note)
+            let typed = try typeText(text, into: field, appName: appName, note: &note)
+            return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
@@ -505,8 +503,8 @@ final class ElementReader: @unchecked Sendable {
             else {
                 throw StepFailure("The field with focus is in another window.", check: "other-window")
             }
-            try typeText(text, into: field, appName: appName, note: &note)
-            return StepOutcome(result: .done, note: note)
+            let typed = try typeText(text, into: field, appName: appName, note: &note)
+            return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
@@ -515,20 +513,33 @@ final class ElementReader: @unchecked Sendable {
 
     /// Adds text at the cursor. When the field has selected text, the cursor is its end, so a
     /// field that selects all its text on focus keeps that text.
-    private func typeText(_ text: String, into element: AXUIElement, appName: String, note: inout StepNote) throws(StepFailure) {
+    private func typeText(
+        _ text: String,
+        into element: AXUIElement,
+        appName: String,
+        note: inout StepNote
+    ) throws(StepFailure) -> AppliedWrite {
         focus(element)
         let selection = range(copy(element, kAXSelectedTextRangeAttribute))
         let before = try readValue(element, appName: appName)
         let cursor = selection.map { $0.location + $0.length } ?? (before.isEmpty ? 0 : nil)
         guard let cursor, cursor <= before.utf16.count else { throw StepFailure.cursorRefused(appName) }
-        try writeText(
-            text,
-            over: NSRange(location: cursor, length: 0),
-            in: element,
-            before: before,
-            kind: .type,
-            appName: appName,
-            note: &note
+        let write = NSRange(location: cursor, length: 0)
+        let value = try writeText(text, over: write, in: element, before: before, kind: .type, appName: appName, note: &note)
+        return AppliedWrite(range: write, length: text.utf16.count, value: value)
+    }
+
+    /// The edit range after a done text step, so a follow-up request edits the text that is in
+    /// the field now. A write into another element leaves it.
+    private static func movedEdit(_ edit: EditTarget?, by write: AppliedWrite, in element: AXUIElement) -> EditTarget? {
+        guard let edit, CFEqual(edit.element.element, element) else { return nil }
+        let range = EditRange.afterWrite(edit: edit.range, write: write.range, newLength: write.length)
+        let trimmed = TextFlattening.trimmedRange((write.value as NSString).substring(with: range), location: range.location)
+        return EditTarget(
+            element: edit.element,
+            location: trimmed.location,
+            length: trimmed.text.utf16.count,
+            original: trimmed.text
         )
     }
 
@@ -634,7 +645,7 @@ final class ElementReader: @unchecked Sendable {
             else {
                 throw StepFailure("The text changed after you pointed at it. Point at it again.", check: "stale-text")
             }
-            try writeText(
+            let value = try writeText(
                 text,
                 over: edit.range,
                 in: element,
@@ -643,7 +654,8 @@ final class ElementReader: @unchecked Sendable {
                 appName: appName,
                 note: &note
             )
-            return StepOutcome(result: .done, note: note)
+            let written = AppliedWrite(range: edit.range, length: text.utf16.count, value: value)
+            return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(edit, by: written, in: element))
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
@@ -653,7 +665,8 @@ final class ElementReader: @unchecked Sendable {
     /// Writes `text` over `write` and judges the whole field after each write. Path 1 moves the
     /// selection and writes the selected text. Path 2 writes the whole value, and runs only when
     /// path 1 wrote nothing or changed nothing. A type uses path 2 only in an empty field,
-    /// because a value write drops formatting such as a quoted reply.
+    /// because a value write drops formatting such as a quoted reply. Returns the value that
+    /// read as applied.
     private func writeText(
         _ text: String,
         over write: NSRange,
@@ -662,7 +675,7 @@ final class ElementReader: @unchecked Sendable {
         kind: TextWrite,
         appName: String,
         note: inout StepNote
-    ) throws(StepFailure) {
+    ) throws(StepFailure) -> String {
         let expected: String? = switch kind {
         case let .replace(original): original
         case .type: nil
@@ -678,15 +691,11 @@ final class ElementReader: @unchecked Sendable {
             try stopOnFatal(error, appName: appName)
             if error == .success {
                 note.path = 1
-                let verdict = WriteVerdict.compare(
-                    before: before,
-                    after: try readValue(element, appName: appName),
-                    write: write,
-                    text: text
-                )
+                let after = try readValue(element, appName: appName)
+                let verdict = WriteVerdict.compare(before: before, after: after, write: write, text: text)
                 note.verdict = verdict
                 switch verdict {
-                case .applied: return
+                case .applied: return after
                 case .unexpected: throw StepFailure.unexpectedResult(appName)
                 case .unchanged: path1ChangedNothing = true
                 }
@@ -712,15 +721,11 @@ final class ElementReader: @unchecked Sendable {
             throw StepFailure("\(appName) does not let Wield change this.", check: "value-write-refused")
         }
         note.path = 2
-        let verdict = WriteVerdict.compare(
-            before: before,
-            after: try readValue(element, appName: appName),
-            write: write,
-            text: text
-        )
+        let after = try readValue(element, appName: appName)
+        let verdict = WriteVerdict.compare(before: before, after: after, write: write, text: text)
         note.verdict = verdict
         switch verdict {
-        case .applied: return
+        case .applied: return after
         case .unchanged: throw StepFailure.notTaken(appName)
         case .unexpected: throw StepFailure.unexpectedResult(appName)
         }
@@ -1187,6 +1192,15 @@ private struct StepOutcome {
     let result: StepResult
     let note: StepNote
     var focusBeforePress: AXElementBox?
+    var movedEdit: EditTarget?
+}
+
+/// A text write that read as applied: the range it wrote over, the UTF-16 length it wrote,
+/// and the field value after it.
+private struct AppliedWrite {
+    let range: NSRange
+    let length: Int
+    let value: String
 }
 
 private extension ActionStep {

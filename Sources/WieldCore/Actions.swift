@@ -325,8 +325,14 @@ public enum EditRange {
         Unicode.Scalar(unit).map(CharacterSet.newlines.contains) ?? false
     }
 
-    // Placeholder: slice 6 moves the range after a write.
-    public static func afterWrite(edit: NSRange, write: NSRange, newLength: Int) -> NSRange { edit }
+    /// The edit range after a write of `newLength` UTF-16 units. `write` is the edit range
+    /// itself (a replace) or an empty range (a type at the cursor).
+    public static func afterWrite(edit: NSRange, write: NSRange, newLength: Int) -> NSRange {
+        if write == edit { return NSRange(location: edit.location, length: newLength) }
+        if write.location < edit.location { return NSRange(location: edit.location + newLength, length: edit.length) }
+        if write.location <= NSMaxRange(edit) { return NSRange(location: edit.location, length: edit.length + newLength) }
+        return edit
+    }
 }
 
 public enum WriteVerdict: Sendable, Equatable {
@@ -460,8 +466,23 @@ public struct ActionRun: Sendable, Equatable {
         }
     }
 
-    // Placeholder: slice 6 writes the note.
-    public var historyNote: String { "" }
+    /// The line added after the proposing reply in later requests, so the model never reads
+    /// a proposal as done when it did not run.
+    public var historyNote: String {
+        let ran = "Wield ran \(doneCount) of \(steps.count) proposed \(steps.count == 1 ? "step" : "steps")"
+        switch phase {
+        case .proposed, .dismissed:
+            return "(The user did not run the proposed steps.)"
+        case .finished:
+            return firstFailure.map { "(\(ran). Step \($0.number) failed: \($0.reason))" } ?? "(\(ran).)"
+        case .stopped:
+            return "(\(ran), then the user stopped the run.)"
+        case let .blocked(reason):
+            return "(\(ran). \(reason))"
+        case .running, .stopping, .waiting:
+            return "(\(ran) so far.)"
+        }
+    }
 
     /// True for a press that comes after a type into a field that Wield finds only at run time.
     /// The card could not name that field, so the user looks at it before the click.
