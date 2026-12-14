@@ -122,8 +122,12 @@ struct ChatView: View {
             .padding(.vertical, 4)
     }
 
+    private var showsStop: Bool { model.isStreaming || model.isActing }
+
+    private var canStop: Bool { model.isStreaming || model.canStopRun }
+
     private var sendButtonFill: Color {
-        model.isStreaming || model.canSend ? Color.accentColor : Color.primary.opacity(0.18)
+        canStop || (!showsStop && model.canSend) ? Color.accentColor : Color.primary.opacity(0.18)
     }
 
     private var placeholder: String {
@@ -157,16 +161,16 @@ struct ChatView: View {
                 .padding(.vertical, 3)
             inputModeToggle
             Button {
-                if model.isStreaming { model.stop() } else { model.send() }
+                if canStop { model.stop() } else { model.send() }
             } label: {
-                Image(systemName: model.isStreaming ? "stop.fill" : "arrow.up")
+                Image(systemName: showsStop ? "stop.fill" : "arrow.up")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(sendButtonFill))
             }
             .buttonStyle(.plain)
-            .disabled(!model.isStreaming && !model.canSend)
+            .disabled(showsStop ? !canStop : !model.canSend)
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)

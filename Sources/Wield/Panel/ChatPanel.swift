@@ -99,7 +99,9 @@ final class ChatPanelController {
         model.onOpenSettings = onOpenSettings
 
         let panel = ChatPanel()
-        panel.onCancel = { [weak self] in self?.close() }
+        panel.onCancel = { [weak self, weak model] in
+            if let model, model.canStopRun { model.stop() } else { self?.close() }
+        }
 
         let background = NSVisualEffectView()
         background.material = .popover

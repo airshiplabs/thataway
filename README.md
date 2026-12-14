@@ -56,7 +56,8 @@ Screen Recording, because it has no text.
 2. Move the pointer. It turns orange, and the element under it gets an outline.
 3. Scroll up to widen the outline to the parent element.
 4. Click to pick the element, or drag to pick a rectangle.
-5. Type your question and press Return. Esc closes the panel.
+5. Type your question and press Return. Esc closes the panel. While Wield
+   runs steps, Esc stops the run first, and a second Esc closes the panel.
 6. To change what you pointed at, say what to do, such as "fix the grammar".
    A card lists each step and the exact new text. Nothing changes until you
    click Run (⌘Return). Cancel drops the steps.

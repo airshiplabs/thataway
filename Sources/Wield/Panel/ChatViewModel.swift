@@ -31,6 +31,8 @@ final class ChatViewModel {
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var runWatch: Stopwatch?
+    @ObservationIgnored private var stopWatch: Stopwatch?
+    @ObservationIgnored private var runEscToken: HotKeyCenter.Token?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
     @ObservationIgnored private var lastDictated = ""
@@ -48,6 +50,10 @@ final class ChatViewModel {
     }
 
     var isActing: Bool {
+        actionRuns.values.contains { $0.phase == .running || $0.phase == .stopping }
+    }
+
+    var canStopRun: Bool {
         actionRuns.values.contains { $0.phase == .running }
     }
 
@@ -110,6 +116,11 @@ final class ChatViewModel {
     func stop() {
         streamTask?.cancel()
         runTask?.cancel()
+        releaseRunEscape()
+        for (id, run) in actionRuns where run.phase == .running {
+            stopWatch = stopWatch ?? Stopwatch("action-stop")
+            actionRuns[id]?.stop()
+        }
     }
 
     func runActions(for messageID: UUID) {
@@ -123,14 +134,22 @@ final class ChatViewModel {
         }
         run.approve()
         actionRuns[messageID] = run
+        do {
+            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
+        } catch {
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+        }
         let appName = actionAppName
         runTask = Task {
             let updated = await reader.run(run.steps, on: targets, appName: appName) { result in
                 self.actionRuns[messageID]?.record(result)
             }
+            // No await between these calls: a Continue or a new run must find the new targets
+            // and a free Esc once chunkEnded ends the acting phase.
             capture?.targets = updated
+            releaseRunEscape()
             actionRuns[messageID]?.chunkEnded()
-            if let ended = actionRuns[messageID] { stopRunWatchAtSummary(of: ended) }
+            if let ended = actionRuns[messageID] { runChunkEnded(ended) }
         }
     }
 
@@ -206,10 +225,23 @@ final class ChatViewModel {
         }
     }
 
+    private func runChunkEnded(_ run: ActionRun) {
+        if run.phase == .stopped {
+            stopWatch?.stop()
+            stopWatch = nil
+        }
+        stopRunWatchAtSummary(of: run)
+    }
+
     private func stopRunWatchAtSummary(of run: ActionRun) {
         guard run.summary != nil else { return }
         runWatch?.stop()
         runWatch = nil
+    }
+
+    private func releaseRunEscape() {
+        if let runEscToken { HotKeyCenter.shared.unregister(runEscToken) }
+        runEscToken = nil
     }
 
     private func append(_ piece: String, to id: UUID) {

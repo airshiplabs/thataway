@@ -385,7 +385,7 @@ public struct ActionRun: Sendable, Equatable {
 
     /// Sets the first pending step to the result. A failure skips every later pending step.
     public mutating func record(_ result: StepResult) {
-        guard phase == .running, let index = states.firstIndex(of: .pending) else { return }
+        guard phase == .running || phase == .stopping, let index = states.firstIndex(of: .pending) else { return }
         switch result {
         case .done:
             states[index] = .done
@@ -397,13 +397,20 @@ public struct ActionRun: Sendable, Equatable {
         }
     }
 
+    /// The run task's last call. It is the only exit from `stopping`, so a stopped run stays
+    /// acting until the step in flight ends.
     public mutating func chunkEnded() {
-        guard phase == .running else { return }
-        phase = .finished
+        switch phase {
+        case .running: phase = .finished
+        case .stopping: phase = .stopped
+        default: return
+        }
     }
 
-    // Placeholder: slice 4 fills in the stop transitions.
-    public mutating func stop() {}
+    public mutating func stop() {
+        guard phase == .running else { return }
+        phase = .stopping
+    }
 
     public mutating func dismiss() {
         guard phase == .proposed else { return }
@@ -423,9 +430,11 @@ public struct ActionRun: Sendable, Equatable {
             return doneCount == 0 ? "Nothing ran. \(reason)" : "Ran \(doneCount) of \(stepCount). \(reason)"
         case .dismissed:
             return "Not run."
-        case .stopping, .stopped:
-            // Placeholder: slice 4 writes the stop summaries.
-            return nil
+        case .stopping:
+            return "Stopping after the current step."
+        case .stopped:
+            let stopped = "Stopped. Ran \(doneCount) of \(stepCount)."
+            return firstFailure.map { "\(stopped) Step \($0.number) failed: \($0.reason)" } ?? stopped
         }
     }
 
