@@ -87,18 +87,21 @@ final class ChatPanelController {
         highlightsAnchor: Bool,
         chip: ChatChip?,
         appState: AppState,
-        contextTask: Task<PointContext?, Never>,
+        captureTask: Task<PointCapture?, Never>,
+        reader: ElementReader,
         notice: String?,
         onOpenSettings: @escaping () -> Void
     ) {
         close()
-        let model = ChatViewModel(chip: chip, appState: appState, contextTask: contextTask)
+        let model = ChatViewModel(chip: chip, appState: appState, captureTask: captureTask, reader: reader)
         model.errorText = notice
         model.onClose = { [weak self] in self?.close() }
         model.onOpenSettings = onOpenSettings
 
         let panel = ChatPanel()
-        panel.onCancel = { [weak self] in self?.close() }
+        panel.onCancel = { [weak self, weak model] in
+            if let model, model.canStopRun { model.stop() } else { self?.close() }
+        }
 
         let background = NSVisualEffectView()
         background.material = .popover

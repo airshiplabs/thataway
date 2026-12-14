@@ -4,6 +4,9 @@ import ApplicationServices
 
 @MainActor
 enum Permissions {
+    nonisolated static let accessibilityNeededToAct =
+        "Wield needs the Accessibility permission to act. Turn it on in Wield Settings."
+
     static var accessibilityGranted: Bool {
         AXIsProcessTrusted()
     }

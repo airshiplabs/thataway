@@ -35,6 +35,18 @@ public enum TextFlattening {
         text.contains { $0.isLetter || $0.isNumber }
     }
 
+    /// Trims whitespace and newlines from both ends of `text`, which starts at UTF-16 offset
+    /// `location`, and returns the kept text with its own start.
+    public static func trimmedRange(_ text: String, location: Int) -> (location: Int, text: String) {
+        let units = text as NSString
+        let kept = CharacterSet.whitespacesAndNewlines.inverted
+        let first = units.rangeOfCharacter(from: kept)
+        guard first.location != NSNotFound else { return (location, "") }
+        let last = units.rangeOfCharacter(from: kept, options: .backwards)
+        let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+        return (location + first.location, units.substring(with: range))
+    }
+
     static func truncate(_ text: String, limit: Int) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(max(limit - 1, 0))) + "…"
