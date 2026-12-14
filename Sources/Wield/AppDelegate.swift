@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pointMode.onSelection = { [weak self] selection in self?.openPanel(for: selection) }
 
         Log.app.notice("launched; accessibility: \(Permissions.accessibilityGranted, privacy: .public), screen recording: \(Permissions.screenRecordingGranted, privacy: .public)")
+        Trace.write("launched", ["accessibility": Permissions.accessibilityGranted])
         if !Permissions.accessibilityGranted { Permissions.promptForAccessibility() }
         if !Permissions.accessibilityGranted || appState.settings.connections.isEmpty {
             showSettings()
@@ -109,6 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func dumpIfAsked(_ context: PointContext) {
+        Trace.write("context", [
+            "app": context.appName,
+            "role": context.role ?? "",
+            "text": context.text ?? "",
+            "imageBytes": context.imagePNG?.count ?? 0,
+        ])
         guard UserDefaults.standard.bool(forKey: "DebugContextDump") else { return }
         Log.app.notice("""
             context app=\(context.appName, privacy: .public) \
