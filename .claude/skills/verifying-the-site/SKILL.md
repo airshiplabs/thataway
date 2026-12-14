@@ -19,7 +19,9 @@ description: Verifies the website in site/ in a real browser. Runs the headless 
      `chrome.evaluate(js)` to read the page and `chrome.click(x, y)` to click.
    - Open the page with the browser tools: start the `site` entry in
      `.claude/launch.json` (port 4173), then click, scroll, and resize as a
-     visitor would, and read the console.
+     visitor would, and read the console. If another worktree has port 4173,
+     run `python3 -u -m http.server 0 --bind 127.0.0.1 --directory site`, which
+     prints a free port, and open that address instead.
 4. Report the verdict line, the checks you added, and the pictures that show
    the change. Name what was not verified.
 

@@ -2,16 +2,19 @@
 """Usage: scripts.py
 
 Checks the release scripts against a throwaway git repository in a temporary
-directory, and checks that every script parses. Writes an evidence folder
-under build/verify/evidence/. Nothing is fetched, tagged, or pushed in this
-repository.
+directory, checks that every script parses, and checks the desktop lock
+against a lock file of its own. Writes an evidence folder under
+build/verify/evidence/. Nothing is fetched, tagged, or pushed in this
+repository, and the pointer is not touched.
 
 Exit status: 0 when every check passed, 1 when any failed, 2 when none failed
 but some could not run."""
 
 import datetime
+import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -231,6 +234,54 @@ def release(evidence, directory):
     evidence.check(name, "the tag points at the newest commit on origin/main", points_at[0] == points_at[1], points_at[1], points_at[0])
 
 
+def desktop_lock(evidence, directory):
+    name = "desktop-lock"
+    directory.mkdir(parents=True)
+    lock, log = directory / "lock", directory / "log"
+    with_desktop = [str(SCRIPTS / "verify/with-desktop"), "--lock", str(lock)]
+
+    step = 'echo "start $0" >> "$1"; sleep 0.5; echo "end $0" >> "$1"'
+    runs = [
+        subprocess.Popen(with_desktop + ["sh", "-c", step, label, str(log)], stderr=subprocess.DEVNULL)
+        for label in "abc"
+    ]
+    statuses = [run.wait() for run in runs]
+    lines = log.read_text().splitlines()
+    turns = list(zip(lines[0::2], lines[1::2]))
+    evidence.check(
+        name, "three runs started together hold the lock one at a time",
+        statuses == [0, 0, 0]
+        and sorted(turns) == [("start %s" % label, "end %s" % label) for label in "abc"],
+        "each start followed by its own end, three times, all exit 0",
+        "exits %s, order: %s" % (statuses, ", ".join(lines)),
+    )
+
+    holder = subprocess.Popen(with_desktop + ["sleep", "30"], start_new_session=True)
+    try:
+        harness.wait_for("the holder to take the lock", lambda: "sleep in" in lock.read_text())
+        result = sh(*with_desktop, "--wait", "0.5", "true")
+        evidence.check(
+            name, "a run that waits too long exits 2 and names the holder",
+            result[0] == 2 and "sleep in %s (pid %d" % (harness.ROOT, holder.pid) in result[2],
+            "exit 2, stderr naming sleep in %s (pid %d" % (harness.ROOT, holder.pid), shown(result),
+        )
+    finally:
+        os.killpg(holder.pid, signal.SIGKILL)
+        holder.wait()
+    result = sh(*with_desktop, "--wait", "0", "true")
+    evidence.check(name, "a killed holder leaves the lock free", result[0] == 0, "exit 0 with no wait", shown(result))
+
+    result = sh(*with_desktop, "sh", "-c", "exit 7")
+    evidence.check(name, "the command's exit status is passed on", result[0] == 7, "exit 7", shown(result))
+
+    driver = "exec scripts/verify/with-desktop "
+    evidence.check(
+        name, "scripts/e2e.sh starts its driver through with-desktop",
+        driver in (SCRIPTS / "e2e.sh").read_text(), "a line starting %s" % driver.strip(),
+        [line for line in (SCRIPTS / "e2e.sh").read_text().splitlines() if line.startswith("exec")],
+    )
+
+
 def attempt(evidence, name, body):
     try:
         body()
@@ -246,6 +297,7 @@ def main():
         directory = pathlib.Path(temporary)
         attempt(evidence, "cut-changelog", lambda: cut_changelog(evidence, directory / "cut"))
         attempt(evidence, "release", lambda: release(evidence, directory / "release"))
+        attempt(evidence, "desktop-lock", lambda: desktop_lock(evidence, directory / "desktop-lock"))
     return evidence.write()
 
 

@@ -10,8 +10,11 @@ listens on a Unix socket and posts real system input events to itself, so the
 shortcut, the overlay, and the panel take the same path as hardware input. It
 keeps its own profile, defaults, Keychain service, and shortcuts (⌃⌥F18 to
 point, ⌃⌥F19 to ask), so the user's Wield and its settings are left alone.
-One session runs per machine: a second `up`, from any checkout, is refused
-until the first is down.
+
+A session holds this Mac's pointer and keyboard from `up` to `down`, through
+the lock `/tmp/wield-desktop.lock`. `up` waits while a run in any worktree
+has it. While your session is up, every other worktree's `make verify-app`
+and `make e2e` wait, for 15 minutes at most, then stop with exit 2.
 
 ## Start and stop
 
@@ -21,7 +24,9 @@ make verify-down    # stop those three and delete the profile
 ```
 
 `scripts/verify/session.py up --empty-profile` starts with no connections, as
-on first launch. Always run `make verify-down` when done.
+on first launch. Run `make verify-down` as soon as you are done, and before
+you stop to think, read code, or wait for the user: other worktrees are
+waiting for the pointer.
 
 The session holds:
 
@@ -108,6 +113,7 @@ extension at the bottom of the file that owns the state, inside
 | "Accessibility is off" | The dev-signed build has no grant | The user turns Wield on in System Settings, Privacy & Security, Accessibility |
 | Image checks BLOCKED | Screen Recording is off | The user turns Wield on under Screen & System Audio Recording, then rerun |
 | "the pointer is at … a person or another program moved it" | The user or another session moved the pointer during the run | Rerun when the machine is idle |
+| BLOCKED "… is in front. Nothing was typed." | macOS showed its screen recording alert, which it does once every 30 days, or another app took focus | Run again: the alert closed when Wield quit. If it is BLOCKED twice, tell the user which app is in front |
 | A Keychain or permission dialog appears | macOS wants the user | Stop. Tell the user which dialog is waiting. Do not answer it |
 | "the hooked Wield did not answer" | The app hung or quit | Read `wield-<pid>.log` in the evidence folder, or `/usr/bin/log show --last 5m --predicate 'process == "WieldVerify"'` |
 | `bundle.sh` cannot sign | No "Apple Development" certificate | `scripts/dev-cert.sh`, then rebuild. A new certificate needs the grants again |

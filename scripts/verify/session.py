@@ -8,7 +8,12 @@ down    Stop the three processes that up started and delete the profile.
 status  Print the running session.
 
 Build first with scripts/verify/build.sh. The hooked Wield uses its own
-shortcuts and profile, so a Wield you already have running is left alone."""
+shortcuts and profile, so a Wield you already have running is left alone.
+
+A session holds the lock on this Mac's pointer and keyboard from up to down.
+up waits while a run in any checkout has it, and every other checkout's
+make verify-app and make e2e wait while this session is up. Run down as soon
+as you are done."""
 
 import json
 import sys
@@ -18,7 +23,7 @@ import harness
 
 def main(arguments):
     if arguments == ["up"] or arguments == ["up", "--empty-profile"]:
-        session = harness.up(empty_profile="--empty-profile" in arguments)
+        session, _ = harness.up(empty_profile="--empty-profile" in arguments)
         print(json.dumps(session, indent=2))
     elif arguments == ["down"]:
         harness.down()

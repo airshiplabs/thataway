@@ -83,6 +83,37 @@ with `report.md`, `report.json`, pictures, the requests the stubs received,
 and the app log. Exit 0 is pass, 1 is a failed check, 2 is a check that
 could not run. Read the report and look at the pictures.
 
+### Several worktrees at once
+
+Every verifier can run in several worktrees at the same time.
+
+- Builds, unit tests, the site checks, and the script checks overlap. Each
+  uses its own build folder, port, browser profile, and temporary folder.
+- A Mac has one pointer, one keyboard, and one frontmost app, so the parts
+  that drive them go one at a time across all worktrees: each
+  `make verify-app` session, a hand-driven session from `make verify-up` to
+  `make verify-down`, and the `make e2e` driver. Each takes the lock
+  `/tmp/wield-desktop.lock` and waits while another has it. A run that waits
+  prints who holds the lock. After 15 minutes it stops with exit 2.
+- The lock is released when its holder exits, however it exits. A session
+  left up keeps it: run `scripts/verify/session.py down` in that worktree.
+- The app report's `Desktop` rows show how long each session waited and when
+  it held the lock.
+- The hooked Wield runs from a copy at
+  `~/Library/Caches/com.airshiplabs.wield.verify/Wield.app`, the same path in
+  every worktree. The session copies it in and deletes it while it holds the
+  lock. macOS shows an alert the first time an app records the screen from a
+  path, and again every 30 days. One path means one alert per Mac, not one
+  per worktree.
+- An app run stops before it types anything when that alert, or any app but
+  the fixture and Wield, is in front. It reports BLOCKED and exits 2. The
+  alert closes when Wield quits, so the next run passes.
+- A branch cut before the lock existed does not take it. Rebase it before
+  running `make verify-app` or `make e2e` next to another worktree.
+- `make e2e` still quits a Wield started from any worktree. It runs
+  `build/Wield.app` from the worktree, so macOS shows the alert once per
+  worktree, and it does not look for a dialog before it types.
+
 Skills: `verifying-changes` (start here), `driving-the-app`,
 `verifying-the-site`.
 
@@ -93,6 +124,11 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   reaches them.
 - New or changed behaviour gets an end-to-end check in `scripts/verify` in
   the same pull request, or the pull request says why not.
+- Anything that moves the pointer, types, or needs a window in front runs
+  under `scripts/verify/with-desktop` or `harness.take_desktop()`. Anything
+  else a verifier uses is its own: a free port, a temporary folder, a path
+  under `build/`. No fixed port. A fixed path outside the worktree is
+  touched only while holding that lock.
 - A change a user of the app would notice gets a bullet under
   `## [Unreleased]` in `CHANGELOG.md`, in the same pull request.
 - No third-party dependencies.

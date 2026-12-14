@@ -2,6 +2,7 @@
 app, session start and stop, and the evidence report."""
 
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ SCRIPTS = Path(__file__).resolve().parent
 VERIFY = ROOT / "build" / "verify"
 WIELD_APP = VERIFY / "Wield.app"
 WIELD_BINARY = WIELD_APP / "Contents" / "MacOS" / "WieldVerify"
+SHARED_APP = Path.home() / "Library/Caches/com.airshiplabs.wield.verify/Wield.app"
 FIXTURE_APP = VERIFY / "WieldFixture.app"
 FIXTURE_BINARY = FIXTURE_APP / "Contents" / "MacOS" / "WieldFixture"
 SESSION_FILE = VERIFY / "session.json"
@@ -30,7 +32,9 @@ DEFAULTS_DOMAIN = "com.airshiplabs.wield.verify"
 KEYCHAIN_SERVICE = DEFAULTS_DOMAIN
 APP_KEYCHAIN_SERVICE = "com.airshiplabs.wield"
 STUB_API_ID = "A0000000-0000-4000-8000-000000000001"
-MACHINE_LOCK = Path("/tmp/wield-verify.lock")
+DESKTOP_LOCK = Path("/tmp/wield-desktop.lock")
+DESKTOP_WAIT = 900
+DESKTOP_HOLDER = "stub-model.py"
 STUB_API_KEY = "wield-verify-key"
 
 CARBON_MODIFIERS = {"command": 256, "shift": 512, "option": 2048, "control": 4096}
@@ -52,6 +56,10 @@ STUB_COMMAND_FAILURE = "Stub command failure"
 
 
 class Failure(Exception):
+    pass
+
+
+class DesktopBusy(Failure):
     pass
 
 
@@ -210,38 +218,39 @@ def keychain_has_stub_key(service):
     return found.returncode == 0
 
 
-def session_is_live(session_file):
-    session = read_json(Path(session_file))
-    if not session:
-        return False
-    return "scripts/verify/" in process_name(session.get("harness", 0)) or any(
-        name in process_name(pid) for name, pid in session["pids"].items()
-    )
-
-
-def claim_machine(session_file=SESSION_FILE):
-    """Lets one session run per machine. Sessions share the pointer, the
-    verify shortcuts, and the verify defaults domain, so a second one would
-    break the first. Raises Failure while another session is live."""
-    for _ in range(2):
+def take_desktop(what=None, wait=DESKTOP_WAIT, lock_file=DESKTOP_LOCK):
+    """Takes the lock on this Mac's pointer, keyboard, and frontmost app.
+    Every checkout shares it, so runs that drive the desktop go one at a
+    time. Waits up to `wait` seconds for the holder, then raises DesktopBusy.
+    Returns the open lock file. The lock is held until every process that
+    has that file open closes it or exits, however it exits."""
+    lock = open(lock_file, "a+")
+    deadline = time.monotonic() + wait
+    waiting = False
+    while True:
         try:
-            with open(MACHINE_LOCK, "x") as lock:
-                lock.write(str(session_file))
-            return
-        except FileExistsError:
-            owner = MACHINE_LOCK.read_text().strip()
-            if owner != str(session_file) and session_is_live(owner):
-                raise Failure(
-                    "another verify session is up (%s). Stop it with "
-                    "scripts/verify/session.py down in that checkout." % owner
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            lock.seek(0)
+            holder = lock.read().strip() or "another run"
+            if time.monotonic() >= deadline:
+                lock.close()
+                raise DesktopBusy(
+                    "the desktop is still in use by %s after a wait of %d s. If that run is over, "
+                    "run scripts/verify/session.py down in its checkout." % (holder, wait)
                 )
-            MACHINE_LOCK.unlink()
-    raise Failure("could not take %s" % MACHINE_LOCK)
-
-
-def release_machine():
-    if MACHINE_LOCK.exists() and MACHINE_LOCK.read_text().strip() == str(SESSION_FILE):
-        MACHINE_LOCK.unlink()
+            if not waiting:
+                print("Waiting for the desktop: %s has it." % holder, file=sys.stderr, flush=True)
+                waiting = True
+            time.sleep(0.25)
+    lock.seek(0)
+    lock.truncate()
+    lock.write("%s in %s (pid %d, since %s)" % (
+        what or Path(sys.argv[0]).name, ROOT, os.getpid(), datetime.datetime.now().strftime("%H:%M:%S"),
+    ))
+    lock.flush()
+    return lock
 
 
 def save_session(session):
@@ -257,16 +266,25 @@ def load_session():
 
 
 def up(empty_profile=False):
+    """Starts a session and returns it with the desktop lock it took. The
+    stub model inherits the lock, so the session keeps the desktop until
+    down() stops the stub, even after the caller closes the lock or exits.
+
+    Wield runs from a copy at SHARED_APP, the same path in every checkout.
+    macOS asks before an app records the screen from a path it has not
+    recorded from in the last 30 days, so a path per checkout would mean a
+    dialog per checkout."""
     for app in (WIELD_APP, FIXTURE_APP):
         if not app.exists():
             raise Failure("%s is missing; run scripts/verify/build.sh" % app.relative_to(ROOT))
     if SESSION_FILE.exists():
         raise Failure("a session is already up; run scripts/verify/session.py down")
 
-    claim_machine()
+    asked = time.monotonic()
+    desktop = take_desktop()
     directory = Path(tempfile.mkdtemp(prefix="wield-verify.", dir="/tmp"))
     session = {
-        "harness": os.getpid(),
+        "waitedForDesktop": round(time.monotonic() - asked, 1),
         "directory": str(directory),
         "socket": str(directory / "control.sock"),
         "started": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -278,8 +296,9 @@ def up(empty_profile=False):
             stub = subprocess.Popen(
                 [sys.executable, str(SCRIPTS / "stub-model.py"), str(directory)],
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                pass_fds=[desktop.fileno()],
             )
-        session["pids"]["stub-model.py"] = stub.pid
+        session["pids"][DESKTOP_HOLDER] = stub.pid
         save_session(session)
         session["stubPort"] = wait_for("the stub model", lambda: read_json(directory / "stub.json"))["port"]
 
@@ -289,6 +308,8 @@ def up(empty_profile=False):
                 json.dumps(connections(directory, session["stubPort"]), indent=2)
             )
         seed_shortcuts()
+        shutil.rmtree(SHARED_APP, ignore_errors=True)
+        run("ditto", WIELD_APP, SHARED_APP)
 
         fixture_file = directory / "fixture.json"
         run("open", "-n", FIXTURE_APP, "--args", fixture_file)
@@ -296,7 +317,7 @@ def up(empty_profile=False):
         save_session(session)
 
         run(
-            "open", "-n", "-g", WIELD_APP,
+            "open", "-n", "-g", SHARED_APP,
             "--env", "WIELD_VERIFY_DIR=%s" % directory,
             "--stdout", directory / "wield.out", "--stderr", directory / "wield.err",
         )
@@ -315,8 +336,9 @@ def up(empty_profile=False):
             run("open", FIXTURE_APP)
     except Exception:
         down()
+        desktop.close()
         raise
-    return session
+    return session, desktop
 
 
 def process_name(pid):
@@ -334,12 +356,25 @@ def down():
     except Failure:
         pass
     for name, pid in session["pids"].items():
-        if name in process_name(pid):
-            os.kill(pid, signal.SIGTERM)
+        if name != DESKTOP_HOLDER:
+            stop(name, pid)
     run("defaults", "delete", DEFAULTS_DOMAIN, check=False)
+    shutil.rmtree(SHARED_APP.parent, ignore_errors=True)
     shutil.rmtree(session["directory"], ignore_errors=True)
     SESSION_FILE.unlink()
-    release_machine()
+    if DESKTOP_HOLDER in session["pids"]:
+        stop(DESKTOP_HOLDER, session["pids"][DESKTOP_HOLDER])
+
+
+def stop(name, pid):
+    if name not in process_name(pid):
+        return
+    os.kill(pid, signal.SIGTERM)
+    try:
+        wait_for("%s to exit" % name, lambda: name not in process_name(pid), timeout=5.0)
+    except Failure:
+        os.kill(pid, signal.SIGKILL)
+        wait_for("%s to exit" % name, lambda: name not in process_name(pid), timeout=5.0)
 
 
 def git(*arguments):

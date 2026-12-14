@@ -13,6 +13,7 @@ Exit status: 0 when every check passed, 1 when any failed, 2 when none failed
 but some could not run."""
 
 import base64
+import datetime
 import json
 import re
 import shutil
@@ -26,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness
 
 FIXTURE = "WieldFixture"
+WIELD = "Wield"
 FIXTURE_WINDOW = "Wield Fixture"
 GAP = 8
 README_TARGETS_MS = {"hotkey-to-overlay": 50, "click-to-input": 100}
@@ -276,8 +278,48 @@ class Run:
         return log
 
 
+def cdhash(app):
+    signature = harness.run("codesign", "-dvvv", app, check=False).stderr
+    found = re.search(r"^CDHash=(\w+)", signature, re.MULTILINE)
+    return found.group(1) if found else "unsigned"
+
+
+def watch(read, wanted, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = read()
+        if wanted(value):
+            return value
+        time.sleep(0.1)
+    return None
+
+
+def app_in_the_way(run):
+    """Returns the name of an app other than the fixture and Wield that is in
+    front, or None. Takes one picture first: Wield's first screen capture is
+    when macOS shows its screen recording alert, if one is due."""
+    ours = (FIXTURE, WIELD)
+
+    def front():
+        return run.wield.state().get("frontmostApp")
+
+    if watch(front, lambda name: name in ours, 5.0) is None:
+        return front()
+    if run.screen_recording:
+        run.wield.screenshot(run.directory / "first-capture.png")
+    return watch(front, lambda name: name not in ours, 1.5)
+
+
 def launch(run):
     state = run.wield.state()
+    running = harness.process_name(run.session["pids"]["WieldVerify"])
+    shared, built = cdhash(harness.SHARED_APP), cdhash(harness.WIELD_APP)
+    run.e.check(
+        "launch", "Wield runs this checkout's build from the path every checkout shares",
+        running.startswith(str(harness.SHARED_APP)) and shared == built != "unsigned",
+        "a process under %s with CDHash %s" % (harness.SHARED_APP, built),
+        "%s with CDHash %s" % (running, shared),
+    )
     expected = [harness.STUB_API, harness.STUB_API_ERROR, harness.STUB_COMMAND, harness.STUB_COMMAND_FAILURE]
     run.e.check("launch", "the profile's connections loaded", state["connections"] == expected, expected, state["connections"])
     run.e.check(
@@ -297,16 +339,20 @@ def launch(run):
         "an item under %s, none under %s" % (harness.KEYCHAIN_SERVICE, harness.APP_KEYCHAIN_SERVICE),
         "under %s: %s, under %s: %s" % (harness.KEYCHAIN_SERVICE, in_verify, harness.APP_KEYCHAIN_SERVICE, in_app),
     )
-    elsewhere = "/tmp/wield-verify-another-checkout/session.json"
-    try:
-        harness.claim_machine(elsewhere)
-        refusal = "the second session was let in"
-    except harness.Failure as failure:
-        refusal = str(failure)
+    second = harness.run(harness.SCRIPTS / "with-desktop", "--wait", "0", "true", check=False)
     run.e.check(
-        "launch", "a second session on this machine is refused while this one is up",
-        "another verify session is up" in refusal and harness.MACHINE_LOCK.read_text() == str(harness.SESSION_FILE),
-        "a refusal, and the lock still names this session", refusal,
+        "launch", "another run cannot take the desktop while this session is up",
+        second.returncode == 2 and "app.py in %s" % harness.ROOT in second.stderr,
+        "exit 2 and a message naming app.py in this checkout",
+        "exit %d: %s" % (second.returncode, second.stderr.strip()),
+    )
+    stub = run.session["pids"][harness.DESKTOP_HOLDER]
+    open_files = harness.run("lsof", "-a", "-p", stub, "-Fn", check=False).stdout
+    run.e.check(
+        "launch", "the stub model holds the desktop lock, so a session outlives session.py up",
+        "n%s" % harness.DESKTOP_LOCK in open_files or "n/private%s" % harness.DESKTOP_LOCK in open_files,
+        "%s open in process %d" % (harness.DESKTOP_LOCK, stub),
+        [line[1:] for line in open_files.splitlines() if "wield" in line],
     )
     run.expect(
         "launch", "the fixture is the frontmost app", run.in_front,
@@ -726,10 +772,27 @@ def timings(evidence, log):
 
 def with_session(evidence, profile, scenarios):
     try:
-        session = harness.up(empty_profile=profile == "empty")
+        session, desktop = harness.up(empty_profile=profile == "empty")
+    except harness.DesktopBusy as busy:
+        evidence.blocked("setup", "the %s session started" % profile, str(busy))
+        return
     except harness.Failure as failure:
         evidence.check("setup", "the %s session started" % profile, False, "stub model, fixture, and Wield running", failure)
         return
+    took = utc_time()
+    with desktop:
+        drive(evidence, profile, scenarios, session)
+    evidence.facts.append((
+        "Desktop, %s session" % profile,
+        "waited %s s, held %s to %s UTC" % (session["waitedForDesktop"], took, utc_time()),
+    ))
+
+
+def utc_time():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S")
+
+
+def drive(evidence, profile, scenarios, session):
     try:
         run = Run(evidence, session)
         state = run.wield.state()
@@ -737,6 +800,16 @@ def with_session(evidence, profile, scenarios):
             "setup", "Accessibility is on for the hooked Wield", state["accessibility"], "on",
             "off. Turn on Wield in System Settings > Privacy & Security > Accessibility, then run again.",
         ):
+            return
+        intruder = app_in_the_way(run)
+        if intruder:
+            evidence.blocked(
+                "setup", "the fixture or Wield is in front before any key is typed",
+                "%s is in front. Nothing was typed. macOS shows an alert the first time Wield records the "
+                "screen from a path, and again every 30 days; it closes when Wield quits, which this run has "
+                "now done. If that was the alert, run again. Any other dialog is the user's to answer."
+                % intruder,
+            )
             return
         for name, _, body in scenarios:
             attempt(evidence, name, lambda: body(run), run.settle)
@@ -751,14 +824,16 @@ def with_session(evidence, profile, scenarios):
     left = [
         thing for thing, present in (
             ("the stub key in the Keychain", harness.keychain_has_stub_key(harness.KEYCHAIN_SERVICE)),
-            ("the machine lock", harness.MACHINE_LOCK.exists()),
             ("the session file", harness.SESSION_FILE.exists()),
+            ("the shared copy of the app", harness.SHARED_APP.exists()),
             ("the verify defaults", harness.run("defaults", "read", harness.DEFAULTS_DOMAIN, check=False).returncode == 0),
         ) if present
+    ] + [
+        "process %d (%s)" % (pid, name) for name, pid in session["pids"].items() if name in harness.process_name(pid)
     ]
     evidence.check(
         "teardown", "stopping the %s session leaves nothing behind" % profile,
-        not left, "no Keychain item, lock, session file, or defaults", left or "nothing left",
+        not left, "no Keychain item, session file, app copy, defaults, or process", left or "nothing left",
     )
 
 
@@ -772,9 +847,7 @@ def main(names):
     print("Hands off the pointer and keyboard until this finishes.", flush=True)
     evidence = harness.Evidence("app", NOT_COVERED)
     if harness.WIELD_APP.exists():
-        signature = harness.run("codesign", "-dvvv", harness.WIELD_APP, check=False).stderr
-        cdhash = re.search(r"^CDHash=(\w+)", signature, re.MULTILINE)
-        evidence.facts.append(("Hooked app CDHash", cdhash.group(1) if cdhash else "unsigned"))
+        evidence.facts.append(("Hooked app CDHash", cdhash(harness.WIELD_APP)))
     for profile in ("stub", "empty"):
         group = [scenario for scenario in selected if scenario[1] == profile]
         if group:

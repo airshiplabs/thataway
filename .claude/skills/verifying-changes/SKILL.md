@@ -25,6 +25,13 @@ that.
    before you start one. `make e2e` also quits the running Wield and starts
    it again afterward; `AGENTS.md` describes it. Each verifier exits 0 for pass, 1 for a failed
    check, 2 when a check could not run.
+
+   Other worktrees can run their verifiers at the same time as yours. The
+   parts that drive the pointer wait for each other, so a run can print
+   `Waiting for the desktop: ...` and sit for a few minutes. Let it wait. Do
+   not stop the run it names, and do not delete `/tmp/wield-desktop.lock`.
+   If it gives up after 15 minutes with exit 2, the named worktree has a
+   session left up: tell the user, and stop it only if you started it.
 3. Prove the changed behaviour itself. The standing scenarios cover what the
    app did before your change. For new or changed behaviour, do one of:
    - Add checks to a scenario in `scripts/verify/app.py`, or a check to
