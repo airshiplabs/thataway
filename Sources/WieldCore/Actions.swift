@@ -92,9 +92,10 @@ public extension ActionStep {
             return text.isEmpty ? "Delete \"\(start)\" in \(appName)." : "Replace \"\(start)\" in \(appName) with:"
         case let .press(id):
             return "Click \(Self.name(of: id, in: controls))."
-        case .type:
-            // Placeholder: slice 5 writes the line for type.
-            return ""
+        case let .type(_, id?):
+            return "Add this text at the cursor in \(Self.name(of: id, in: controls)):"
+        case .type(_, nil):
+            return "Add this text at the cursor in the field with focus in \(appName):"
         }
     }
 
@@ -159,6 +160,18 @@ public enum ActionReply {
                 let id = try controlID(of: entry, step: number)
                 try checkTarget(id, in: scope, controls: controls, listCut: listCut)
                 steps.append(.press(control: id))
+            case "type":
+                let typed = try stepText(of: entry, step: number)
+                guard !typed.isEmpty else { throw ActionReplyError.missingText(step: number) }
+                let id = entry["control"] == nil ? nil : try controlID(of: entry, step: number)
+                if let id {
+                    guard let control = controls.first(where: { $0.id == id }) else {
+                        throw ActionReplyError.unknownControl(id)
+                    }
+                    guard control.kind.takesText else { throw ActionReplyError.takesNoText(control: id) }
+                    try checkTarget(id, in: scope, controls: controls, listCut: listCut)
+                }
+                steps.append(.type(text: typed, control: id))
             default:
                 throw ActionReplyError.unknownAction(action)
             }
@@ -274,9 +287,10 @@ public enum ActionReplyError: LocalizedError, Equatable {
             "The control has no label, so Wield cannot show you which one it would use."
         case .controlListCut:
             "The area you pointed at has more controls than Wield lists, so point at a smaller area and ask again."
-        default:
-            // Placeholder: slice 5 writes the sentences for its cases.
-            nil
+        case let .missingText(step):
+            "Step \(step) types no text, so Wield shows none of the steps."
+        case let .takesNoText(control):
+            "Control \(control) does not take text, so Wield cannot type into it."
         }
     }
 }
@@ -374,12 +388,12 @@ public struct ActionRun: Sendable, Equatable {
     }
 
     public mutating func approve() {
-        guard phase == .proposed else { return }
+        guard phase == .proposed || phase == .waiting else { return }
         phase = .running
     }
 
     public mutating func block(reason: String) {
-        guard phase == .proposed else { return }
+        guard phase == .proposed || phase == .waiting else { return }
         phase = .blocked(reason: reason)
     }
 
@@ -401,15 +415,23 @@ public struct ActionRun: Sendable, Equatable {
     /// acting until the step in flight ends.
     public mutating func chunkEnded() {
         switch phase {
-        case .running: phase = .finished
-        case .stopping: phase = .stopped
-        default: return
+        case .running:
+            let next = states.firstIndex(of: .pending)
+            let waits = firstFailure == nil && next.map { Self.needsSecondApproval(before: $0, in: steps) } == true
+            phase = waits ? .waiting : .finished
+        case .stopping:
+            phase = .stopped
+        default:
+            return
         }
     }
 
     public mutating func stop() {
-        guard phase == .running else { return }
-        phase = .stopping
+        switch phase {
+        case .running: phase = .stopping
+        case .waiting: phase = .stopped
+        default: return
+        }
     }
 
     public mutating func dismiss() {
@@ -441,8 +463,15 @@ public struct ActionRun: Sendable, Equatable {
     // Placeholder: slice 6 writes the note.
     public var historyNote: String { "" }
 
-    // Placeholder: slice 5 adds the D4 rule.
-    public static func needsSecondApproval(before index: Int, in steps: [ActionStep]) -> Bool { false }
+    /// True for a press that comes after a type into a field that Wield finds only at run time.
+    /// The card could not name that field, so the user looks at it before the click.
+    public static func needsSecondApproval(before index: Int, in steps: [ActionStep]) -> Bool {
+        guard steps.indices.contains(index), case .press = steps[index] else { return false }
+        return steps[..<index].contains { step in
+            if case .type(_, nil) = step { return true }
+            return false
+        }
+    }
 
     private var doneCount: Int { states.filter { $0 == .done }.count }
 

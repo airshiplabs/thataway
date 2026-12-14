@@ -21,10 +21,13 @@ public enum PromptComposer {
 
         To propose actions, write one sentence of plain text, then end your reply with one block:
         <wield_actions>
-        [{"action": "replace", "text": "<new text>"}, {"action": "press", "control": 3}]
+        [{"action": "replace", "text": "<new text>"}, {"action": "press", "control": 3}, \
+        {"action": "type", "text": "<text>", "control": 4}, {"action": "type", "text": "<text>"}]
         </wield_actions>
-        A replace swaps all of the text in <pointed_content> for the new text. Use at most one replace. \
-        A press clicks the control with that number in <pointed_controls>. Use only a control whose \
+        A replace swaps all of the text in <pointed_content> for the new text. Use at most one replace, \
+        and put it before any type. A type adds text at the cursor of a text control from \
+        <pointed_controls>, or, with no control, of the field that has focus, which after a press is \
+        the field that the press opened. A press clicks the control with that number in <pointed_controls>. Use only a control whose \
         line has no note. If the user means a control with a note, say why Wield cannot use it, and \
         ask the user to point at that control. \
         If Wield cannot act, say why in one sentence. Use the reason given with what the user \

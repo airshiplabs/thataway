@@ -37,6 +37,7 @@ struct ControlTarget: Sendable {
 /// The AX handles that a run acts on. Only `ElementReader` reads the boxed elements.
 struct ActionTargets: Sendable {
     let pid: pid_t
+    var window: AXElementBox?
     var edit: EditTarget?
     var controls: [Int: ControlTarget] = [:]
 }
@@ -90,6 +91,8 @@ final class ElementReader: @unchecked Sendable {
     private static let scanNodeLimit = 1500
     private static let scanTimeBudget: Duration = .milliseconds(300)
     private static let linkRole = "AXLink"
+    private static let focusPollCount = 20
+    private static let focusPollInterval: Duration = .milliseconds(100)
     private static let nodeFieldNames = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXChildrenAttribute, kAXEnabledAttribute,
         kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute,
@@ -143,7 +146,7 @@ final class ElementReader: @unchecked Sendable {
                 documentURL: window.flatMap { self.string($0, kAXDocumentAttribute) },
                 role: self.string(element, kAXRoleDescriptionAttribute) ?? target.role
             )
-            var targets = ActionTargets(pid: target.pid, edit: nil)
+            var targets = ActionTargets(pid: target.pid, window: window.map(AXElementBox.init), edit: nil)
             let editable: EditableText
             switch self.findEdit(for: target) {
             case let .range(edit):
@@ -230,21 +233,42 @@ final class ElementReader: @unchecked Sendable {
     ) async -> ActionTargets {
         var notes: [StepNote] = []
         var cancelled = false
-        for step in steps {
+        var focusBeforePress: AXElementBox?
+        var previousWasPress = false
+        steps: for step in steps {
             // A closure already on the queue runs even after a cancel, so the send is the
             // last point where a Stop can keep a step from starting.
             guard !Task.isCancelled else {
                 cancelled = true
                 break
             }
-            let outcome: StepOutcome = switch step {
+            let outcome: StepOutcome
+            switch step {
             case let .replace(text):
-                await onQueue { self.replace(with: text, edit: targets.edit, appName: appName) }
+                outcome = await onQueue { self.replace(with: text, edit: targets.edit, appName: appName) }
             case let .press(id):
-                await onQueue { self.press(id, among: targets.controls, appName: appName) }
-            case .type:
-                StepOutcome(result: .failed(reason: "Wield cannot do this step."), note: StepNote(kind: "unsupported"))
+                outcome = await onQueue { self.press(id, targets: targets, appName: appName) }
+                focusBeforePress = outcome.focusBeforePress
+            case let .type(text, id?):
+                outcome = await onQueue { self.type(text, intoControl: id, among: targets.controls, appName: appName) }
+            case let .type(text, nil):
+                if previousWasPress {
+                    switch await waitForNewField(after: focusBeforePress, targets: targets) {
+                    case .found:
+                        break
+                    case .cancelled:
+                        cancelled = true
+                        break steps
+                    case .timedOut:
+                        let note = StepNote(kind: "type", check: "no-new-field")
+                        notes.append(note)
+                        await report(.failed(reason: "No new text field got focus after the click."))
+                        break steps
+                    }
+                }
+                outcome = await onQueue { self.typeAtFocus(text, targets: targets, appName: appName) }
             }
+            previousWasPress = if case .press = step { true } else { false }
             notes.append(outcome.note)
             await report(outcome.result)
             if case .failed = outcome.result { break }
@@ -258,6 +282,17 @@ final class ElementReader: @unchecked Sendable {
             outcome=\(outcome, privacy: .public) \(details, privacy: .public)
             """)
         return targets
+    }
+
+    /// Polls the app's focused element after a press, one short read closure per poll, so the
+    /// reader queue stays free between polls.
+    private func waitForNewField(after before: AXElementBox?, targets: ActionTargets) async -> FocusWait {
+        for poll in 1...Self.focusPollCount {
+            guard !Task.isCancelled else { return .cancelled }
+            if await onQueue({ self.hasNewFocusedField(after: before, targets: targets) }) { return .found }
+            if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
+        }
+        return .timedOut
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
@@ -401,14 +436,15 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    private func press(_ id: Int, among controls: [Int: ControlTarget], appName: String) -> StepOutcome {
+    private func press(_ id: Int, targets: ActionTargets, appName: String) -> StepOutcome {
         var note = StepNote(kind: "press")
-        guard let control = controls[id], let kind = Self.kind(ofRole: control.role) else {
+        guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
             note.check = "no-control-target"
-            return StepOutcome(result: .failed(reason: "Wield found no such control here. Point at it again."), note: note)
+            return StepOutcome(result: .failed(reason: Self.noSuchControl), note: note)
         }
-        let name = "\(kind.noun) \"\(TextFlattening.snippet(control.fullLabel ?? "", limit: PointControl.labelLimit))\""
+        let name = Self.cardName(of: control, kind: kind)
         let element = control.element.element
+        let focusBefore = focusedElement(in: targets.pid).map(AXElementBox.init)
         do throws(StepFailure) {
             guard try listsPress(element, appName: appName) else {
                 throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
@@ -421,7 +457,7 @@ final class ElementReader: @unchecked Sendable {
             try stopOnFatal(error, appName: appName)
             switch error {
             case .success:
-                return StepOutcome(result: .done, note: note)
+                return StepOutcome(result: .done, note: note, focusBeforePress: focusBefore)
             case .actionUnsupported:
                 throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
             default:
@@ -431,6 +467,88 @@ final class ElementReader: @unchecked Sendable {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
         }
+    }
+
+    private func type(
+        _ text: String,
+        intoControl id: Int,
+        among controls: [Int: ControlTarget],
+        appName: String
+    ) -> StepOutcome {
+        var note = StepNote(kind: "type")
+        guard let control = controls[id], let kind = Self.kind(ofRole: control.role) else {
+            note.check = "no-control-target"
+            return StepOutcome(result: .failed(reason: Self.noSuchControl), note: note)
+        }
+        do throws(StepFailure) {
+            _ = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
+            try typeText(text, into: control.element.element, appName: appName, note: &note)
+            return StepOutcome(result: .done, note: note)
+        } catch {
+            note.check = error.check
+            return StepOutcome(result: .failed(reason: error.reason), note: note)
+        }
+    }
+
+    /// Types into the field that has focus in the pointed window. Wield never searches for a
+    /// field, because the card could not name one it found that way.
+    private func typeAtFocus(_ text: String, targets: ActionTargets, appName: String) -> StepOutcome {
+        var note = StepNote(kind: "type")
+        do throws(StepFailure) {
+            guard let field = focusedElement(in: targets.pid), isEditable(field) else {
+                throw StepFailure("No text field has focus in \(appName).", check: "no-focused-field")
+            }
+            guard
+                let window = targets.window,
+                let fieldWindow = element(field, kAXWindowAttribute),
+                CFEqual(fieldWindow, window.element)
+            else {
+                throw StepFailure("The field with focus is in another window.", check: "other-window")
+            }
+            try typeText(text, into: field, appName: appName, note: &note)
+            return StepOutcome(result: .done, note: note)
+        } catch {
+            note.check = error.check
+            return StepOutcome(result: .failed(reason: error.reason), note: note)
+        }
+    }
+
+    /// Adds text at the cursor. When the field has selected text, the cursor is its end, so a
+    /// field that selects all its text on focus keeps that text.
+    private func typeText(_ text: String, into element: AXUIElement, appName: String, note: inout StepNote) throws(StepFailure) {
+        focus(element)
+        let selection = range(copy(element, kAXSelectedTextRangeAttribute))
+        let before = try readValue(element, appName: appName)
+        let cursor = selection.map { $0.location + $0.length } ?? (before.isEmpty ? 0 : nil)
+        guard let cursor, cursor <= before.utf16.count else { throw StepFailure.cursorRefused(appName) }
+        try writeText(
+            text,
+            over: NSRange(location: cursor, length: 0),
+            in: element,
+            before: before,
+            kind: .type,
+            appName: appName,
+            note: &note
+        )
+    }
+
+    private func hasNewFocusedField(after before: AXElementBox?, targets: ActionTargets) -> Bool {
+        guard
+            let field = focusedElement(in: targets.pid), isEditable(field),
+            let window = targets.window,
+            let fieldWindow = element(field, kAXWindowAttribute), CFEqual(fieldWindow, window.element)
+        else { return false }
+        return before.map { !CFEqual($0.element, field) } ?? true
+    }
+
+    private func focusedElement(in pid: pid_t) -> AXUIElement? {
+        element(appElement(for: pid), kAXFocusedUIElementAttribute)
+    }
+
+    private static let noSuchControl = "Wield found no such control here. Point at it again."
+
+    private static func cardName(of control: ControlTarget, kind: PointControl.Kind) -> String {
+        "\(kind.noun) \"\(TextFlattening.snippet(control.fullLabel ?? "", limit: PointControl.labelLimit))\""
     }
 
     /// Reads the control again and throws when its role, subrole, or label differs from the
@@ -521,8 +639,7 @@ final class ElementReader: @unchecked Sendable {
                 over: edit.range,
                 in: element,
                 before: before,
-                selectionMustRead: edit.original,
-                valueWriteAllowed: true,
+                kind: .replace(original: edit.original),
                 appName: appName,
                 note: &note
             )
@@ -535,19 +652,28 @@ final class ElementReader: @unchecked Sendable {
 
     /// Writes `text` over `write` and judges the whole field after each write. Path 1 moves the
     /// selection and writes the selected text. Path 2 writes the whole value, and runs only when
-    /// path 1 wrote nothing or changed nothing.
+    /// path 1 wrote nothing or changed nothing. A type uses path 2 only in an empty field,
+    /// because a value write drops formatting such as a quoted reply.
     private func writeText(
         _ text: String,
         over write: NSRange,
         in element: AXUIElement,
         before: String,
-        selectionMustRead expected: String?,
-        valueWriteAllowed: Bool,
+        kind: TextWrite,
         appName: String,
         note: inout StepNote
     ) throws(StepFailure) {
+        let expected: String? = switch kind {
+        case let .replace(original): original
+        case .type: nil
+        }
+        let valueWriteAllowed = switch kind {
+        case .replace: true
+        case .type: before.isEmpty
+        }
         var path1ChangedNothing = false
-        if try selectionPlaced(at: write, in: element, reading: expected, appName: appName) {
+        let placed = try selectionPlaced(at: write, in: element, reading: expected, appName: appName)
+        if placed {
             let error = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
             try stopOnFatal(error, appName: appName)
             if error == .success {
@@ -568,9 +694,9 @@ final class ElementReader: @unchecked Sendable {
         }
 
         guard valueWriteAllowed, isSettable(element, kAXValueAttribute) else {
-            throw path1ChangedNothing
-                ? StepFailure.notTaken(appName)
-                : StepFailure("\(appName) does not let Wield change this.", check: "not-settable")
+            if path1ChangedNothing { throw StepFailure.notTaken(appName) }
+            if case .type = kind, !placed { throw StepFailure.cursorRefused(appName) }
+            throw StepFailure("\(appName) does not let Wield change this.", check: "not-settable")
         }
         let fresh = try readValue(element, appName: appName)
         guard fresh.utf16.elementsEqual(before.utf16) else { throw StepFailure.changedWhileWorking(appName) }
@@ -997,6 +1123,17 @@ private struct NodeFields {
     let placeholder: String?
 }
 
+private enum TextWrite {
+    case replace(original: String)
+    case type
+}
+
+private enum FocusWait {
+    case found
+    case timedOut
+    case cancelled
+}
+
 private enum EditFinding {
     case range(EditTarget)
     case tooLong
@@ -1026,6 +1163,10 @@ private struct StepFailure: Error {
     static func notTaken(_ appName: String) -> StepFailure {
         StepFailure("\(appName) did not take the change.", check: "not-taken")
     }
+
+    static func cursorRefused(_ appName: String) -> StepFailure {
+        StepFailure("\(appName) did not let Wield place the cursor.", check: "cursor")
+    }
 }
 
 /// What the run log records about one step. It holds no text, labels, or app content.
@@ -1045,6 +1186,7 @@ private struct StepNote {
 private struct StepOutcome {
     let result: StepResult
     let note: StepNote
+    var focusBeforePress: AXElementBox?
 }
 
 private extension ActionStep {

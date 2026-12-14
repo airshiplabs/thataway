@@ -50,11 +50,11 @@ final class ChatViewModel {
     }
 
     var isActing: Bool {
-        actionRuns.values.contains { $0.phase == .running || $0.phase == .stopping }
+        actionRuns.values.contains { [.running, .stopping, .waiting].contains($0.phase) }
     }
 
     var canStopRun: Bool {
-        actionRuns.values.contains { $0.phase == .running }
+        actionRuns.values.contains { $0.phase == .running || $0.phase == .waiting }
     }
 
     var actionAppName: String {
@@ -117,14 +117,19 @@ final class ChatViewModel {
         streamTask?.cancel()
         runTask?.cancel()
         releaseRunEscape()
-        for (id, run) in actionRuns where run.phase == .running {
+        for (id, run) in actionRuns where run.phase == .running || run.phase == .waiting {
             stopWatch = stopWatch ?? Stopwatch("action-stop")
             actionRuns[id]?.stop()
+            if let stopped = actionRuns[id], stopped.phase == .stopped { runChunkEnded(stopped) }
         }
     }
 
+    /// Run on a proposal, and Continue on a run that waits for a second approval.
     func runActions(for messageID: UUID) {
-        guard var run = actionRuns[messageID], run.phase == .proposed, let targets = capture?.targets else { return }
+        guard
+            var run = actionRuns[messageID], run.phase == .proposed || run.phase == .waiting,
+            let targets = capture?.targets
+        else { return }
         runWatch = runWatch ?? Stopwatch("action-run")
         guard Permissions.accessibilityGranted else {
             run.block(reason: Permissions.accessibilityNeededToAct)
@@ -140,8 +145,9 @@ final class ChatViewModel {
             Log.app.error("\(error.localizedDescription, privacy: .public)")
         }
         let appName = actionAppName
+        let chunk = Self.nextChunk(of: run)
         runTask = Task {
-            let updated = await reader.run(run.steps, on: targets, appName: appName) { result in
+            let updated = await reader.run(chunk, on: targets, appName: appName) { result in
                 self.actionRuns[messageID]?.record(result)
             }
             // No await between these calls: a Continue or a new run must find the new targets
@@ -223,6 +229,16 @@ final class ChatViewModel {
         for (id, run) in actionRuns where run.phase == .proposed {
             actionRuns[id]?.dismiss()
         }
+    }
+
+    /// The steps from the first pending one up to the next one that needs a second approval.
+    /// A wait always comes before a press, so a press and the type after it share one call.
+    private static func nextChunk(of run: ActionRun) -> [ActionStep] {
+        guard let start = run.states.firstIndex(of: .pending) else { return [] }
+        let end = run.steps.indices.dropFirst(start + 1)
+            .first { ActionRun.needsSecondApproval(before: $0, in: run.steps) }
+            ?? run.steps.endIndex
+        return Array(run.steps[start..<end])
     }
 
     private func runChunkEnded(_ run: ActionRun) {

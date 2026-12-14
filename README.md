@@ -63,6 +63,10 @@ Screen Recording, because it has no text.
    click Run (⌘Return). Cancel drops the steps.
 7. To click a control, point at an area that holds it and say which one, such
    as "click Reply". The card names the control by its kind and label.
+8. Wield can also type at the cursor of a field, such as the reply box that a
+   click opened. Typing adds text and replaces none. When a click comes after
+   typing into a field that Wield found while running, the card waits for you
+   to look at the app and click Continue.
 
 ## Connections
 
@@ -196,6 +200,8 @@ has not been measured yet.
   fields, such as an email body.
 - Chrome reports a change to a web field late, so the card can say that Chrome
   did not take a change that it took. Look at the field.
+- In Safari and Chrome, Wield types only into an empty web field. To change a
+  web field that holds text, point at it and ask for an edit.
 - Some controls have no click action that Accessibility can use, such as
   buttons on web pages in Chrome. The card then says Wield cannot click them.
 - Wield does not click a control when another clickable control in the area
@@ -211,10 +217,11 @@ Code preset, and screenshots of a clicked element and a dragged rectangle.
 
 The Accessibility writes behind text edits were checked with a test harness,
 not through the panel, in TextEdit, a native text field, and web text fields
-in Safari and Chrome.
+in Safari and Chrome. So were a click on a web button and typing into the
+field it opened, in Safari.
 
 Not checked yet: macOS 14 and 15, a second display, full-screen apps, canvas
-apps, the Codex preset, and text edits through the panel, in Gmail, in
+apps, the Codex preset, and actions through the panel, in Gmail, in Mail, in
 Electron apps, and in Arc.
 
 ## License

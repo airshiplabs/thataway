@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can click a button, link, or other control inside what you point at,
   such as Reply in an email. The card names the control by its kind and
   label, and Wield clicks it only after you click Run.
+- Wield can type at the cursor of a field, such as the reply box that a click
+  opened. Before a click that comes after Wield typed into a field it found
+  while running, the card waits until you look at the app and click Continue.
 
 ### Fixed
 

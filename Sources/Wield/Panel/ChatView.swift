@@ -98,7 +98,8 @@ struct ChatView: View {
                             appName: model.actionAppName,
                             controls: model.actionControls,
                             onRun: { model.runActions(for: message.id) },
-                            onCancel: { model.dismissActions(for: message.id) }
+                            onCancel: { model.dismissActions(for: message.id) },
+                            onStop: { model.stop() }
                         )
                     }
                 }
@@ -230,6 +231,7 @@ private struct ActionCard: View {
     let controls: [PointControl]
     let onRun: () -> Void
     let onCancel: () -> Void
+    let onStop: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -253,6 +255,17 @@ private struct ActionCard: View {
                 }
                 .controlSize(.small)
             }
+            if run.phase == .waiting, let next = run.states.firstIndex(of: .pending) {
+                Text("Look at \(appName). Continue to step \(next + 1): \(line(for: run.steps[next]))?")
+                HStack {
+                    Spacer()
+                    Button("Stop", action: onStop)
+                    Button("Continue", action: onRun)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .buttonStyle(.borderedProminent)
+                }
+                .controlSize(.small)
+            }
         }
         .font(.system(size: 12))
         .padding(10)
@@ -268,7 +281,7 @@ private struct ActionCard: View {
             stateMark(state, isNext: isNext(number))
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(number). \(step.wording(controls: controls, appName: appName, replacing: run.replacing))")
+                Text("\(number). \(line(for: step))")
                 if let newText = newText(of: step) {
                     Text(verbatim: newText)
                         .textSelection(.enabled)
@@ -300,6 +313,10 @@ private struct ActionCard: View {
 
     private func isNext(_ number: Int) -> Bool {
         run.phase == .running && run.states.firstIndex(of: .pending) == number - 1
+    }
+
+    private func line(for step: ActionStep) -> String {
+        step.wording(controls: controls, appName: appName, replacing: run.replacing)
     }
 
     private func newText(of step: ActionStep) -> String? {
