@@ -526,15 +526,22 @@ final class ElementReader: @unchecked Sendable {
         guard let cursor, cursor <= before.utf16.count else { throw StepFailure.cursorRefused(appName) }
         let write = NSRange(location: cursor, length: 0)
         let value = try writeText(text, over: write, in: element, before: before, kind: .type, appName: appName, note: &note)
-        return AppliedWrite(range: write, length: text.utf16.count, value: value)
+        return AppliedWrite(range: write, length: text.utf16.count, before: before, value: value)
     }
 
     /// The edit range after a done text step, so a follow-up request edits the text that is in
-    /// the field now. A write into another element leaves it.
+    /// the field now. Returns nil, which leaves the edit as it was, for a write into another
+    /// element or into a field that no longer held the edit text before the write. A `type`
+    /// never checks the edit range, so the user can have changed that text since the capture.
     private static func movedEdit(_ edit: EditTarget?, by write: AppliedWrite, in element: AXUIElement) -> EditTarget? {
-        guard let edit, CFEqual(edit.element.element, element) else { return nil }
+        guard
+            let edit, CFEqual(edit.element.element, element),
+            let held = units(of: write.before, in: edit.range), held.elementsEqual(edit.original.utf16)
+        else { return nil }
         let range = EditRange.afterWrite(edit: edit.range, write: write.range, newLength: write.length)
-        let trimmed = TextFlattening.trimmedRange((write.value as NSString).substring(with: range), location: range.location)
+        let value = write.value as NSString
+        guard NSMaxRange(range) <= value.length else { return nil }
+        let trimmed = TextFlattening.trimmedRange(value.substring(with: range), location: range.location)
         return EditTarget(
             element: edit.element,
             location: trimmed.location,
@@ -654,7 +661,7 @@ final class ElementReader: @unchecked Sendable {
                 appName: appName,
                 note: &note
             )
-            let written = AppliedWrite(range: edit.range, length: text.utf16.count, value: value)
+            let written = AppliedWrite(range: edit.range, length: text.utf16.count, before: before, value: value)
             return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(edit, by: written, in: element))
         } catch {
             note.check = error.check
@@ -1196,10 +1203,11 @@ private struct StepOutcome {
 }
 
 /// A text write that read as applied: the range it wrote over, the UTF-16 length it wrote,
-/// and the field value after it.
+/// and the field value before and after it.
 private struct AppliedWrite {
     let range: NSRange
     let length: Int
+    let before: String
     let value: String
 }
 
