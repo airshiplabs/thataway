@@ -45,8 +45,10 @@ the real pointer over the fixture page in a Chromium-based browser, clicks,
 types a question into the chat panel, and sends it to a command that saves
 the prompt. It checks the label and outline Wield showed, the text Wield
 captured, the prompt that reached the command, and the reply in the panel.
+Last, it selects a sentence in Safari and checks the shortcut starts with it
+highlighted, then closes the fixture tab.
 
-- It takes over the pointer for about 20 seconds. Keep hands off the keyboard
+- It takes over the pointer for about 30 seconds. Keep hands off the keyboard
   and mouse, and leave the fixture window uncovered.
 - An agent tells the user before each run that it is about to take the
   pointer. The shortcut, pointer moves, and clicks go to the whole desktop,

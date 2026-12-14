@@ -1,8 +1,8 @@
 #!/bin/sh
 # Usage: scripts/e2e.sh
 # Builds build/Wield.app, then drives it with real keyboard and mouse input against
-# Tests/EndToEnd/fixture.html in a Chromium-based browser. Takes over the pointer for
-# about 20 seconds. Writes build/e2e/report.md, trace.jsonl, prompt.txt and screenshots.
+# Tests/EndToEnd/fixture.html in a Chromium-based browser, then in Safari. Takes over the
+# pointer for about 30 seconds. Writes build/e2e/report.md, trace.jsonl, prompt.txt and screenshots.
 # Exits 0 when every check passes, 1 when a check fails, 2 when the run cannot start.
 # Waits while a run in any checkout is driving the pointer. See scripts/verify/with-desktop.
 # Set WIELD_APP to test another build, for example one from an older commit.
