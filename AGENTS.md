@@ -45,6 +45,9 @@ captured, the prompt that reached the command, and the reply in the panel.
 
 - It takes over the pointer for about 20 seconds. Keep hands off the keyboard
   and mouse, and leave the fixture window uncovered.
+- An agent tells the user before each run that it is about to take the
+  pointer. The shortcut, pointer moves, and clicks go to the whole desktop,
+  so input from a person during a run lands in the wrong place.
 - It needs Accessibility for the terminal that runs it and for
   `build/Wield.app`, and Chrome, Chromium, Brave, or Edge in `/Applications`.
 - It quits the running Wield, uses its own settings folder, and starts Wield
@@ -55,6 +58,13 @@ captured, the prompt that reached the command, and the reply in the panel.
   `WIELD_APP=<that Wield.app> make e2e`. The same checks must fail.
 - A change to pointing, the overlay label, or the captured text gets a case in
   `Tests/EndToEnd/fixture.html` and a check in `Sources/WieldE2E/main.swift`.
+- Run `make e2e` yourself before reporting a change to pointing, the overlay
+  label, or the captured text as done. `make test` covers `WieldCore` only and
+  passes while the running app is wrong. A pull request's test plan cites
+  `make e2e` checks, never a step that only a person can do.
+- A pull request for a change a user would see carries before and after
+  screenshots from `build/e2e`. They hold the fixture window only, so they
+  show nothing else on the screen.
 
 Launch arguments set defaults for one launch: `-TraceFile <path>` turns on the
 trace, and `-SupportDirectory <path>` replaces the folder that holds
@@ -137,3 +147,7 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
 - The chat panel must never activate Wield. Do not call `NSApp.activate`
   outside the settings window.
 - Accessibility calls run on `ElementReader`'s queue, never on the main thread.
+- Before changing how `ElementReader` reads text or picks an element, print
+  the accessibility tree the target app reports for that element and work
+  from it. A tree's shape cannot be told from how the content looks: inline
+  formatting, list markers, and wrapped text each change it.
