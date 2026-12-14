@@ -281,7 +281,7 @@ func main() throws {
     try ConnectionStore(fileURL: support.appendingPathComponent("connections.json"))
         .save(ConnectionSettings(selectedID: connection.id, connections: [connection]))
 
-    let wieldWasRunning = !runningWield().isEmpty
+    let bundlesToRestart = runningWield().compactMap(\.bundleURL)
     let mouseAtStart = CGEvent(source: nil)?.location
     stopWield()
 
@@ -313,7 +313,7 @@ func main() throws {
         browser.terminate()
         stopWield()
         if let mouseAtStart { moveMouse(to: mouseAtStart) }
-        if wieldWasRunning { try? run("/usr/bin/open", [appURL.path]) }
+        bundlesToRestart.forEach { try? run("/usr/bin/open", [$0.path]) }
     }
 
     guard let launched = poll(timeout: 15, { traceEvents().first { $0["event"] as? String == "launched" } }) else {
