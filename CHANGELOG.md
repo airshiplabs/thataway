@@ -114,7 +114,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a checkbox or a slider, or an arrow key on a slider or a number field. A
   button click does not end it.
 - Wield asks before a click on a control labeled Don't Save, Replace, Merge,
-  Unsubscribe, Check out, Shut Down, Restart, Install, or Uninstall.
+  Unsubscribe, Check out, Shut Down, Restart, Install, Uninstall, Upload,
+  Overwrite, Reset, Revert, Log out, or with Report as a word.
 - Wield also asks before a click on a control labeled Sell, Withdraw, Trade,
   Bid, Approve, Reject, Sign, Revoke, Leave, Invite, Cancel subscription, or
   with Public as a word. Sign in and Sign out do not ask.

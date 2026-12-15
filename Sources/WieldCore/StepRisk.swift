@@ -200,8 +200,10 @@ public enum StepRisk {
     /// "Don't Save" reads as "dont save", a zero-width space cannot split "Send" in two, and a
     /// combining accent cannot hide it.
     private static let outcomes: [(outcome: String, entries: [Entry])] = [
-        ("send or submit something", ["send", "submit", "post", "publish", "share", "merge"].map(Entry.prefix)),
-        ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace"].map(Entry.prefix)),
+        ("send or submit something", ["send", "submit", "post", "publish", "share", "merge", "upload"].map(Entry.prefix) + [.word("report")]),
+        ("delete something",
+         ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace", "overwrite", "reset", "revert"]
+             .map(Entry.prefix)),
         ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
         ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
         ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)),
@@ -215,7 +217,7 @@ public enum StepRisk {
         (
             "change your Mac or an account",
             [.prefix("unsubscribe"), .prefix("cancel subscription"), .prefix("shut down"), .prefix("restart"), .prefix("install"),
-             .prefix("uninstall"), .word("leave")]
+             .prefix("uninstall"), .prefix("log out"), .prefix("logout"), .word("leave")]
         ),
     ]
 
