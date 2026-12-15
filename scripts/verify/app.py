@@ -1376,6 +1376,59 @@ def act_approval(run):
     close_panel(run)
 
 
+def act_label_asks(run):
+    """The asks for a label the word list cannot judge, and for a button after a form change.
+    Each shows on the card, and Stop leaves the button unclicked."""
+    name = "act_label_asks"
+    if not acting_possible(run, name):
+        return
+
+    def waiting(state):
+        return runs_of(state)[-1].get("waiting") if runs_of(state) else "no card"
+
+    def ask_then_stop(element, reason, shot):
+        before = clicks(run, element)
+        state = run.expect(
+            name, "the ask reads: %s" % reason, lambda s: reason in (waiting(s) or ""), 'an ask with "%s"' % reason, waiting,
+            timeout=10,
+        )
+        run.shot(shot)
+        if reason in (waiting(state) or ""):
+            run.click(*panel_button(state, "ask.Stop"))
+        run.expect(
+            name, "after Stop the %s button got no click" % element, lambda s: clicks(run, element) == before
+            and loop_of(s).get("end") == "stopped",
+            'panel.loop.end "stopped", 0 clicks', lambda s: "end %s, %d clicks" % (loop_of(s).get("end"), clicks(run, element) - before),
+        )
+        close_panel(run)
+
+    for element, reason, shot in [
+        ("symbolOnly", 'The label of the button "\u2192" has no letter or digit, so Wield cannot tell what it does.', "ask-symbol-label"),
+        ("foreignLabel", 'The label of the button "L\u00f6schen" has letters outside English, so Wield cannot tell what it does.',
+         "ask-foreign-label"),
+    ]:
+        frame = fixture_frame(run, element)
+        write_script(run, [{"reply": actions(click_point(*center(frame)))}], pointed_frame=frame)
+        pick_frame(run, name, frame)
+        run.ask(name, "Click this.")
+        ask_then_stop(element, reason, shot)
+
+    # Typing at a point can change a form, so the click on Fixture Button after it asks.
+    clear_title(run)
+    title, button = fixture_frame(run, "title"), fixture_frame(run, "button")
+    write_script(run, [{"reply": actions(type_center("Ann"), click_point(*center(button)))}], pointed_frame=title)
+    pick_frame(run, name, title)
+    run.ask(name, "Type Ann here, then click Fixture Button.")
+    run.expect(
+        name, "the typeAt into the title field runs with no ask", lambda s: title_text(run) == "Ann", 'title "Ann"',
+        lambda s: "title %r, ask %s" % (title_text(run), waiting(s)), timeout=10,
+    )
+    ask_then_stop(
+        "button", "An earlier step in this task can change a form, so clicking this button can submit it.", "ask-form-changed",
+    )
+    clear_title(run)
+
+
 def act_interrupt(run):
     name = "act_interrupt"
     if not acting_possible(run, name):
@@ -2712,6 +2765,7 @@ SCENARIOS = [
     ("act_step_limit", "stub", act_step_limit),
     ("act_region_click", "stub", act_region_click),
     ("act_approval", "stub", act_approval),
+    ("act_label_asks", "stub", act_label_asks),
     ("act_interrupt", "stub", act_interrupt),
     ("act_continue_waits", "stub", act_continue_waits),
     ("act_accessibility_first", "stub", act_accessibility_first),
