@@ -762,7 +762,9 @@ public struct ActionRun: Sendable, Equatable {
     }
 
     /// The run task's last call. It is the only exit from `stopping`, so a stopped run stays
-    /// acting until the step in flight ends. An ask waits at the first pending step.
+    /// acting until the step in flight ends. An ask waits at the first pending step. A failed
+    /// step ends the run finished even when a pause landed after it, so the failure shows and
+    /// ends the task.
     public mutating func chunkEnded(halt: Halt?) {
         switch (phase, halt) {
         case let (.running, .ask(reason, target)?):
@@ -776,6 +778,8 @@ public struct ActionRun: Sendable, Equatable {
         case let (.running, .pause(why)?):
             phase = .stopped(.paused(why))
         case (.running, nil):
+            phase = .finished
+        case (.stopping(.paused), _) where firstFailure != nil:
             phase = .finished
         case let (.stopping(reason), _):
             phase = .stopped(reason)

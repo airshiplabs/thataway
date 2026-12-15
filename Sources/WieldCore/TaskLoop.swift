@@ -137,8 +137,13 @@ public struct TaskLoop: Sendable, Equatable {
     }
 
     /// Rule B, from acting. The first match wins. `finishesTask` is true only when the plan
-    /// finishes the task and the limit cut no step from the batch.
+    /// finishes the task and the limit cut no step from the batch. A failed step also ends a
+    /// task that a pause reached after the step began, because a pause must not hide it.
     public mutating func batchEnded(finishesTask: Bool, failure: String?, lookBlocker: LookBlocker?) {
+        if case .paused = phase, let failure {
+            phase = .ended(.failed(failure))
+            return
+        }
         guard phase == .acting else { return }
         if let failure {
             phase = .ended(.failed(failure))

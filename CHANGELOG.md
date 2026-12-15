@@ -84,6 +84,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A pause that came right after a step failed no longer hides the failure.
+  The task ends, and the card says why the step failed.
 - While another app has secure keyboard entry on, a key press cannot pause a
   task, because macOS sends Wield no key presses. The status line now says
   so, and says that moving the pointer pauses and Esc stops.

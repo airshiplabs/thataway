@@ -385,6 +385,30 @@ import Testing
         #expect(interrupted.summary == "Paused. Ran 1 of 3 steps. Step 2 stopped after typing 12 of 40 characters.")
     }
 
+    @Test func aPauseAfterAFailedStepEndsTheRunWithTheFailure() {
+        let twoPresses = plan([.press(control: 1), .press(control: 2)])
+        let failure = "Step 1 of 2 failed: The element is gone. Point at it again."
+        let note = "(Wield ran 0 of 2 proposed steps. Step 1 failed: The element is gone. Point at it again.)"
+
+        // The step fails, then the pause lands before the chunk ends.
+        var pausedAfter = ActionRun(plan: twoPresses, replacing: nil)
+        pausedAfter.record(.failed(reason: elementGone))
+        pausedAfter.stop(.paused(.pointer))
+        pausedAfter.chunkEnded(halt: nil)
+        #expect(pausedAfter.phase == .finished)
+        #expect(pausedAfter.summary == failure)
+        #expect(pausedAfter.historyNote == note)
+
+        // The pause lands while the step is in flight, and the step then fails.
+        var pausedDuring = ActionRun(plan: twoPresses, replacing: nil)
+        pausedDuring.stop(.paused(.keyboard))
+        pausedDuring.record(.failed(reason: elementGone))
+        pausedDuring.chunkEnded(halt: nil)
+        #expect(pausedDuring.phase == .finished)
+        #expect(pausedDuring.summary == failure)
+        #expect(pausedDuring.historyNote == note)
+    }
+
     // Slice 4
     @Test func stopEndsTheRunAfterTheStepInFlight() {
         let twoPresses = plan([.press(control: 1), .press(control: 2)])

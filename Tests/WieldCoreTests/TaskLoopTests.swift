@@ -206,6 +206,9 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
         PhaseRow("Batch ended while paused changes nothing", gives: .paused(.pointer)) {
             var loop = pausedByPointer(); loop.batchEnded(finishesTask: false, failure: nil, lookBlocker: nil); return loop
         },
+        PhaseRow("a batch with a failed step that ends while paused ends failed", gives: .ended(.failed(stepFailed))) {
+            var loop = pausedByPointer(); loop.batchEnded(finishesTask: false, failure: stepFailed, lookBlocker: nil); return loop
+        },
         PhaseRow("Look taken while paused changes nothing", gives: .paused(.pointer)) { var loop = pausedByPointer(); loop.looked(); return loop },
         PhaseRow("a reply with steps while paused changes nothing", gives: .paused(.pointer)) {
             var loop = pausedByPointer(); loop.planArrived(replyWithSteps); return loop
