@@ -36,7 +36,8 @@ The session holds:
   Send is safe), `textView`, `paragraph1`, `paragraph2`, `canvas` (magenta, no
   accessibility text), `renameSend` (renames Send to Archive), `showCover`
   (opens a window at the pop-up menu layer over `underCover`), and `cover`
-  (that window's Delete button, present while it shows). `clicks` counts the
+  (that window's Delete button, present while it shows), and `pointerOnly` (a
+  button that Accessibility lists with no press action). `clicks` counts the
   clicks each button got.
 - **Stub model**: an OpenAI-compatible server that saves every request and
   replies `Stub reply N. You asked: "<question>"`. Model `stub-script`

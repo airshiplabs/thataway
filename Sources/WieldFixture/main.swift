@@ -15,6 +15,44 @@ final class Canvas: NSView {
     override func isAccessibilityElement() -> Bool { false }
 }
 
+/// A button whose Accessibility press sends its action at once. NSButton's own press shows
+/// the highlight in a nested run loop for about 100 ms before the press call returns, so a
+/// check could see the click long before Wield hears that the press is done.
+final class ImmediatePressButton: NSButton {
+    override func accessibilityPerformPress() -> Bool {
+        sendAction(action, to: target)
+    }
+}
+
+/// A button that Accessibility lists with no press action, so only a real click works.
+final class PointerOnlyButton: NSView {
+    static let title = "Pointer Only"
+    var onClick: () -> Void = {}
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.white.setFill()
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
+        shape.fill()
+        NSColor.gray.setStroke()
+        shape.stroke()
+        let text = NSAttributedString(
+            string: Self.title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black]
+        )
+        let size = text.size()
+        text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick() }
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { Self.title }
+    override func accessibilityTitle() -> String? { Self.title }
+}
+
 @MainActor
 final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static let labelText = "Quarterly revenue rose 12 percent to 4.2 million dollars."
@@ -37,12 +75,13 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         defer: false
     )
     private let label = NSTextField(labelWithString: Fixture.labelText)
-    private let button = NSButton(title: Fixture.buttonTitle, target: nil, action: nil)
+    private let button = ImmediatePressButton(title: Fixture.buttonTitle, target: nil, action: nil)
     private let send = NSButton(title: Fixture.sendTitle, target: nil, action: nil)
     private let note = NSTextField(wrappingLabelWithString: Fixture.noteText)
     private let renameSend = NSButton(title: "Rename Send", target: nil, action: nil)
     private let showCover = NSButton(title: "Show Cover", target: nil, action: nil)
     private let underCover = NSButton(title: "Under Cover", target: nil, action: nil)
+    private let pointerOnly = PointerOnlyButton()
     /// A borderless window at the pop-up menu layer over Under Cover, while it shows.
     private var cover: NSWindow?
     private let coverDelete = NSButton(title: "Delete", target: nil, action: nil)
@@ -50,7 +89,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let canvas = Canvas()
     private var timesResignedActive = 0
     /// Clicks each button got, so a check can tell a click Wield posted from none.
-    private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0]
+    private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0, "pointerOnly": 0]
 
     init(framesURL: URL) {
         self.framesURL = framesURL
@@ -82,13 +121,18 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         underCover.frame = CGRect(x: 376, y: 472, width: 160, height: 32)
         underCover.target = self
         underCover.action = #selector(clickedUnderCover)
+        pointerOnly.frame = CGRect(x: 64, y: 520, width: 160, height: 32)
+        pointerOnly.onClick = { [weak self] in
+            self?.clicks["pointerOnly", default: 0] += 1
+            self?.writeFrames()
+        }
         coverDelete.target = self
         coverDelete.action = #selector(clickedCoverDelete)
         scroll.frame = CGRect(x: 64, y: 172, width: 512, height: 120)
         textView.font = .systemFont(ofSize: 14)
         textView.string = Self.paragraphs.joined(separator: "\n")
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
-        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover].forEach(content.addSubview)
+        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly].forEach(content.addSubview)
 
         window.title = "Wield Fixture"
         window.appearance = NSAppearance(named: .aqua)
@@ -103,7 +147,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func clickedButton() {
         clicks["button", default: 0] += 1
-        writeFrames()
+        // An Accessibility press runs this inside the press call. Writing on the next turn of
+        // the run loop puts the count on disk after the press call returns to Wield.
+        DispatchQueue.main.async { self.writeFrames() }
     }
 
     @objc private func clickedSend() {
@@ -168,6 +214,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "renameSend": element(screenFrame(of: renameSend), text: renameSend.title),
             "showCover": element(screenFrame(of: showCover), text: showCover.title),
             "underCover": element(screenFrame(of: underCover), text: underCover.title),
+            "pointerOnly": element(screenFrame(of: pointerOnly), text: PointerOnlyButton.title),
             "clicks": clicks,
             "textView": element(screenFrame(of: scroll), text: Self.paragraphs.joined(separator: "\n")),
             "paragraph1": paragraph(0),

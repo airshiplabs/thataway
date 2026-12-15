@@ -321,9 +321,24 @@ final class ElementReader: @unchecked Sendable {
                     self.replace(with: text, edit: targets.edit, appName: appName)
                 }
             case let .press(id):
-                outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
+                var pressed = await onQueue(with: end.targets, kind: step.logName) { targets in
                     self.press(id, targets: targets, appName: appName)
                 }
+                if pressed.note.check == "press-action", await MainActor.run(body: { Permissions.inputPostingGranted }),
+                   let targets = end.targets {
+                    // The control lists no press action, or refused it: click its centre.
+                    switch await clickInstead(id, of: step, at: index, target: target, targets: targets, gate: gate) {
+                    case let .done(clicked):
+                        pressed = clicked
+                    case let .halt(halt):
+                        end.halt = halt
+                        break steps
+                    case .cancelled:
+                        cancelled = true
+                        break steps
+                    }
+                }
+                outcome = pressed
                 focusBeforePress = outcome.focusBeforePress
             case let .type(text, id?):
                 outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
@@ -389,6 +404,72 @@ final class ElementReader: @unchecked Sendable {
             return StepOutcome(result: .failed(reason: Self.noSuchControl), note: StepNote(kind: kind, check: "no-control-target"))
         }
         return await onQueue { body(targets) }
+    }
+
+    private enum Fallback {
+        case done(StepOutcome)
+        case halt(ActionRun.Halt)
+        case cancelled
+    }
+
+    /// The pointer fallback for a press that Accessibility could not do. The control's centre
+    /// must show the control itself, so the click lands on it. The gate sees the same step
+    /// again with the point, so a Wield window there pauses the run.
+    private func clickInstead(
+        _ id: Int, of step: ActionStep, at index: Int, target: StepTarget?, targets: ActionTargets,
+        gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
+    ) async -> Fallback {
+        var note = StepNote(kind: "press")
+        let centre: CGPoint
+        switch await onQueue({ self.uncoveredCentre(of: id, targets: targets) }) {
+        case let .success(point):
+            centre = point
+        case let .failure(failure):
+            note.check = failure.check
+            return .done(StepOutcome(result: .failed(reason: failure.reason), note: note))
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        switch await gate(index, step, target, centre) {
+        case .go:
+            break
+        case let .halt(halt):
+            return .halt(halt)
+        case let .fail(reason, check):
+            note.check = check
+            return .done(StepOutcome(result: .failed(reason: reason), note: note))
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        let clicked = await Self.click(at: centre)
+        guard case .done = clicked.result else { return .done(clicked) }
+        return .done(StepOutcome(result: .done(via: .pointerInstead), note: note.via(.pointerInstead)))
+    }
+
+    /// The control's frame centre, read again, when the element the window server finds there
+    /// is the control or lies inside it within `editAncestorLimit` parents. The system-wide hit
+    /// test comes first for the reason `target(at:)` gives. A Wield window on top is left to
+    /// the gate, so the per-app hit test decides then.
+    private func uncoveredCentre(of id: Int, targets: ActionTargets) -> Result<CGPoint, StepFailure> {
+        let covered = StepFailure("Something covers the control, so Wield did not click it.", check: "covered")
+        guard let control = targets.controls[id], let frame = frame(of: control.element.element) else {
+            return .failure(StepFailure(Self.noSuchControl, check: "no-control-target"))
+        }
+        let centre = CGPoint(x: frame.midX, y: frame.midY)
+        var hit: AXUIElement?
+        var pid: pid_t = 0
+        let systemError = AXUIElementCopyElementAtPosition(systemWide, Float(centre.x), Float(centre.y), &hit)
+        if systemError != .success || hit.map({ AXUIElementGetPid($0, &pid) }) != .success || pid == ownPID {
+            hit = nil
+            let error = AXUIElementCopyElementAtPosition(appElement(for: targets.pid), Float(centre.x), Float(centre.y), &hit)
+            guard error == .success else { return .failure(covered) }
+            pid = targets.pid
+        }
+        guard pid == targets.pid, var current = hit else { return .failure(covered) }
+        for _ in 0...Self.editAncestorLimit {
+            if CFEqual(current, control.element.element) { return .success(centre) }
+            guard let parent = element(current, kAXParentAttribute) else { break }
+            current = parent
+        }
+        return .failure(covered)
     }
 
     private static func click(at point: CGPoint) async -> StepOutcome {
@@ -712,12 +793,14 @@ final class ElementReader: @unchecked Sendable {
         let element = control.element.element
         let focusBefore = focusedElement(in: targets.pid).map(AXElementBox.init)
         do throws(StepFailure) {
-            guard try listsPress(element, appName: appName) else {
-                throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
-            }
+            // The fields come first, so a control that changed or turned disabled never gets
+            // the pointer fallback that a missing press action leads to.
             let fields = try checkedFields(of: control, kind: kind, name: name, appName: appName)
             guard fields.enabled != false else {
                 throw StepFailure("The \(name) is disabled in \(appName), so Wield did not click it.", check: "enabled")
+            }
+            guard try listsPress(element, appName: appName) else {
+                throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
             }
             let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
             try stopOnFatal(error, appName: appName)

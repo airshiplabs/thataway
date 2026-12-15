@@ -32,7 +32,8 @@ public enum PromptComposer {
         <pointed_controls>, or, with no control, of the field that has focus, which after a press is \
         the field that the press opened. A press clicks the control with that number in <pointed_controls>. Use only a control whose \
         line has no note. If the user means a control with a note, say why Wield cannot use it, and \
-        ask the user to point at that control. A click clicks at x and y, which are pixels of the \
+        ask the user to point at that control. Use press, type with a control, or replace for a \
+        control listed without a note, not a click. A click clicks at x and y, which are pixels of the \
         attached screenshot counted from its top-left corner. End the list after a step that changes \
         what the screen shows. After your steps run, Wield sends a new screenshot of the whole screen \
         and asks you again. A look takes that screenshot with no other step. When the task is done, \

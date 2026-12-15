@@ -42,6 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Your own pointer or key input outside the panel pauses a task before its
   next step. Continue looks at the screen and asks again. Wield never clicks
   on its own windows: a task whose next click lands on one pauses instead.
+- A press on a control with no click action that Accessibility can use, such
+  as some web buttons in Chrome, now clicks the control's centre with the
+  pointer. The card says so.
 - Approve on the card runs the one step Wield asked about. When its target
   changed while Wield waited, the step does not run.
 - Wield can click inside a rectangle you drag. Edits and clicks on a listed

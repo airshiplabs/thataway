@@ -224,8 +224,6 @@ has not been measured yet.
   did not take a change that it took. Look at the field.
 - In Safari and Chrome, Wield types only into an empty web field. To change a
   web field that holds text, point at it and ask for an edit.
-- Some controls have no click action that Accessibility can use, such as
-  buttons on web pages in Chrome. The card then says Wield cannot click them.
 - A `press` does not use a control when another clickable control in the
   area has the same label. A `type` with a control does not type into a field
   when another field there has the same label. Neither uses a control when
