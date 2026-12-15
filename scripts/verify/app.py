@@ -1488,6 +1488,21 @@ def act_accessibility_first(run):
     )
     close_panel(run)
 
+    # A type with no control after a pointer press types only into a field that the click focused.
+    run.click(*center(run.frame("textView")))
+    write_script(run, [{"reply": actions('{"action": "press", "control": {control:Pointer Only}}', '{"action": "type", "text": "x"}')}])
+    text_before = scroll_text(run)
+    pick_frame(run, name, fixture_frame(run, "pointerOnly"))
+    run.ask(name, "Press this button, then type x.")
+    run.expect(
+        name, "a type after a pointer press that focused no field fails, and the text view that had focus is unchanged",
+        lambda s: "No new text field got focus after the click." in (runs_of(s)[0].get("summary") or "")
+        and scroll_text(run) == text_before,
+        "the no-new-field failure, text view unchanged",
+        lambda s: '"%s", text view changed=%s' % (runs_of(s)[0].get("summary"), scroll_text(run) != text_before), timeout=8,
+    )
+    close_panel(run)
+
 
 def shipped_build(evidence):
     name = "shipped_build"

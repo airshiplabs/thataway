@@ -511,10 +511,15 @@ final class ElementReader: @unchecked Sendable {
             note.check = check
             return .done(StepOutcome(result: .failed(reason: reason), note: note))
         }
+        // A type with no control after this press needs the focus from before the click, so it
+        // types only into a field that the click focused.
+        let focusBefore = await onQueue { self.focusedElement(in: targets.pid).map(AXElementBox.init) }
         guard !Task.isCancelled else { return .cancelled }
         let clicked = await Self.click(at: centre)
         guard case .done = clicked.result else { return .done(clicked) }
-        return .done(StepOutcome(result: .done(via: .pointerInstead), note: note.via(.pointerInstead)))
+        return .done(StepOutcome(
+            result: .done(via: .pointerInstead), note: note.via(.pointerInstead), focusBeforePress: focusBefore
+        ))
     }
 
     /// The control's frame centre, read again, when the element the window server finds there
