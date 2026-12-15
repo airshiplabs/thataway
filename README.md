@@ -95,10 +95,10 @@ Screen Recording, because it has no text.
    other than the one you pointed at, every time.
 9. While Wield works, moving the pointer, clicking, scrolling, or pressing a
    key outside the panel pauses the task before its next step. Continue takes
-   a new screenshot and asks the model again. It is off until the step Wield
-   was taking has ended. A step that failed before the pause still ends the
-   task, and the card says why. Stop ends the task. Typing in
-   the panel does not pause it. Typing that Wield does stops between
+   a new screenshot and asks the model again. The Continue button is off
+   until the step Wield was taking has ended. A step that failed before the
+   pause still ends the task, and the card says why. Stop ends the task.
+   Typing in the panel does not pause it. Typing that Wield does stops between
    characters, and the card says how many it typed.
 
 ## Connections

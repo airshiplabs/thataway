@@ -26,6 +26,8 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
   is the page it points at.
 - `Sources/Wield/Trace.swift` writes what Wield shows and sends to a file, for
   the driver to read.
+- `Sources/Wield/Act` posts Wield's clicks, keys, and scrolls
+  (`InputPoster`) and watches for the user's own input (`InputWatcher`).
 - `.github/workflows/release.yml` builds, notarizes, and publishes the app
   when a `v*` tag is pushed. Releases are never built on a local Mac.
 - `.claude/skills/releasing` is the agent skill that runs a release.

@@ -44,8 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   what Wield is doing, Esc in any app stops the task, and a task stops at
   20 steps.
 - Your own pointer or key input outside the panel pauses a task before its
-  next step, and stops Wield's typing between characters. Continue looks at the screen and asks again. It is off
-  until the step Wield was taking has ended. Wield never clicks on its own windows: a task whose next click lands
+  next step, and stops Wield's typing between characters. Continue looks at the screen and asks again. The Continue
+  button is off until the step Wield was taking has ended. Wield never clicks on its own windows: a task whose next click lands
   on one pauses instead.
 - A press on a control with no click action that Accessibility can use, such
   as some web buttons in Chrome, now clicks the control's centre with the
