@@ -110,17 +110,21 @@ public enum StepRisk {
         var grant: Grant?
     }
 
+    /// Each entry is one word or a phrase of words. A label matches a word when one of its
+    /// words starts with it, and a phrase when a run of its words starts with the phrase's
+    /// words in order. Apostrophes are dropped first, so "Don't Save" reads as "dont save".
     private static let outcomes: [(outcome: String, words: [String])] = [
-        ("send or submit something", ["send", "submit", "post", "publish", "share"]),
-        ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty"]),
-        ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "subscribe", "donate", "transfer"]),
+        ("send or submit something", ["send", "submit", "post", "publish", "share", "merge"]),
+        ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace"]),
+        ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"]),
         ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree"]),
+        ("change your Mac or an account", ["unsubscribe", "shut down", "restart", "install", "uninstall"]),
     ]
 
-    /// The words that make a labeled control's click ask, when a word of its label starts with one.
+    /// The words and phrases that make a labeled control's click ask.
     public static let words: [String] = outcomes.flatMap(\.words)
 
-    static let typedSinceButtonReason = "It clicks a button after Wield typed, which can submit a form."
+    static let typedSinceButtonReason = "It clicks a button after Wield typed or changed a choice, which can submit a form."
     static let unknownEffect = "Wield cannot tell what this does."
 
     /// The first rule that matches decides. A step that acts runs with no ask only at a target
@@ -345,9 +349,15 @@ public enum StepRisk {
     }
 
     private static func outcome(of label: String) -> String? {
-        let labelWords = label.lowercased().split { !$0.isLetter && !$0.isNumber }
+        let labelWords = label.lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
         return outcomes.first { group in
-            labelWords.contains { word in group.words.contains { word.hasPrefix($0) } }
+            group.words.contains { entry in
+                let phrase = entry.split(separator: " ")
+                return labelWords.indices.contains { start in
+                    start + phrase.count <= labelWords.count
+                        && zip(labelWords[start...], phrase).allSatisfy { word, part in word.hasPrefix(part) }
+                }
+            }
         }?.outcome
     }
 }

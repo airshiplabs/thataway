@@ -92,7 +92,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 
     static let click = ActionStep.click(at: point)
     static let typeAt = ActionStep.typeAt(text: "Q3 plan", at: point)
-    static let typedSinceButton = "It clicks a button after Wield typed, which can submit a form."
+    static let typedSinceButton = "It clicks a button after Wield typed or changed a choice, which can submit a form."
     static let keyAsk = " can send, submit, or delete."
 
     static let pointerAndAccessibilityRows: [RiskRow] = [
@@ -485,6 +485,49 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 
     @Test(arguments: modelMarkRows)
     func aModelMarkAlwaysAsksAndShowsWieldsOwnReasonFirst(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
+
+    static func labelAsk(_ label: String, _ outcome: String) -> RiskRow {
+        RiskRow("a click on the button \(label) asks", click, at: control(.button, label),
+                gives: .verdict(.ask(reason: "The button \"\(label)\" can \(outcome).")))
+    }
+
+    /// Labels of buttons whose click cannot be taken back, and the choices that change a form.
+    static let wordListRows: [RiskRow] = [
+        labelAsk("Don't Save", "delete something"),
+        labelAsk("Don\u{2019}t Save", "delete something"),
+        labelAsk("Replace", "delete something"),
+        labelAsk("Merge pull request", "send or submit something"),
+        labelAsk("Unsubscribe", "change your Mac or an account"),
+        labelAsk("Check out", "buy or pay"),
+        labelAsk("Shut Down", "change your Mac or an account"),
+        labelAsk("Restart", "change your Mac or an account"),
+        labelAsk("Install", "change your Mac or an account"),
+        labelAsk("Uninstall", "change your Mac or an account"),
+        RiskRow("a click on the button Checklist runs, because check out is two words", click, at: control(.button, "Checklist"),
+                gives: .verdict(.run)),
+        RiskRow("after a click on a checkbox, a click on the button Next asks", click, at: next,
+                after: [RiskRow.Taken(step: click, target: control(.checkBox, "Remember me"))],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after a click on a radio button, a click on the button Next asks", click, at: next,
+                after: [RiskRow.Taken(step: click, target: control(.radioButton, "Daily"))],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after a press on a pop-up button, a click on the button Next asks", click, at: next,
+                after: [RiskRow.Taken(step: .press(control: 1), target: control(.popUpButton, "Folder"))],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after a click on a checkbox and then a button, a click on the button Next runs", click, at: next,
+                after: [
+                    RiskRow.Taken(step: click, target: control(.checkBox, "Remember me")),
+                    RiskRow.Taken(step: click, target: next),
+                ],
+                gives: .verdict(.run)),
+        RiskRow("after a click on a link, a click on the button Next runs", click, at: next,
+                after: [RiskRow.Taken(step: click, target: help)], gives: .verdict(.run)),
+    ]
+
+    @Test(arguments: wordListRows)
+    func aClickThatCannotBeTakenBackOrSubmitsAFormAsks(_ row: RiskRow) {
         theFirstMatchingRuleDecidesEachStep(row)
     }
 

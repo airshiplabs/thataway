@@ -85,7 +85,8 @@ Screen Recording, because it has no text.
    how many steps it took. Esc in any app stops the task.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. A click on a button after
-   Wield typed asks first, because that is how a form gets submitted. Wield
+   Wield typed, or after it clicked a checkbox, radio button, or pop-up
+   button, asks first, because that is how a form gets submitted. Wield
    also asks before it types into a web page field for the first time in a
    task, because the page can read the text as it is typed. Approve covers
    that field for the rest of the task. Approving a page's clicks does not

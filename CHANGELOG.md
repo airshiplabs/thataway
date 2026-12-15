@@ -66,6 +66,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   opened. When Wield asks first, Approve types into that field. A click on a
   button after Wield typed asks first. When another element took the keyboard
   after Wield read it, Wield does not type or press the key.
+- Wield asks before a click on a control labeled Don't Save, Replace, Merge,
+  Unsubscribe, Check out, Shut Down, Restart, Install, or Uninstall. A click
+  on a button after Wield clicked a checkbox, radio button, or pop-up button
+  asks first, as it does after Wield typed.
 - Wield asks before it types into a web page field for the first time in a
   task, because a page can read text as it is typed, with no button click.
   Approve on that ask covers that one field for the rest of the task. On a

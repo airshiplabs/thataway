@@ -19,8 +19,9 @@ public struct TaskLoop: Sendable, Equatable {
 
     public private(set) var phase: Phase = .acting
     public private(set) var stepsTaken = 0
-    /// True after Wield put text into a field, until a button click. The next button click
-    /// then asks, because that is how a form gets submitted.
+    /// True after Wield put text into a field, or clicked a checkbox, a radio button, or a
+    /// pop-up button, until a button click. The next button click then asks, because that is
+    /// how a form gets submitted.
     public private(set) var typedSinceButton = false
     /// The web fields whose field ask the user approved in this task. Later text into them
     /// runs with no field ask.
@@ -85,7 +86,11 @@ public struct TaskLoop: Sendable, Equatable {
         case .replace, .type, .typeAt:
             typedSinceButton = true
         case .click, .press:
-            if target?.kind == .button { typedSinceButton = false }
+            switch target?.kind {
+            case .button: typedSinceButton = false
+            case .checkBox, .radioButton, .popUpButton: typedSinceButton = true
+            case .link, .menuButton, .textField, .textArea, .comboBox, nil: break
+            }
         case .look:
             break
         case .key, .scroll:
