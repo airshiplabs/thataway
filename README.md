@@ -211,8 +211,7 @@ graph TD
   page can swap what is under the pointer when the pointer arrives. A read
   matches when it equals the first, or when the read finds the same control,
   or the same element where it finds no control, and only its frame changed,
-  as a hover style can make it. When no
-  read matches, the step fails.
+  as a hover style can make it. When no read matches, the step fails.
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
   types into a password field or a control that takes no text.
@@ -225,7 +224,7 @@ graph TD
   Forward Delete, Space, or a key with Command, Option, or Control. Right
   before each key and each typed character posts, Wield checks that the app
   in front is still the app it read. When another app came to the front, the
-  step fails.
+  step fails, or the task pauses when your own input brought it there.
 - A step runs with no ask only at a target Wield read: an element outside any
   web area, or on a page or in a field you approved in the task. `StepTarget`
   holds `unread` when Wield found no element, could not read its frame, or
@@ -315,10 +314,18 @@ has not been measured yet.
   says so while it lasts. Moving the pointer still pauses the task, and Esc
   still stops it.
 - A task takes at most 20 steps. Wield then stops and says so.
-- Wield decides when to ask from a list of English words. A button whose
-  label has a letter outside English, such as "Löschen", always asks, because
-  the list cannot judge it. A label in another language that uses only
-  English letters, such as "Senden", gets no ask from its label.
+- Wield decides when to ask from a list of English words. A click on any
+  control that takes no text, such as a button, link, or checkbox, always
+  asks when its label has a letter outside English, such as "Löschen",
+  because the list cannot judge it. A label in another language that uses
+  only English letters, such as "Envoyer", gets no ask from its label.
+- A key step goes to the app that macOS names as in front, and Wield reads
+  and checks that app. A panel of another app that takes the keyboard without
+  coming to the front, such as Spotlight, gets the key instead.
+- While Wield types at a point, it checks before each character that the same app is in
+  front, not that the same field has the keyboard. When the field loses the
+  keyboard partway through, the rest of the text goes to whatever has the
+  keyboard in that app.
 - A dragged rectangle shows only the app whose window is at its centre. Parts
   of other apps inside it are left out, and a rectangle with no app window at
   its centre sends no picture.
