@@ -84,10 +84,9 @@ enum InputPoster {
         }
     }
 
-    private static func keyAppChanged(_ what: String) -> Failure {
-        Failure(
-            reason: "Another app came to the front, so Wield did not \(what). Point at the app again.", check: "key-app-changed"
-        )
+    /// `outcome` says what Wield did, such as "Wield typed nothing".
+    private static func keyAppChanged(_ outcome: String) -> Failure {
+        Failure(reason: "Another app came to the front, so \(outcome). Point at the app again.", check: "key-app-changed")
     }
 
     /// Types the text into `app` one character per key event pair, as a keyboard would, with
@@ -103,7 +102,8 @@ enum InputPoster {
             // The user's click on another app both cancels the run and brings that app to the
             // front, so a cancel comes first: it pauses the task, and a failure would end it.
             case .other where Task.isCancelled: return (typed, .cancelled)
-            case .other: throw keyAppChanged("type the rest after \(typed) of \(text.count) characters")
+            case .other where typed == 0: throw keyAppChanged("Wield typed nothing")
+            case .other: throw keyAppChanged("Wield did not type the rest after \(typed) of \(text.count) characters")
             case .app: break
             }
             let units = Array(String(character).utf16)
@@ -128,7 +128,7 @@ enum InputPoster {
         case .wield: return .wieldHasKeys
         // As in `type`: a cancel that came with the other app pauses the task.
         case .other where Task.isCancelled: return .cancelled
-        case .other: throw keyAppChanged("press the key")
+        case .other: throw keyAppChanged("Wield did not press the key")
         case .app: break
         }
         let flags = modifiers.reduce(into: CGEventFlags()) { flags, modifier in
