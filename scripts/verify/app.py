@@ -887,13 +887,15 @@ def wait_for_requests(run, count, timeout=8.0):
 
 def close_panel(run):
     """Makes the panel key with a click on its header, then presses Esc until
-    it closes. A paused run takes two: the first stops it."""
-    state = run.wield.state()
-    if not state["panel"]["open"]:
-        return
-    frame = state["panel"]["frame"]
-    run.click(frame["x"] + frame["width"] / 2, frame["y"] + 12)
+    it closes. A paused run takes two: the first stops it. The pointer's way to
+    the header can pause a running task, which changes the panel's frame, so
+    each try reads the frame again before it clicks."""
     for _ in range(3):
+        state = run.wield.state()
+        if not state["panel"]["open"]:
+            return
+        frame = state["panel"]["frame"]
+        run.click(frame["x"] + frame["width"] / 2, frame["y"] + 12)
         run.wield.key("escape")
         closed, _ = run.wield.wait(lambda s: not s["panel"]["open"], 2.0)
         if closed:
