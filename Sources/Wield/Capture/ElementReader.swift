@@ -143,6 +143,18 @@ final class ElementReader: @unchecked Sendable {
         get { stepStartDelayLock.withLock { $0 } }
         set { stepStartDelayLock.withLock { $0 = newValue } }
     }
+
+    private let stepStartWaitsLock = OSAllocatedUnfairLock(initialState: 0)
+
+    /// How many times `run` has started its `stepStartDelay` wait, so a check can post input
+    /// once the run is inside that wait instead of after a guessed time.
+    var stepStartWaits: Int { stepStartWaitsLock.withLock { $0 } }
+
+    private let pausedChecksLock = OSAllocatedUnfairLock(initialState: [String]())
+
+    /// The check of each failed step that `run` recorded as the pause of a cancelled run, in
+    /// order, so a check can tell that rule from any other way a run pauses.
+    var pausedChecks: [String] { pausedChecksLock.withLock { $0 } }
     #endif
 
     func hover(atTopLeft point: CGPoint) async -> HoverResult {
@@ -326,6 +338,9 @@ final class ElementReader: @unchecked Sendable {
                FailedStep.isPause(check: check, acted: outcome.acted, cancelled: Task.isCancelled) {
                 var note = outcome.note
                 note.pausedByCancel = true
+                #if WIELD_TEST_HOOKS
+                pausedChecksLock.withLock { $0.append(check) }
+                #endif
                 notes.append(note)
                 cancelled = true
                 return false
@@ -439,8 +454,11 @@ final class ElementReader: @unchecked Sendable {
             }
             #if WIELD_TEST_HOOKS
             let startDelay = stepStartDelay
-            // An unstructured task, so the run's cancel does not reach the sleep.
-            if startDelay > 0 { await Task { try? await Task.sleep(for: .seconds(startDelay)) }.value }
+            if startDelay > 0 {
+                stepStartWaitsLock.withLock { $0 += 1 }
+                // An unstructured task, so the run's cancel does not reach the sleep.
+                await Task { try? await Task.sleep(for: .seconds(startDelay)) }.value
+            }
             #endif
             let outcome: StepOutcome
             switch step {

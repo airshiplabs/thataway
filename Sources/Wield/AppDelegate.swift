@@ -383,6 +383,7 @@ extension AppDelegate {
             $0.title(reportedModel: appState.reportedModels[$0.id])
         }
         result["shortcutError"] = appState.hotKeyError ?? appState.askHotKeyError
+        result["actionRun"] = ["stepStartWaits": reader.stepStartWaits, "pausedChecks": reader.pausedChecks]
         return result
     }
 }

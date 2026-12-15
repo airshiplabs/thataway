@@ -96,6 +96,7 @@ display.
 | `panel.wieldKeyWindow` | True when a Wield window has keyboard focus |
 | `panel.runs` | One entry per step card: `phase`, `waiting` (the ask row), `summary`, and `steps` with `line`, `state`, `result` |
 | `panel.buttons` | Top-left screen frames of the ask-row, status-line, and input-bar buttons, such as `ask.Approve`, `ask.Stop`, `status.Continue` |
+| `actionRun.stepStartWaits`, `actionRun.pausedChecks` | How many step-start waits began, and the check of each failed step that a cancelled run recorded as its pause |
 | `connections`, `selectedConnection` | The profile's connections |
 | `pointShortcut`, `askShortcut`, `shortcutError` | Registered shortcuts |
 | `settingsVisible`, `settingsFrame` | The Settings window |

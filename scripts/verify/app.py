@@ -1923,6 +1923,27 @@ def clear_title(run):
         raise harness.Failure("the title field holds %r after a Delete per character" % title_text(run))
 
 
+def run_hooks(run):
+    """The hooked build's counts for `run`: how many step-start waits began, and the checks of
+    the failures it recorded as a cancelled run's pause."""
+    return run.wield.state()["actionRun"]
+
+
+def reach_step_start(run, scenario, step, before):
+    """Waits until the run is inside its step-start wait, after the last check that can keep
+    the step from starting, so input posted now lands where only the failure rule can pause."""
+    run.expect(
+        scenario, "%s reaches the wait right before it starts" % step,
+        lambda s: s["actionRun"]["stepStartWaits"] > before["stepStartWaits"],
+        "a step-start wait after %d" % before["stepStartWaits"], lambda s: "%d waits" % s["actionRun"]["stepStartWaits"],
+        timeout=8,
+    )
+
+
+def new_paused_checks(state, before):
+    return state["actionRun"]["pausedChecks"][len(before["pausedChecks"]):]
+
+
 def act_stale_edit(run):
     """A replace in the title field runs while the field holds what Wield read when the user
     pointed. Then the field is empty when the user points, and gains text before a replace there
@@ -2004,25 +2025,22 @@ def act_stale_edit(run):
     write_script(run, [{"reply": replace_bob}, {"reply": "Done."}])
     run.wield.send("step-start-delay", seconds=4)
     try:
+        before = run_hooks(run)
         pick_frame(run, name, title)
         run.ask(name, "Replace this with Bob.")
-        run.expect(
-            name, "the replace starts", lambda s: bool(runs_of(s)) and runs_of(s)[0].get("phase") == "running",
-            'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
-        )
-        # The target read and the gate take well under a second, so the input lands in the
-        # 4 s wait after the last cancel check, where only the run's failure rule can pause.
-        time.sleep(1)
+        reach_step_start(run, name, "the replace", before)
         run.click(*center(title))
         run.wield.type("Carol")
         run.expect(
-            name, "the user's typing during the replace pauses the task with Continue, and the user's text stays",
+            name, "the user's typing during the replace pauses the task with Continue, through the stale-text failure, "
+            "and the user's text stays",
             lambda s: runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step." and loop_of(s).get("pause") is not None
-            and loop_of(s).get("canContinue") is True and title_text(run) == "DaveCarol",
-            '"Paused. Ran 0 of 1 step.", a pause, canContinue true, title "DaveCarol"',
-            lambda s: '"%s", pause %s, canContinue %s, end %s, title %r' % (
+            and loop_of(s).get("canContinue") is True and title_text(run) == "DaveCarol"
+            and new_paused_checks(s, before) == ["stale-text"],
+            '"Paused. Ran 0 of 1 step.", a pause, canContinue true, title "DaveCarol", paused through check stale-text',
+            lambda s: '"%s", pause %s, canContinue %s, end %s, title %r, paused through %s' % (
                 runs_of(s)[0].get("summary"), loop_of(s).get("pause"), loop_of(s).get("canContinue"), loop_of(s).get("end"),
-                title_text(run)), timeout=8,
+                title_text(run), new_paused_checks(s, before)), timeout=8,
         )
     finally:
         run.wield.send("step-start-delay", seconds=0)
@@ -2036,25 +2054,25 @@ def act_stale_edit(run):
     text_before = scroll_text(run)
     run.wield.send("step-start-delay", seconds=4)
     try:
+        before = run_hooks(run)
         pick_frame(run, name, title)
         run.ask(name, "Type Wield here.")
-        run.expect(
-            name, "the type at the focused field starts", lambda s: bool(runs_of(s)) and runs_of(s)[0].get("phase") == "running",
-            'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
-        )
-        # As above: the input lands after the last cancel check.
-        time.sleep(1)
+        reach_step_start(run, name, "the type at the focused field", before)
         run.click(*center(run.frame("textView")))
         run.wield.type("Erin")
         run.expect(
-            name, "the user's click and typing in another field during the type pauses the task with Continue",
+            name, "the user's click and typing in another field during the type pauses the task with Continue, "
+            "through the focus-changed failure",
             lambda s: runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step." and loop_of(s).get("pause") is not None
             and loop_of(s).get("canContinue") is True and title_text(run) == ""
-            and len(scroll_text(run)) == len(text_before) + 4 and "Erin" in scroll_text(run),
-            '"Paused. Ran 0 of 1 step.", a pause, canContinue true, title "", text view gained only "Erin"',
-            lambda s: '"%s", pause %s, canContinue %s, end %s, title %r, text view gained %r' % (
+            and len(scroll_text(run)) == len(text_before) + 4 and "Erin" in scroll_text(run)
+            and new_paused_checks(s, before) == ["focus-changed"],
+            '"Paused. Ran 0 of 1 step.", a pause, canContinue true, title "", text view gained only "Erin", '
+            "paused through check focus-changed",
+            lambda s: '"%s", pause %s, canContinue %s, end %s, title %r, text view gained %r, paused through %s' % (
                 runs_of(s)[0].get("summary"), loop_of(s).get("pause"), loop_of(s).get("canContinue"), loop_of(s).get("end"),
-                title_text(run), scroll_text(run)[len(text_before):] if scroll_text(run).startswith(text_before) else scroll_text(run)),
+                title_text(run), scroll_text(run)[len(text_before):] if scroll_text(run).startswith(text_before) else scroll_text(run),
+                new_paused_checks(s, before)),
             timeout=8,
         )
     finally:
