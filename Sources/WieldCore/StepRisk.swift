@@ -63,9 +63,16 @@ public enum StepRisk {
         heldShortcuts: Set<KeyChord>
     ) -> Verdict {
         if case .look = step { return .run }
+        if case let .key(key, modifiers) = step, heldShortcuts.contains(KeyChord(keyCode: key.keyCode, modifiers: modifiers)) {
+            return .refuse(reason: "That key is a Wield shortcut, so Wield did not press it.", check: "wield-hotkey")
+        }
         if case let .typeAt(_, point) = step, let refusal = typeAtRefusal(at: point, target: target) { return refusal }
         if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
         switch step {
+        case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
+            return .ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
+        case .key:
+            return .run
         case let .type(text, _) where text.contains(where: \.isNewline),
              let .typeAt(text, _) where text.contains(where: \.isNewline):
             return .ask(reason: lineBreakReason)
@@ -82,10 +89,14 @@ public enum StepRisk {
             return pointerVerdict(at: point, target: target, typedSinceButton: typedSinceButton)
         case .press:
             return pointerVerdict(at: nil, target: target, typedSinceButton: typedSinceButton)
-        case .key, .scroll:
-            // Placeholder: the parser that callers use never returns these steps yet.
-            return .refuse(reason: "Not implemented.", check: "not-implemented")
+        case .scroll:
+            return .run
         }
+    }
+
+    /// Rule 6: a key that can send, submit, or delete, or any chord with command, option, or control.
+    private static func keyAsks(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) -> Bool {
+        [.return, .delete, .forwardDelete, .space].contains(key) || !modifiers.isSubset(of: [.shift])
     }
 
     static let lineBreakReason = "The text ends a line, which can send or submit."

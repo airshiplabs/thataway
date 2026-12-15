@@ -48,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can type at a point: it clicks there, then types with the keyboard
   once the field there has the keyboard. It types into filled web fields in
   Safari and Chrome, and never into a password field or a button.
+- Wield can press named keys, such as Tab, Return, or the arrows, in the app
+  in front, and scroll at a point. It asks first before a key that can send,
+  submit, or delete, and never presses its own shortcuts.
 - Approve on the card runs the one step Wield asked about. When its target
   changed while Wield waited, the step does not run.
 - Wield can click inside a rectangle you drag. Edits and clicks on a listed

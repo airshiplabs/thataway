@@ -45,7 +45,7 @@ import Testing
         let file = PromptComposer.describe(pointed, image: .file(path: "/tmp/a.png"))
         #expect(file.contains("A screenshot of what they pointed at is saved at /tmp/a.png"))
         #expect(file.contains("The screenshot is 236 by 64 pixels."))
-        #expect(PromptComposer.describe(context, image: .none).contains("No screenshot is attached, so do not give x and y, and do not use look."))
+        #expect(PromptComposer.describe(context, image: .none).contains("No screenshot is attached, so do not give x and y, and do not use key or look."))
 
         // A whole-display picture taken after a batch, at one pixel per point.
         var looked = pointed

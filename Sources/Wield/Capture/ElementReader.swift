@@ -279,7 +279,9 @@ final class ElementReader: @unchecked Sendable {
                 cancelled = true
                 break
             }
-            let read = await readTarget(of: step, targets: end.targets, appName: appName)
+            let read = if case .key = step { await keyboardTarget() } else {
+                await readTarget(of: step, targets: end.targets, appName: appName)
+            }
             #if WIELD_TEST_HOOKS
             let delay = targetReadDelay
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -300,6 +302,10 @@ final class ElementReader: @unchecked Sendable {
                 windowCheckPoint = hitTestFailed ? step.point : nil
             case .wieldOnTop:
                 end.halt = .pause(.wieldWindow)
+                break steps
+            case .wieldHasKeys:
+                // The user is not asked to approve a key into Wield.
+                end.halt = .pause(.wieldHasKeys)
                 break steps
             case let .failed(failure):
                 notes.append(StepNote(kind: step.logName, check: failure.check))
@@ -412,9 +418,27 @@ final class ElementReader: @unchecked Sendable {
                     await report(index, target, .failed(reason: reason))
                     break steps
                 }
-            case .key, .scroll:
-                // Placeholder: the parser that callers use never returns these steps yet.
-                preconditionFailure("not implemented")
+            case let .key(key, modifiers):
+                var note = StepNote(kind: "key")
+                do throws(InputPoster.Failure) {
+                    if try await InputPoster.press(key, modifiers: modifiers) != nil {
+                        end.halt = .pause(.wieldHasKeys)
+                        break steps
+                    }
+                    outcome = StepOutcome(result: .done(via: .keyboard), note: note.via(.keyboard))
+                } catch {
+                    note.check = error.check
+                    outcome = StepOutcome(result: .failed(reason: error.reason), note: note)
+                }
+            case let .scroll(point, lines):
+                var note = StepNote(kind: "scroll")
+                do throws(InputPoster.Failure) {
+                    try await InputPoster.scroll(at: point, lines: lines)
+                    outcome = StepOutcome(result: .done(via: .pointer), note: note.via(.pointer))
+                } catch {
+                    note.check = error.check
+                    outcome = StepOutcome(result: .failed(reason: error.reason), note: note)
+                }
             }
             previousWasPress = if case .press = step { true } else { false }
             if let moved = outcome.movedEdit { end.targets?.edit = moved }
@@ -569,11 +593,12 @@ final class ElementReader: @unchecked Sendable {
             case .type(_, nil):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return .target(self.focusTarget(of: targets.pid))
-            case let .click(point), let .typeAt(_, point):
+            case let .click(point), let .typeAt(_, point), let .scroll(point, _):
                 return self.pointRead(at: point)
             case .look:
                 return .target(nil)
-            case .key, .scroll:
+            case .key:
+                // `run` reads a key's target with `keyboardTarget()`, which needs the main actor.
                 return .target(nil)
             }
         }
@@ -598,7 +623,7 @@ final class ElementReader: @unchecked Sendable {
     private func target(at point: CGPoint) -> StepTarget? {
         switch pointRead(at: point) {
         case let .pointTarget(target, _): target
-        case .wieldOnTop, .target, .failed: nil
+        case .wieldOnTop, .wieldHasKeys, .target, .failed: nil
         }
     }
 
@@ -739,6 +764,17 @@ final class ElementReader: @unchecked Sendable {
             if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
         }
         return Task.isCancelled ? .cancelled : .timedOut
+    }
+
+    /// A key step's target: the focused element of the app that gets key events. With Wield
+    /// holding the keyboard the run pauses, and with no app the step fails before the gate.
+    private func keyboardTarget() async -> TargetRead {
+        guard let pid = await keyboardApp() else {
+            let reason = "Wield cannot tell which app has the keyboard, so Wield did not press the key."
+            return .failed(StepFailure(reason, check: "no-key-app"))
+        }
+        if pid == ownPID { return .wieldHasKeys }
+        return .target(await onQueue { self.focusTarget(of: pid) })
     }
 
     /// The app that gets key events: Wield while one of its windows is key, else the frontmost
@@ -1608,6 +1644,8 @@ private enum TargetRead {
     case pointTarget(StepTarget?, hitTestFailed: Bool)
     /// The window server found one of Wield's own windows on top at the point.
     case wieldOnTop
+    /// One of Wield's windows holds the keyboard, so a key step would type into Wield.
+    case wieldHasKeys
     case failed(StepFailure)
 }
 
@@ -1716,15 +1754,16 @@ private extension ActionStep {
         case .click: "click"
         case .look: "look"
         case .typeAt: "typeAt"
-        case .key, .scroll: "not-implemented"
+        case .key: "key"
+        case .scroll: "scroll"
         }
     }
 
     /// The screen point a coordinate step acts at, for the gate's Wield-window check.
     var point: CGPoint? {
         switch self {
-        case let .click(point), let .typeAt(_, point): point
-        case .replace, .press, .type, .look, .key, .scroll: nil
+        case let .click(point), let .typeAt(_, point), let .scroll(point, _): point
+        case .replace, .press, .type, .look, .key: nil
         }
     }
 }

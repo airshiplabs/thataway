@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import WieldCore
 
 /// Posts real pointer and key events for a step. Every event carries `marker`, so the input
 /// watcher can tell Wield's own input from the user's.
@@ -58,6 +59,49 @@ enum InputPoster {
             try? await Task.sleep(for: gap)
         }
         return (typed, nil)
+    }
+
+    /// Presses one key with its modifiers held. It reads Wield's key windows once before key
+    /// down, and posts nothing when one holds the keyboard.
+    static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) async throws(Failure) -> TypeStop? {
+        if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return .wieldHasKeys }
+        let flags = modifiers.reduce(into: CGEventFlags()) { flags, modifier in
+            switch modifier {
+            case .shift: flags.insert(.maskShift)
+            case .command: flags.insert(.maskCommand)
+            case .option: flags.insert(.maskAlternate)
+            case .control: flags.insert(.maskControl)
+            }
+        }
+        for keyDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key.keyCode, keyDown: keyDown) else {
+                throw Failure(reason: "macOS did not create the input event.", check: "no-event")
+            }
+            event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: marker)
+            event.post(tap: .cghidEventTap)
+            try? await Task.sleep(for: gap)
+        }
+        return nil
+    }
+
+    /// Moves the pointer to the point, then scrolls there by whole lines. Positive lines
+    /// scroll down.
+    static func scroll(at point: CGPoint, lines: Int) async throws(Failure) {
+        for move in [CGPoint(x: point.x - 1, y: point.y - 1), point] {
+            try mouse(.mouseMoved, at: move).post(tap: .cghidEventTap)
+            try? await Task.sleep(for: gap)
+        }
+        // A positive wheel value scrolls up.
+        guard let event = CGEvent(
+            scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(-lines), wheel2: 0, wheel3: 0
+        ) else {
+            throw Failure(reason: "macOS did not create the input event.", check: "no-event")
+        }
+        event.location = point
+        event.setIntegerValueField(.eventSourceUserData, value: marker)
+        event.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: gap)
     }
 
     private static func mouse(_ type: CGEventType, at point: CGPoint) throws(Failure) -> CGEvent {

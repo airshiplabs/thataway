@@ -88,18 +88,60 @@ public enum ActionStep: Sendable, Equatable {
     /// A real click at a global top-left screen point, then the text as key events once the
     /// field there has the keyboard.
     case typeAt(text: String, at: CGPoint)
-    // Placeholders so the acceptance tests build. Nothing parses or runs these yet.
+    /// One key press, with modifiers held, into the app that has the keyboard.
     case key(ActionKey, modifiers: Set<ActionKey.Modifier>)
+    /// A line-unit scroll at a global top-left screen point. Positive lines scroll down.
     case scroll(at: CGPoint, lines: Int)
 }
 
-// Placeholder so the acceptance tests build. Not implemented: every key code is 0.
+/// The keys a step may press. Escape is left out: the run's Esc hotkey would stop the run.
 public enum ActionKey: String, Sendable, CaseIterable {
     case `return`, tab, delete, forwardDelete, space, up, down, left, right, pageUp, pageDown, home, end
 
     public enum Modifier: String, Sendable, CaseIterable { case shift, command, option, control }
 
-    public var keyCode: UInt16 { 0 }
+    /// The macOS virtual key code, the `kVK_` constant of Carbon's Events.h.
+    public var keyCode: UInt16 {
+        switch self {
+        case .return: 36
+        case .tab: 48
+        case .delete: 51
+        case .forwardDelete: 117
+        case .space: 49
+        case .up: 126
+        case .down: 125
+        case .left: 123
+        case .right: 124
+        case .pageUp: 116
+        case .pageDown: 121
+        case .home: 115
+        case .end: 119
+        }
+    }
+
+    /// The key as a card line and an ask name it, such as "Command-Return".
+    public static func name(_ key: ActionKey, modifiers: Set<Modifier>) -> String {
+        let held = [Modifier.control, .option, .shift, .command].filter(modifiers.contains).map { $0.rawValue.capitalized }
+        return (held + [key.displayName]).joined(separator: "-")
+    }
+
+    private var displayName: String {
+        switch self {
+        case .return: "Return"
+        case .tab: "Tab"
+        case .delete: "Delete"
+        case .forwardDelete: "Forward Delete"
+        case .space: "Space"
+        case .up: "Up Arrow"
+        case .down: "Down Arrow"
+        case .left: "Left Arrow"
+        case .right: "Right Arrow"
+        case .pageUp: "Page Up"
+        case .pageDown: "Page Down"
+        case .home: "Home"
+        case .end: "End"
+        }
+    }
 }
 
 public struct KeyChord: Sendable, Hashable {
@@ -147,8 +189,12 @@ public extension ActionStep {
         case let .typeAt(_, point):
             let place = Self.place(point, target: target)
             return target?.kind != nil && target?.label != nil ? "Type this text into \(place):" : "Type this text \(place):"
-        case .key, .scroll:
-            return "Not implemented."
+        case let .key(key, modifiers):
+            let keyName = ActionKey.name(key, modifiers: modifiers)
+            return target.map { "Press \(keyName) in \($0.appName)." } ?? "Press \(keyName)."
+        case let .scroll(point, lines):
+            let count = abs(lines) == 1 ? "1 line" : "\(abs(lines)) lines"
+            return "Scroll \(lines < 0 ? "up" : "down") \(count) \(Self.place(point, target: target))."
         }
     }
 
@@ -265,6 +311,12 @@ public enum ActionReply {
             case "look":
                 guard picture != nil else { throw ActionReplyError.noPicture }
                 steps.append(.look)
+            case "key":
+                // A key goes wherever the keyboard is, so it needs the screenshot that shows it.
+                guard picture != nil else { throw ActionReplyError.noPicture }
+                steps.append(try key(of: entry, step: number))
+            case "scroll":
+                steps.append(try scroll(of: entry, step: number, in: picture))
             default:
                 throw ActionReplyError.unknownAction(action)
             }
@@ -273,6 +325,36 @@ public enum ActionReply {
     }
 
     private static let finished = ActionPlan(steps: [], markedByModel: [], finishesTask: true)
+    private static let scrollLines = 1...25
+
+    private static func key(of entry: [String: Any], step: Int) throws -> ActionStep {
+        guard let name = entry["key"] as? String else { throw ActionReplyError.malformed("step \(step) has no key") }
+        guard let key = ActionKey(rawValue: name) else { throw ActionReplyError.unknownKey(name) }
+        let names = entry["modifiers"] ?? [String]()
+        guard let list = names as? [String] else {
+            throw ActionReplyError.malformed("step \(step) has modifiers that are not a list of names")
+        }
+        let modifiers = try list.map { name in
+            guard let modifier = ActionKey.Modifier(rawValue: name) else {
+                throw ActionReplyError.malformed("step \(step) has the unknown modifier \"\(name)\"")
+            }
+            return modifier
+        }
+        return .key(key, modifiers: Set(modifiers))
+    }
+
+    private static func scroll(of entry: [String: Any], step: Int, in picture: ScreenPicture?) throws -> ActionStep {
+        let sign: Int
+        switch entry["direction"] as? String {
+        case "up": sign = -1
+        case "down": sign = 1
+        default: throw ActionReplyError.malformed("step \(step) needs a direction of up or down")
+        }
+        guard let amount = number(entry["amount"]), amount.rounded() == amount, scrollLines.contains(Int(amount)) else {
+            throw ActionReplyError.malformed("step \(step) needs a whole amount from 1 to 25 lines")
+        }
+        return .scroll(at: try point(of: entry, step: step, in: picture), lines: sign * Int(amount))
+    }
 
     private static func isMarked(_ entry: [String: Any], step: Int) throws -> Bool {
         guard let value = entry["consequential"] else { return false }
@@ -384,7 +466,6 @@ public enum ActionReplyError: LocalizedError, Equatable {
     case outsidePicture(step: Int)
     case elementStepUnavailable(reason: String)
     case typedTextTooLong(step: Int)
-    // Placeholder so the acceptance tests build. Nothing throws it yet.
     case unknownKey(String)
 
     public var errorDescription: String? {
@@ -429,8 +510,8 @@ public enum ActionReplyError: LocalizedError, Equatable {
             "Wield cannot use replace, press, or type with a control here: \(reason)."
         case let .typedTextTooLong(step):
             "Step \(step) types more than 1,000 characters with the keyboard. Wield types at most 1,000 that way."
-        case .unknownKey:
-            "Not implemented."
+        case let .unknownKey(name):
+            "Wield does not know the key \"\(name)\"."
         }
     }
 }

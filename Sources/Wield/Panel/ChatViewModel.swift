@@ -283,8 +283,8 @@ final class ChatViewModel {
         runWatch = runWatch ?? Stopwatch("action-run")
         let postsInput = plan.steps.contains { step in
             switch step {
-            case .click, .typeAt: true
-            default: false
+            case .click, .typeAt, .key, .scroll: true
+            case .replace, .press, .type, .look: false
             }
         }
         let targets = capture?.targets
@@ -497,7 +497,7 @@ final class ChatViewModel {
         }
         let verdict = StepRisk.verdict(
             for: step, target: target, markedByModel: run.markedByModel.contains(index),
-            typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: []
+            typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: HotKeyCenter.shared.heldChords
         )
         switch verdict {
         case .run: return .go

@@ -67,18 +67,18 @@ import Testing
             try ActionReply.plan(in: twoBlocks, scope: editable, picture: nil).steps
         }
 
-        // Malformed JSON, the unknown action `scroll`, and a replace with no `text` key
+        // Malformed JSON, the unknown action `drag`, and a replace with no `text` key
         // read "Wield cannot read the actions in this reply: <detail>."
-        // `scroll` stays unknown in every slice, so this row holds after slices 3 and 5.
+        // `drag` stays unknown in every slice, so this row holds after slice 10 adds `scroll`.
         let malformed = #expect(throws: ActionReplyError.self) {
             try ActionReply.plan(in: #"<wield_actions>[{"action":"replace",</wield_actions>"#, scope: editable, picture: nil).steps
         }
         #expect(malformed?.errorDescription?.hasPrefix("Wield cannot read the actions in this reply: ") == true)
         #expect(malformed?.errorDescription?.hasSuffix(".") == true)
-        let scroll = #expect(throws: ActionReplyError.unknownAction("scroll")) {
-            try ActionReply.plan(in: #"<wield_actions>[{"action":"scroll"}]</wield_actions>"#, scope: editable, picture: nil).steps
+        let drag = #expect(throws: ActionReplyError.unknownAction("drag")) {
+            try ActionReply.plan(in: #"<wield_actions>[{"action":"drag"}]</wield_actions>"#, scope: editable, picture: nil).steps
         }
-        #expect(scroll?.errorDescription?.hasPrefix("Wield cannot read the actions in this reply: ") == true)
+        #expect(drag?.errorDescription?.hasPrefix("Wield cannot read the actions in this reply: ") == true)
         let noText = #expect(throws: ActionReplyError.self) {
             try ActionReply.plan(in: #"<wield_actions>[{"action":"replace"}]</wield_actions>"#, scope: editable, picture: nil).steps
         }

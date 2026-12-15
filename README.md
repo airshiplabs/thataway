@@ -163,6 +163,9 @@ graph TD
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
   types into a password field or a control that takes no text.
+- A key step goes to the app in front, which holds the keyboard. Wield never
+  presses one of its own shortcuts, and asks first before Return, Delete,
+  Forward Delete, Space, or a key with Command, Option, or Control.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies
@@ -229,6 +232,8 @@ has not been measured yet.
 - In Safari and Chrome, a `type` with a control types only into an empty web
   field. A `type` at a point clicks first, so it types into a filled one where
   the click put the cursor.
+- Wield cannot press Escape, letters, digits, or shortcuts such as ⌘L. To
+  close a dialog it clicks the dialog's own button.
 - A `press` does not use a control when another clickable control in the
   area has the same label. A `type` with a control does not type into a field
   when another field there has the same label. Neither uses a control when
