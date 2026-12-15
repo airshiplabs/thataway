@@ -55,6 +55,14 @@ struct RereadTests {
         #expect(script.reads == 1)
     }
 
+    /// The user's own input both cancels the run and can change what the last read finds, so
+    /// that read is a cancel, which pauses the task, and not a change, which fails the step.
+    @Test func aCancelDuringTheLastReadThatDoesNotMatchIsACancel() async {
+        let script = Script([2, 3, 4], cancelAfterReads: 3)
+        #expect(await script.run() == .cancelled)
+        #expect(script.reads == 3)
+    }
+
     @Test func aCancelBeforeTheFirstReadReadsNothing() async {
         let script = Script([1], cancelAfterReads: 0)
         #expect(await script.run() == .cancelled)

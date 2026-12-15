@@ -93,12 +93,16 @@ enum InputPoster {
     /// Types the text into `app` one character per key event pair, as a keyboard would, with
     /// key code 0 and the character as the event's string. Before each character it reads who
     /// gets key events, then checks for a cancel with no wait between that check and the key
-    /// events. It stops at a Wield key window or a cancel, and fails when another app gets keys.
+    /// events. It stops at a Wield key window or a cancel, and fails when another app gets keys
+    /// with no cancel.
     static func type(_ text: String, into app: pid_t) async throws(Failure) -> (typed: Int, stop: Stop?) {
         var typed = 0
         for character in text {
             switch await keyRecipient(app) {
             case .wield: return (typed, .wieldHasKeys)
+            // The user's click on another app both cancels the run and brings that app to the
+            // front, so a cancel comes first: it pauses the task, and a failure would end it.
+            case .other where Task.isCancelled: return (typed, .cancelled)
             case .other: throw keyAppChanged("type the rest after \(typed) of \(text.count) characters")
             case .app: break
             }
@@ -121,11 +125,13 @@ enum InputPoster {
 
     /// Presses one key into `app` with its modifiers held. It reads who gets key events once
     /// before key down, and posts nothing when a Wield window holds the keyboard or another app
-    /// gets keys. It then checks for a cancel with no wait before key down. Once key down
-    /// posts, key up posts too.
+    /// gets keys, and reports a cancel when one came with the other app. It then checks for a
+    /// cancel with no wait before key down. Once key down posts, key up posts too.
     static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>, into app: pid_t) async throws(Failure) -> Stop? {
         switch await keyRecipient(app) {
         case .wield: return .wieldHasKeys
+        // As in `type`: a cancel that came with the other app pauses the task.
+        case .other where Task.isCancelled: return .cancelled
         case .other: throw keyAppChanged("press the key")
         case .app: break
         }

@@ -485,6 +485,11 @@ final class ElementReader: @unchecked Sendable {
                     break
                 }
                 if await !onQueue({ self.focusHeld(focus) }) {
+                    // The user's own click both moves the focus and cancels the run: a pause.
+                    if Task.isCancelled {
+                        cancelled = true
+                        break steps
+                    }
                     note.check = "focus-changed"
                     outcome = StepOutcome(result: .failed(reason: Self.focusChanged), note: note)
                     break

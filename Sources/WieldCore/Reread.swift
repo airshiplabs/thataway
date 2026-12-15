@@ -9,11 +9,15 @@ public enum Reread {
         case changed(Read)
         /// A read that ends the step at once, such as a Wield window under the pointer.
         case stopped(Read)
+        /// A cancel came before a read, or during the last read when it did not match. The
+        /// user's own input cancels a run and can also change what the point shows, so that
+        /// read is a pause, not a change.
         case cancelled
     }
 
     /// Reads up to `attempts` times, with `pause` between reads, and checks `isCancelled`
-    /// before each read. The closures run in the caller's isolation.
+    /// before each read and after a last read that does not match. The closures run in the
+    /// caller's isolation.
     public static func untilMatch<Read: Equatable>(
         isolation: isolated (any Actor)? = #isolation,
         attempts: Int,
@@ -32,6 +36,7 @@ public enum Reread {
             if matches(found) { return .matched(found) }
             last = found
         }
-        return last.map { .changed($0) } ?? .cancelled
+        guard let last, !isCancelled() else { return .cancelled }
+        return .changed(last)
     }
 }
