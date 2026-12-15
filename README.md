@@ -83,12 +83,6 @@ Screen Recording, because it has no text.
    Screen Recording, or on a connection that sends no pictures, Wield stops
    after the first batch. A line under the chat says what Wield is doing and
    how many steps it took. Esc in any app stops the task.
-9. While Wield works, moving the pointer, clicking, scrolling, or pressing a
-   key outside the panel pauses the task before its next step. Continue takes
-   a new screenshot and asks the model again. It is off until the step Wield
-   was taking has ended. Stop ends the task. Typing in
-   the panel does not pause it. Typing that Wield does stops between
-   characters, and the card says how many it typed.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. A click on a button after
    Wield typed asks first, because that is how a form gets submitted. Wield
@@ -97,6 +91,12 @@ Screen Recording, because it has no text.
    that field for the rest of the task. Approving a page's clicks does not
    cover typing into its fields. It asks before typing into an app
    other than the one you pointed at, every time.
+9. While Wield works, moving the pointer, clicking, scrolling, or pressing a
+   key outside the panel pauses the task before its next step. Continue takes
+   a new screenshot and asks the model again. It is off until the step Wield
+   was taking has ended. Stop ends the task. Typing in
+   the panel does not pause it. Typing that Wield does stops between
+   characters, and the card says how many it typed.
 
 ## Connections
 
