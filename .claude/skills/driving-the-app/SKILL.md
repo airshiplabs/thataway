@@ -1,19 +1,19 @@
 ---
 name: driving-the-app
-description: Drives the real Wield app the way a user does, with real pointer and key events, and reads back what it shows. Covers starting the test session, the wieldctl commands, the state fields, adding a scenario or a test hook, and fixing permission failures. Use when checking app behaviour by hand, reproducing an app bug, adding an end-to-end scenario to scripts/verify/app.py, or when make verify-app fails or reports BLOCKED.
+description: Drives the real Wield app the way a user does, headless on the user's Mac, and reads back what it shows. Covers starting the test session, the wieldctl commands, the state fields, adding a scenario or a test hook, and fixing permission failures. Use when checking app behaviour by hand, reproducing an app bug, adding an end-to-end scenario to scripts/verify/app.py, or when make verify-app fails or reports BLOCKED.
 ---
 
 # Driving the app
 
-Driving the app takes the pointer, keyboard, and front window, so it does not
-run on the user's Mac. To check behaviour, add a scenario below and run it
-through the Desktop checks workflow, as `verifying-changes` describes. The
-session and `wieldctl` commands need `WIELD_TAKE_DESKTOP=1`. Set it only when
-the user asked, in this conversation, for a run on this Mac.
+On the user's Mac the app runs headless: its windows sit beneath the
+wallpaper, and the pointer, keyboard, and screen stay with the user. With
+`WIELD_TAKE_DESKTOP=1`, as in the Desktop checks workflow, it uses real input.
+Set that here only when the user asked for it in this conversation.
 
 The hooked build is the normal app compiled with `-DWIELD_TEST_HOOKS`. It
-listens on a Unix socket and posts real system input events to itself, so the
-shortcut, the overlay, and the panel take the same path as hardware input. It
+listens on a Unix socket. With real input it posts system events to itself, so
+the shortcut, the overlay, and the panel take the same path as hardware input.
+Headless, it hands the same events to its own windows. It
 keeps its own profile, defaults, Keychain service, and shortcuts (⌃⌥F18 to
 point, ⌃⌥F19 to ask), so the user's Wield and its settings are left alone.
 
@@ -65,8 +65,9 @@ $c last-request
 $c screenshot
 ```
 
-`screenshot` captures the whole display, other windows included. Look at it
-before you share it. Coordinates are points from the top-left of the main
+`screenshot` draws Wield's own windows when headless, without the fixture.
+With real input it captures the whole display, other windows included, so look
+at it before you share it. Coordinates are points from the top-left of the main
 display.
 
 ## State fields
@@ -74,6 +75,7 @@ display.
 | Field | Meaning |
 | --- | --- |
 | `accessibility`, `screenRecording` | The two macOS grants |
+| `active`, `windowsInView` | Whether Wield is active, and which of its windows a person could see. Headless, false and empty |
 | `frontmostApp` | The app that has focus. Wield must never be it while the panel is open |
 | `pointMode.active`, `.outline`, `.chip`, `.role`, `.widenedLevels` | The overlay: on or off, the outlined frame, the label above it |
 | `panel.open`, `.frame`, `.chipTitle`, `.chipSnippet` | The chat panel and its header |
@@ -97,8 +99,8 @@ Copy `cancel` for a short one. Inside a scenario:
   saved request.
 - `run.shot(name)` saves a picture of the fixture and the panel.
 
-Write the check name as the behaviour a user would see. The workflow runs every
-scenario. Where the desktop is allowed, `scripts/verify/app.py <name>` runs one.
+Write the check name as the behaviour a user would see.
+`scripts/verify/app.py <name>` runs one scenario.
 
 ## Add a test hook
 
@@ -117,7 +119,7 @@ extension at the bottom of the file that owns the state, inside
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| BLOCKED "… does not run here" | This is the user's Mac | Run the Desktop checks workflow. Do not set `WIELD_TAKE_DESKTOP` yourself |
+| "… does not run here" | `make e2e` on the user's Mac | Run the Desktop checks workflow. Do not set `WIELD_TAKE_DESKTOP` yourself |
 | "Accessibility is off" | The dev-signed build has no grant | The user turns Wield on in System Settings, Privacy & Security, Accessibility |
 | Image checks BLOCKED | Screen Recording is off | The user turns Wield on under Screen & System Audio Recording, then rerun |
 | "the pointer is at … a person or another program moved it" | The user or another session moved the pointer during the run | Rerun when the machine is idle |

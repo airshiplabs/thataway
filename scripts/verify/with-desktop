@@ -27,6 +27,7 @@ def main():
     if not arguments.command:
         sys.exit(__doc__)
     try:
+        harness.require_desktop_permit()
         desktop = harness.take_desktop(Path(arguments.command[0]).name, arguments.wait, arguments.lock)
     except harness.DesktopUnavailable as unavailable:
         print("error: %s" % unavailable, file=sys.stderr)

@@ -53,7 +53,7 @@ Last, it selects a sentence in Safari and checks the shortcut starts with it
 highlighted, then closes the fixture tab.
 
 - It takes over the pointer and keyboard, so it runs on a GitHub Mac. See
-  "Desktop checks run on GitHub" below.
+  "Headless here, real input on GitHub" below.
 - It needs Accessibility for the terminal that runs it and for
   `build/Wield.app`, and Chrome, Chromium, Brave, or Edge in `/Applications`.
 - It quits the running Wield, uses its own settings folder, and starts Wield
@@ -82,11 +82,12 @@ trace, and `-SupportDirectory <path>` replaces the folder that holds
 Before a pull request, follow the `verifying-changes` skill. Quote the
 evidence in the pull request; name anything not verified.
 
-- `make verify` runs the unit tests, `make verify-scripts`, and
-  `make verify-site`. It never touches the pointer, keyboard, or front window.
-- `make verify-app` builds a hooked app and drives it with real pointer and
-  key events against a fixture window and stub models. It runs on a GitHub
-  Mac.
+- `make verify` runs the unit tests, `make verify-scripts`,
+  `make verify-site`, and `make verify-app`. It never touches the pointer,
+  keyboard, or front window.
+- `make verify-app` builds a hooked app and drives it against a fixture
+  window and stub models. On this Mac it runs headless. On a GitHub Mac it
+  uses real pointer and key events.
 - `make verify-site` checks `site/` in headless Chrome.
 - `make verify-scripts` checks the release scripts in a throwaway repo.
 - `make verify-up` and `make verify-down` start and stop a session to drive
@@ -102,12 +103,22 @@ could not run. Those are the verifier scripts' own statuses. Run through
 so take the verdict from the report. Read the report and look at the
 pictures.
 
-### Desktop checks run on GitHub
+### Headless here, real input on GitHub
 
-`make verify-app`, `make verify-up`, and `make e2e` take the pointer, the
-keyboard, and the front window. The user is working on this Mac, so they
-refuse to run here.
+The user is working on this Mac, so no check may take its pointer, keyboard,
+or screen.
 
+- `make verify-app` and `make verify-up` run headless here. Both apps' windows
+  sit beneath the wallpaper, input goes straight to Wield's own windows, and
+  nothing activates or records the screen. The run fails if a window comes
+  into view or either app becomes active.
+- A headless run does not cover real input events, focus staying with the app
+  underneath, or screenshots. Its report says so. The workflow covers them.
+- `make e2e` points at a real browser and cannot run headless, so it refuses
+  to run here.
+- `Sources/Wield/Desktop.swift` is the one place the app reads the pointer,
+  shows a window, takes the keyboard, or activates. New code that does any of
+  these goes through it, or a headless run reaches the user's desktop.
 - The Desktop checks workflow runs `make verify-app` and `make e2e` on a
   GitHub Mac for every pull request that touches the app or the verifiers.
 - Before there is a pull request, push the branch and run
@@ -115,21 +126,18 @@ refuse to run here.
   commit, not your working tree.
 - `gh run download <run id> -n desktop-evidence -D build/desktop-evidence`
   fetches the reports and pictures.
-- `WIELD_TAKE_DESKTOP=1` lets them run on this Mac. Only the user may ask for
-  that, in the current conversation. An agent never sets it on its own.
-- They are not simulated in-process: that would not test the real shortcut,
-  screen capture, or that Wield never takes focus, and the chat panel would
-  still take the user's keyboard.
+- `WIELD_TAKE_DESKTOP=1` runs them with real input on this Mac. Only the user
+  may ask for that, in the current conversation. An agent never sets it on its own.
 
 ### Several worktrees at once
 
-Every verifier can run in several worktrees at the same time. The points about
-the lock apply to runs the user allowed on this Mac.
+Every verifier can run in several worktrees at the same time.
 
 - Builds, unit tests, the site checks, and the script checks overlap. Each
   uses its own build folder, port, browser profile, and temporary folder.
 - A Mac has one pointer, one keyboard, and one frontmost app, so the parts
-  that drive them go one at a time across all worktrees: each
+  that drive them go one at a time across all worktrees. Headless sessions take
+  turns too, because they share the app copy below: each
   `make verify-app` session, a hand-driven session from `make verify-up` to
   `make verify-down`, and the `make e2e` driver. Each takes the lock
   `/tmp/wield-desktop.lock` and waits while another has it. A run that waits
@@ -163,8 +171,8 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
 
 ## Rules
 
-- UI checks never run on the user's desktop unless the user asks for it. See
-  "Desktop checks run on GitHub".
+- UI checks never take the user's pointer, keyboard, or screen unless the user
+  asks for it. See "Headless here, real input on GitHub".
 - Test hooks stay inside `#if WIELD_TEST_HOOKS`. `make app` and the release
   build never define it, and the `shipped_build` check fails if a hook
   reaches them.

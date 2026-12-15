@@ -151,6 +151,9 @@ final class OverlayView: NSView {
     }()
 
     static func allowCursorChangesInBackground(_ allowed: Bool) {
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return }
+        #endif
         typealias DefaultConnection = @convention(c) () -> Int32
         typealias SetConnectionProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
         guard
@@ -170,14 +173,14 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragStart = NSEvent.mouseLocation
+        dragStart = Desktop.pointer
         isDragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         showThemedPointer()
         guard let dragStart else { return }
-        let current = NSEvent.mouseLocation
+        let current = Desktop.pointer
         if !isDragging, hypot(current.x - dragStart.x, current.y - dragStart.y) < Self.dragThreshold {
             return
         }
@@ -193,7 +196,7 @@ final class OverlayView: NSView {
         guard let dragStart else { return }
         if isDragging {
             delegate?.overlayDragged(
-                appKitRect: Self.rect(from: dragStart, to: NSEvent.mouseLocation),
+                appKitRect: Self.rect(from: dragStart, to: Desktop.pointer),
                 finished: true
             )
         } else {

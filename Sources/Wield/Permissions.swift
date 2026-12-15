@@ -9,10 +9,16 @@ enum Permissions {
     }
 
     static var screenRecordingGranted: Bool {
-        CGPreflightScreenCaptureAccess()
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return false }
+        #endif
+        return CGPreflightScreenCaptureAccess()
     }
 
     static func promptForAccessibility() {
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return }
+        #endif
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
     }

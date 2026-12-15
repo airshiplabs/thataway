@@ -23,7 +23,10 @@ struct ChatView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear { inputFocused = true }
-        .onChange(of: model.focusRequests) { inputFocused = true }
+        .onChange(of: model.focusRequests) {
+            inputFocused = false
+            Task { inputFocused = true }
+        }
     }
 
     private var header: some View {

@@ -5,6 +5,7 @@ import WieldCore
 
 final class ChatPanel: NSPanel {
     var onCancel: (() -> Void)?
+    var onBecomeKey: (() -> Void)?
 
     init() {
         super.init(
@@ -26,6 +27,15 @@ final class ChatPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    #if WIELD_TEST_HOOKS
+    override var isKeyWindow: Bool { Headless.isOn ? isVisible : super.isKeyWindow }
+    #endif
+
+    override func becomeKey() {
+        super.becomeKey()
+        onBecomeKey?()
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, Int(event.keyCode) == kVK_Escape {
@@ -137,14 +147,21 @@ final class ChatPanelController {
         )
         if highlightsAnchor {
             let highlight = SelectionHighlight(appKitRect: anchor)
-            highlight.orderFrontRegardless()
+            Desktop.show(highlight)
             self.highlight = highlight
         }
         self.panel = panel
         self.model = model
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        DispatchQueue.main.async { model.focusRequests += 1 }
+        // SwiftUI drops a focus request made before the panel is key, and the field stays
+        // without a cursor. Ask again once it is key.
+        panel.onBecomeKey = { [weak panel, weak model] in
+            DispatchQueue.main.async {
+                guard let panel, !(panel.firstResponder is NSTextView) else { return }
+                model?.focusRequests += 1
+            }
+        }
+        Desktop.show(panel)
+        Desktop.giveKeys(to: panel)
         model.beginInput()
     }
 

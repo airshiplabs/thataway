@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Usage: app.py [scenario ...]
 
-Drives the hooked Wield through the end-to-end scenarios with real pointer
-and keyboard events, and writes the evidence to
-build/verify/evidence/<time>-<commit>-app/. With no arguments it runs every
+Drives the hooked Wield through the end-to-end scenarios and writes the
+evidence to build/verify/evidence/<time>-<commit>-app/. With no arguments it runs every
 scenario. An unknown name prints the list of scenarios.
 
-Build first with scripts/verify/build.sh. It takes the pointer and keyboard
-for about a minute, so it runs on a GitHub Mac, and only with
-WIELD_TAKE_DESKTOP=1. See .github/workflows/desktop-checks.yml.
+Build first with scripts/verify/build.sh. Runs headless: the windows stay
+beneath the wallpaper and input goes straight to Wield, so the pointer, the
+keyboard, and the screen are left alone. With WIELD_TAKE_DESKTOP=1 it uses
+real pointer and keyboard events and takes all three for about a minute, as
+.github/workflows/desktop-checks.yml does on a GitHub Mac.
 
 Exit status: 0 when every check passed, 1 when any failed, 2 when none failed
 but some could not run."""
@@ -20,6 +21,7 @@ import re
 import shutil
 import statistics
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -40,6 +42,13 @@ NOT_COVERED = [
     "A second display, full-screen apps, and apps other than the fixture.",
     "Real model providers and agent commands; the stubs stand in for them.",
     "The Developer ID signature and notarization of a release.",
+]
+
+
+HEADLESS_NOT_COVERED = [
+    "Real pointer and key events, and macOS delivering the global shortcuts. The Desktop checks workflow covers them.",
+    "That the app underneath keeps focus when the panel opens. The Desktop checks workflow covers it.",
+    "Screenshots of the pointed-at content. A headless run never records the screen. The Desktop checks workflow covers them.",
 ]
 
 
@@ -107,6 +116,11 @@ class Run:
     def __init__(self, evidence, session):
         self.e = evidence
         self.session = session
+        self.headless = session["headless"]
+        self.focus_kept = "while Wield stays in the background" if self.headless else "while %s keeps focus" % FIXTURE
+        self.focus_rule = (
+            "neither app ever active" if self.headless else "%s frontmost and active the whole time" % FIXTURE
+        )
         self.directory = Path(session["directory"])
         self.wield = harness.Wield(session["socket"])
         self.fixture = json.loads((self.directory / "fixture.json").read_text())
@@ -118,6 +132,8 @@ class Run:
 
     def in_front(self, state):
         fixture = self.fixture_now()
+        if self.headless:
+            return not state["active"] and not fixture["active"]
         return (
             state.get("frontmostApp") == FIXTURE
             and fixture["active"]
@@ -126,6 +142,8 @@ class Run:
 
     def front(self, state):
         fixture = self.fixture_now()
+        if self.headless:
+            return "Wield active=%s, %s active=%s" % (state["active"], FIXTURE, fixture["active"])
         return "frontmost app %s, %s active=%s, lost focus %d times" % (
             state.get("frontmostApp"), FIXTURE, fixture["active"],
             fixture["timesResignedActive"] - self.resigned_before,
@@ -167,7 +185,7 @@ class Run:
             )
 
     def shot(self, name):
-        if not self.screen_recording:
+        if not self.screen_recording and not self.headless:
             return
         state = self.wield.state()
         frames = [state["settingsFrame"]] if state.get("settingsFrame") else [self.fixture["window"]]
@@ -184,7 +202,7 @@ class Run:
         self.wield.wait(lambda s: not s["pointMode"]["active"] and not s["panel"]["open"])
         if harness.STUB_API in state["connections"]:
             self.wield.select_connection(harness.STUB_API)
-            if state.get("frontmostApp") != FIXTURE or not self.fixture_now()["active"]:
+            if not self.headless and (state.get("frontmostApp") != FIXTURE or not self.fixture_now()["active"]):
                 harness.run("open", harness.FIXTURE_APP)
                 self.wield.wait(lambda s: s.get("frontmostApp") == FIXTURE and self.fixture_now()["active"])
         self.resigned_before = self.fixture_now()["timesResignedActive"]
@@ -223,9 +241,9 @@ class Run:
         requests_before = len(self.requests())
         self.wield.type(question)
         typed = self.expect(
-            scenario, 'typing "%s" fills the panel while %s keeps focus' % (question, FIXTURE),
+            scenario, 'typing "%s" fills the panel %s' % (question, self.focus_kept),
             lambda s: s["panel"]["draft"] == question and self.in_front(s),
-            'draft "%s", %s frontmost and active the whole time' % (question, FIXTURE),
+            'draft "%s", %s' % (question, self.focus_rule),
             lambda s: 'draft "%s", panel key=%s, input focused=%s, %s' % (
                 s["panel"]["draft"], s["panel"]["key"], s["panel"]["inputFocused"], self.front(s)),
         )
@@ -250,6 +268,8 @@ class Run:
     def image_samples(self, scenario, request, name):
         """Saves the image the stub model received and returns its size and
         sample colours, or None when there is no image to check."""
+        if self.headless:
+            return None
         if not self.screen_recording:
             self.e.blocked(
                 scenario, "the request carries a screenshot",
@@ -280,6 +300,39 @@ class Run:
         ).stdout
         (self.e.directory / ("wield-%d.log" % pid)).write_text(log)
         return log
+
+
+class Watch:
+    """Samples, for as long as it is open, what of Wield and the fixture a
+    person at this Mac could see or lose focus to."""
+
+    def __init__(self, run):
+        self.run = run
+        self.seen = set()
+        self.samples = 0
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.sample, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join()
+
+    def sample(self):
+        while not self.done.wait(0.05):
+            try:
+                state = self.run.wield.state()
+            except harness.Failure:
+                continue
+            self.samples += 1
+            self.seen.update("%s window in view" % name for name in state["windowsInView"])
+            if state["active"]:
+                self.seen.add("Wield active")
+            if self.run.fixture_now()["active"]:
+                self.seen.add("%s active" % FIXTURE)
 
 
 def cdhash(app):
@@ -343,7 +396,7 @@ def launch(run):
         "an item under %s, none under %s" % (harness.KEYCHAIN_SERVICE, harness.APP_KEYCHAIN_SERVICE),
         "under %s: %s, under %s: %s" % (harness.KEYCHAIN_SERVICE, in_verify, harness.APP_KEYCHAIN_SERVICE, in_app),
     )
-    second = harness.run(harness.SCRIPTS / "with-desktop", "--wait", "0", "true", check=False)
+    second = harness.run("env", harness.DESKTOP_PERMIT + "=1", harness.SCRIPTS / "with-desktop", "--wait", "0", "true", check=False)
     run.e.check(
         "launch", "another run cannot take the desktop while this session is up",
         second.returncode == 2 and "app.py in %s" % harness.ROOT in second.stderr,
@@ -359,8 +412,8 @@ def launch(run):
         [line[1:] for line in open_files.splitlines() if "wield" in line],
     )
     run.expect(
-        "launch", "the fixture is the frontmost app", run.in_front,
-        "%s frontmost and active" % FIXTURE, run.front,
+        "launch", "both apps start in the background" if run.headless else "the fixture is the frontmost app",
+        run.in_front, run.focus_rule, run.front,
     )
 
 
@@ -390,8 +443,9 @@ def point_and_ask(run):
         '%s, "%s"' % (picked["panel"].get("chipTitle"), picked["panel"].get("chipSnippet")),
     )
     run.expect(
-        name, "opening the panel does not take focus from %s" % FIXTURE, run.in_front,
-        "%s frontmost and active the whole time" % FIXTURE, run.front,
+        name, "opening the panel does not activate Wield" if run.headless
+        else "opening the panel does not take focus from %s" % FIXTURE,
+        run.in_front, run.focus_rule, run.front,
     )
     run.shot("panel-open")
 
@@ -467,9 +521,9 @@ def point_and_ask(run):
 
     run.wield.key("escape")
     run.expect(
-        name, "Esc closes the panel and %s never lost focus" % FIXTURE,
+        name, "Esc closes the panel %s" % run.focus_kept,
         lambda s: not s["panel"]["open"] and run.in_front(s),
-        "panel closed, %s frontmost and active the whole time" % FIXTURE,
+        "panel closed, %s" % run.focus_rule,
         lambda s: "panel open=%s, %s" % (s["panel"]["open"], run.front(s)),
     )
 
@@ -615,7 +669,7 @@ def command_connection(run):
             name, "Wield deletes the screenshot file when the command ends", deleted,
             "%s is gone" % image_path, "exists=%s" % Path(image_path).exists(),
         )
-    else:
+    elif not run.headless:
         run.e.blocked(name, "$WIELD_IMAGE points at a PNG", "Screen Recording is off for Wield.")
     run.shot("command-reply")
 
@@ -805,7 +859,7 @@ def drive(evidence, profile, scenarios, session):
             "off. Turn on Wield in System Settings > Privacy & Security > Accessibility, then run again.",
         ):
             return
-        intruder = app_in_the_way(run)
+        intruder = None if run.headless else app_in_the_way(run)
         if intruder:
             evidence.blocked(
                 "setup", "the fixture or Wield is in front before any key is typed",
@@ -815,8 +869,15 @@ def drive(evidence, profile, scenarios, session):
                 % intruder,
             )
             return
-        for name, _, body in scenarios:
-            attempt(evidence, name, lambda: body(run), run.settle)
+        with Watch(run) as watch:
+            for name, _, body in scenarios:
+                attempt(evidence, name, lambda: body(run), run.settle)
+        if run.headless:
+            evidence.check(
+                "teardown", "no window came into view and neither app became active during the %s scenarios" % profile,
+                watch.samples > 0 and not watch.seen, "nothing in view, neither app active",
+                sorted(watch.seen) or "nothing in %d samples" % watch.samples,
+            )
         pid = session["pids"]["WieldVerify"]
         evidence.check(
             "teardown", "Wield is still running after the %s scenarios" % profile,
@@ -848,7 +909,9 @@ def main(names):
         sys.exit("error: unknown scenario %s\nscenarios: %s" % (", ".join(unknown), ", ".join(known)))
     selected = [scenario for scenario in SCENARIOS if not names or scenario[0] in names]
 
-    evidence = harness.Evidence("app", NOT_COVERED)
+    headless = harness.headless()
+    evidence = harness.Evidence("app", NOT_COVERED + (HEADLESS_NOT_COVERED if headless else []))
+    evidence.facts.append(("Input", "headless, sent straight to Wield" if headless else "real pointer and key events"))
     if harness.WIELD_APP.exists():
         evidence.facts.append(("Hooked app CDHash", cdhash(harness.WIELD_APP)))
     for profile in ("stub", "empty"):
