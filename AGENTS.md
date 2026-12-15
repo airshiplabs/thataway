@@ -166,6 +166,10 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
 - Wield acts without a Run click. It asks before a step that sends, deletes,
   buys, or submits, or a step whose target it cannot read. An approval covers
   one step and the target Wield showed.
+- Wield also asks before it types into a web page field for the first time
+  in a task, and before it types into an app other than the one pointed at.
+  Approving that first step also lets later steps type into the same field
+  until the task ends.
 - Only what Wield reads itself decides an ask. The model can add an ask and
   cannot remove one. User input outside the panel pauses a run, Esc stops it,
   and Wield never posts input onto its own windows.

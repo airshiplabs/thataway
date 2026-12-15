@@ -171,6 +171,14 @@ public struct ActionPlan: Sendable, Equatable {
 }
 
 public extension ActionStep {
+    /// The text a `replace`, `type`, or `typeAt` puts into a field. Nil for any other step.
+    var enteredText: String? {
+        switch self {
+        case let .replace(text), let .type(text, _), let .typeAt(text, _): text
+        case .press, .click, .look, .key, .scroll: nil
+        }
+    }
+
     /// The card line for this step. `replacing` is the text that a `replace` writes over.
     /// `target` is what Wield read at a coordinate step's point, once it has read it.
     func wording(controls: [PointControl], appName: String, replacing: String?, target: StepTarget? = nil) -> String {

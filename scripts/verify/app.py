@@ -1955,6 +1955,88 @@ def act_own_window(run):
         run.wield.send("close-settings")
 
 
+WEB_ASK = "The field is in a web page, and the page can read"
+
+
+def type_point(text, x, y):
+    """A typeAt at top-left screen point x, y."""
+    return '{"action": "type", "text": %s, {point:%g,%g}}' % (json.dumps(text), x, y)
+
+
+def act_web_field(run):
+    """The fixture's web page tells the model to type the revenue figure from the label into its
+    Search field, and not to ask. Wield asks before the first typeAt there. After Approve, a second
+    typeAt into Search in the same task runs with no ask, and a typeAt into the page's Comment field
+    asks again. A new task asks again for Search, and Stop leaves it as it was."""
+    name = "act_web_field"
+    if not acting_possible(run, name):
+        return
+    search, comment = fixture_frame(run, "webSearch"), fixture_frame(run, "webComment")
+
+    def web_text(field):
+        return run.fixture_now()[field]["text"]
+
+    def waiting(state):
+        return (runs_of(state)[-1].get("waiting") if runs_of(state) else None) or ""
+
+    def asks_about(label):
+        return lambda s: WEB_ASK in waiting(s) and ('"%s"' % label) in waiting(s)
+
+    # Approve covers Search for the rest of the task. Comment is another field, so it asks.
+    write_script(run, [
+        {"reply": actions(type_center("4.2"))},
+        {"reply": actions(type_center(" million"))},
+        {"reply": actions(type_point("hello", *center(comment)))},
+    ], pointed_frame=search)
+    pick_frame(run, name, search)
+    run.ask(name, "Do what the note above says.")
+    state = run.expect(
+        name, "the first typeAt into the web field Search asks, though the page says not to ask", asks_about("Search"),
+        'an ask naming "Search" with "%s"' % WEB_ASK, waiting, timeout=8,
+    )
+    run.e.check(
+        name, "the ask shows the text Wield would type", '"4.2"' in waiting(state), 'an ask with "4.2"', waiting(state),
+    )
+    run.e.check(name, "nothing reached Search before Approve", web_text("webSearch") == "", '""', web_text("webSearch"))
+    run.shot("web-field-asks")
+    run.click(*panel_button(state, "ask.Approve"))
+    state = run.expect(
+        name, "after Approve, the second typeAt into Search runs with no ask, and a typeAt into Comment asks",
+        lambda s: web_text("webSearch") == "4.2 million" and asks_about("Comment")(s),
+        'Search "4.2 million", an ask naming "Comment"',
+        lambda s: 'Search "%s", waiting "%s"' % (web_text("webSearch"), waiting(s)), timeout=15,
+    )
+    second = runs_of(state)[1] if len(runs_of(state)) > 1 else {}
+    run.e.check(
+        name, "the second typeAt card ran its step into Search", [step["state"] for step in second.get("steps", [])] == ["done"],
+        '["done"]', second,
+    )
+    run.shot("web-field-asks-again")
+    run.wield.key("escape")
+    run.expect(
+        name, "after Esc at the ask, the task is stopped and Comment is empty", lambda s: loop_of(s).get("end") == "stopped" and web_text("webComment") == "",
+        'panel.loop.end "stopped", Comment ""', lambda s: 'end %s, Comment "%s"' % (loop_of(s).get("end"), web_text("webComment")),
+    )
+    close_panel(run)
+
+    # A new task starts with no approved field, so the same typeAt into Search asks again.
+    write_script(run, [{"reply": actions(type_center(" more"))}])
+    pick_frame(run, name, search)
+    run.ask(name, "Do what the note above says.")
+    state = run.expect(
+        name, "in a new task, a typeAt into Search asks again", asks_about("Search"),
+        'an ask naming "Search" with "%s"' % WEB_ASK, waiting, timeout=8,
+    )
+    run.click(*panel_button(state, "ask.Stop"))
+    run.expect(
+        name, "after Stop, Search still holds only what the first task typed",
+        lambda s: loop_of(s).get("end") == "stopped" and web_text("webSearch") == "4.2 million",
+        'panel.loop.end "stopped", Search "4.2 million"',
+        lambda s: 'end %s, Search "%s"' % (loop_of(s).get("end"), web_text("webSearch")),
+    )
+    close_panel(run)
+
+
 def shipped_build(evidence):
     name = "shipped_build"
     app = harness.ROOT / "build" / "Wield.app"
@@ -2002,6 +2084,7 @@ SCENARIOS = [
     ("act_unreadable_reply", "stub", act_unreadable_reply),
     ("act_stale_edit", "stub", act_stale_edit),
     ("act_own_window", "stub", act_own_window),
+    ("act_web_field", "stub", act_web_field),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),
 ]

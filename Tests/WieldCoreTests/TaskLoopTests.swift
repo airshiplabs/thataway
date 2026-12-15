@@ -353,4 +353,42 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
         #expect(loop.watchesInput == row.watchesInput)
         #expect(loop.holdsEsc == row.holdsEsc)
     }
+
+    static func field(_ label: String, inWebArea: Bool) -> StepTarget {
+        StepTarget(
+            appPID: 501, appName: "Safari", kind: .textField, label: label, isSecure: false, takesText: true,
+            frame: CGRect(x: 10, y: 10, width: 200, height: 24), inWebArea: inWebArea
+        )
+    }
+
+    static let search = field("Search", inWebArea: true)
+    static let point = CGPoint(x: 20, y: 20)
+
+    @Test func aNewTaskHasNoApprovedWebFields() {
+        #expect(TaskLoop().approvedWebFields.isEmpty)
+    }
+
+    @Test func eachTextStepIntoAWebFieldKeepsThatField() {
+        var loop = TaskLoop()
+        loop.stepTaken(.typeAt(text: "a", at: Self.point), target: Self.search)
+        loop.stepTaken(.type(text: "b", control: nil), target: Self.field("Comment", inWebArea: true))
+        loop.stepTaken(.replace(text: "c"), target: Self.field("Body", inWebArea: true))
+        #expect(loop.approvedWebFields == [Self.search, Self.field("Comment", inWebArea: true), Self.field("Body", inWebArea: true)])
+    }
+
+    @Test func aFieldIsKeptOnce() {
+        var loop = TaskLoop()
+        loop.stepTaken(.typeAt(text: "a", at: Self.point), target: Self.search)
+        loop.stepTaken(.typeAt(text: "b", at: Self.point), target: Self.search)
+        #expect(loop.approvedWebFields == [Self.search])
+    }
+
+    @Test func aFieldOutsideAWebAreaOrAStepThatTypesNothingKeepsNoField() {
+        var loop = TaskLoop()
+        loop.stepTaken(.typeAt(text: "a", at: Self.point), target: Self.field("Title", inWebArea: false))
+        loop.stepTaken(.click(at: Self.point), target: Self.search)
+        loop.stepTaken(.key(.tab, modifiers: []), target: Self.search)
+        loop.stepTaken(.type(text: "b", control: nil), target: nil)
+        #expect(loop.approvedWebFields.isEmpty)
+    }
 }

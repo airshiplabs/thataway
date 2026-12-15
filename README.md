@@ -81,7 +81,11 @@ Screen Recording, because it has no text.
    characters, and the card says how many it typed.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. A click on a button after
-   Wield typed asks first, because that is how a form gets submitted.
+   Wield typed asks first, because that is how a form gets submitted. Wield
+   also asks before it types into a web page field for the first time in a
+   task, because the page can read the text as it is typed. Approve covers
+   that field for the rest of the task. It asks before typing into an app
+   other than the one you pointed at, every time.
 
 ## Connections
 
@@ -155,6 +159,11 @@ graph TD
 - Wield acts without a Run click. It asks before a step that sends, deletes,
   buys, or submits, or a step whose target it cannot read. Only what Wield
   reads itself decides an ask. The model can add an ask and cannot remove one.
+- Wield also asks before it types into a web page field for the first time in
+  a task, and before it types into an app other than the one you pointed at.
+  A web page can read a field as it is typed, with no button click. Approving
+  that first step also lets later steps type into the same field until the
+  task ends.
 - A `press` or a `type` with a control uses only a control from the list that
   Wield scans in the pointed element, and only when the card can name it
   alone. Right before it acts, Wield reads the control's role and label again

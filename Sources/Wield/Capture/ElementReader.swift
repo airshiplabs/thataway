@@ -50,16 +50,20 @@ struct ActionTargets: Sendable {
 struct PointCapture: Sendable {
     var context: PointContext
     var targets: ActionTargets?
+    /// The app the user pointed at: the picked element's, or the window owner under a dragged
+    /// area. Nil when no app owns that area. Typing into any other app asks first.
+    let pointedPID: pid_t?
 
     /// An `.element` scope always comes with targets, so the prompt and the parser never
     /// offer a step that `ElementReader.run` cannot reach.
-    init(context: PointContext, targets: ActionTargets?) {
+    init(context: PointContext, targets: ActionTargets?, pointedPID: pid_t?) {
         var context = context
         if case .element = context.actions, targets == nil {
             context.actions = .nothingToActOn
         }
         self.context = context
         self.targets = targets
+        self.pointedPID = pointedPID
     }
 }
 
@@ -96,6 +100,8 @@ final class ElementReader: @unchecked Sendable {
     private static let scanNodeLimit = 1500
     private static let scanTimeBudget: Duration = .milliseconds(300)
     private static let linkRole = "AXLink"
+    private static let webAreaRole = "AXWebArea"
+    private static let webAreaAncestorLimit = 100
     private static let focusPollCount = 20
     private static let focusPollInterval: Duration = .milliseconds(100)
     private static let nodeFieldNames = [
@@ -170,7 +176,7 @@ final class ElementReader: @unchecked Sendable {
             guard target.pid != self.ownPID else {
                 context.text = target.paragraph ?? self.readableText(of: element)
                 context.actions = .ownWindow
-                return PointCapture(context: context, targets: nil)
+                return PointCapture(context: context, targets: nil, pointedPID: target.pid)
             }
             var targets = ActionTargets(pid: target.pid, window: window.map(AXElementBox.init), edit: nil)
             let editable: EditableText
@@ -199,7 +205,7 @@ final class ElementReader: @unchecked Sendable {
                 controls=\(scan.controls.count, privacy: .public) \
                 listCut=\(scan.listCut, privacy: .public) rejected=\(rejected, privacy: .public)
                 """)
-            return PointCapture(context: context, targets: targets)
+            return PointCapture(context: context, targets: targets, pointedPID: target.pid)
         }
     }
 
@@ -610,9 +616,16 @@ final class ElementReader: @unchecked Sendable {
             defer { watch.stop() }
             switch step {
             case .replace:
-                // The edit field's app, for the gate's own-window rule. Capture gives Wield's own
-                // windows no edit target, so that rule is a second guard here.
-                return .target(targets.map { Self.noElement(pid: $0.pid, appName: appName) })
+                // The edit field's app, for the gate's own-window rule, and its frame and whether
+                // it is in a web page, so an approved web field is that one field. Capture gives
+                // Wield's own windows no edit target, so that rule is a second guard here.
+                return .target(targets.map { targets in
+                    let field = targets.edit?.element.element
+                    return StepTarget(
+                        appPID: targets.pid, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false,
+                        frame: field.flatMap { self.frame(of: $0) }, inWebArea: field.map { self.isInWebArea($0) } ?? false
+                    )
+                })
             case let .press(id), let .type(_, id?):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return self.controlTarget(id, targets: targets, appName: appName)
@@ -714,8 +727,24 @@ final class ElementReader: @unchecked Sendable {
             label: control.flatMap { controlLabel(of: $0.element, kind: $0.kind, fields: $0.fields) },
             isSecure: isSecure,
             takesText: editableElement(from: hit).map(takesText) ?? false,
-            frame: control.map { frame(of: $0.element) } ?? frame(of: hit)
+            frame: control.map { frame(of: $0.element) } ?? frame(of: hit),
+            inWebArea: isInWebArea(hit)
         )
+    }
+
+    /// True when the element or one of its parents is a web area. A web field sits a few
+    /// parents below its `AXWebArea`, and a page can nest it deeper. A walk that reaches
+    /// `webAreaAncestorLimit` without a window counts as inside, because Wield cannot tell.
+    private func isInWebArea(_ element: AXUIElement) -> Bool {
+        var current = element
+        for _ in 0...Self.webAreaAncestorLimit {
+            let role = string(current, kAXRoleAttribute)
+            if role == Self.webAreaRole { return true }
+            if role == kAXWindowRole || role == kAXApplicationRole { return false }
+            guard let parent = self.element(current, kAXParentAttribute) else { return false }
+            current = parent
+        }
+        return true
     }
 
     /// The scanned control, read again: a change since the scan fails the step here.
@@ -736,7 +765,8 @@ final class ElementReader: @unchecked Sendable {
             label: control.fullLabel,
             isSecure: false,
             takesText: takesText(element),
-            frame: frame(of: element)
+            frame: frame(of: element),
+            inWebArea: isInWebArea(element)
         ))
     }
 

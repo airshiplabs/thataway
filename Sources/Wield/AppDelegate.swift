@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     actions: .unavailable(reason: reason)
                 )
                 Self.dumpIfAsked(context)
-                return PointCapture(context: context, targets: nil)
+                return PointCapture(context: context, targets: nil, pointedPID: ownerPID)
             }
         }
 

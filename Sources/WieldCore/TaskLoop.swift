@@ -22,6 +22,9 @@ public struct TaskLoop: Sendable, Equatable {
     /// True after Wield put text into a field, until a button click. The next button click
     /// then asks, because that is how a form gets submitted.
     public private(set) var typedSinceButton = false
+    /// The web fields Wield entered text into in this task. The first step into a web field
+    /// asks, so each one here holds an approval, and later steps into it run.
+    public private(set) var approvedWebFields: [StepTarget] = []
 
     /// Starts acting, or paused when the user's input came while the first reply streamed.
     public init(heldInput: Pause? = nil) {
@@ -72,9 +75,12 @@ public struct TaskLoop: Sendable, Equatable {
         }
     }
 
-    /// Counts a step that started, and keeps the typed-then-button flag.
+    /// Counts a step that started, and keeps the typed-then-button flag and the approved web fields.
     public mutating func stepTaken(_ step: ActionStep, target: StepTarget?) {
         stepsTaken += 1
+        if step.enteredText != nil, let target, target.inWebArea, !approvedWebFields.contains(target) {
+            approvedWebFields.append(target)
+        }
         switch step {
         case .replace, .type, .typeAt:
             typedSinceButton = true

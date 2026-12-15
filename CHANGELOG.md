@@ -63,6 +63,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can type at the cursor of a field, such as the reply box that a click
   opened. When Wield asks first, Approve types into that field. A click on a
   button after Wield typed asks first.
+- Wield asks before it types into a web page field for the first time in a
+  task, because a page can read text as it is typed, with no button click.
+  Approve covers that one field for the rest of the task. Wield also asks
+  before it types into an app other than the one you pointed at. The ask
+  shows the text and the field.
 
 ### Fixed
 

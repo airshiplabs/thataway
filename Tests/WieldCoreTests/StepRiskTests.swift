@@ -38,11 +38,13 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     let marked: Bool
     let before: [Taken]
     let held: Set<KeyChord>
+    /// The app the user pointed at when the task started, nil for none.
+    let pointed: Int32?
     let expected: Expected
 
     init(
         _ testDescription: String, _ step: ActionStep, at target: StepTarget?, marked: Bool = false,
-        after before: [Taken] = [], held: Set<KeyChord> = [], gives expected: Expected
+        after before: [Taken] = [], held: Set<KeyChord> = [], pointed: Int32? = StepRiskTests.mailPID, gives expected: Expected
     ) {
         self.testDescription = testDescription
         self.step = step
@@ -50,6 +52,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         self.marked = marked
         self.before = before
         self.held = held
+        self.pointed = pointed
         self.expected = expected
     }
 
@@ -63,6 +66,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     static let point = CGPoint(x: 412, y: 300)
     static let spot = CGRect(x: 400, y: 290, width: 80, height: 24)
     static let ownPID: Int32 = 77
+    static let mailPID: Int32 = 501
 
     static func control(_ kind: PointControl.Kind?, _ label: String?, takesText: Bool = false, isSecure: Bool = false) -> StepTarget {
         StepTarget(appPID: 501, appName: "Mail", kind: kind, label: label, isSecure: isSecure, takesText: takesText, frame: spot)
@@ -243,12 +247,88 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: ownWindowRefusal),
     ]
 
-    @Test(arguments: pointerAndAccessibilityRows + typeAtRows + keyAndScrollRows + ownWindowRows)
+    /// A field in a web page, which the page can read on every input event, with no button click.
+    static func web(_ label: String, appPID: Int32 = mailPID, appName: String = "Mail", frame: CGRect = spot) -> StepTarget {
+        StepTarget(
+            appPID: appPID, appName: appName, kind: .textField, label: label, isSecure: false, takesText: true, frame: frame,
+            inWebArea: true
+        )
+    }
+
+    static let webSearch = web("Search")
+    static let webComment = web("Comment", frame: CGRect(x: 400, y: 330, width: 80, height: 24))
+    /// A text field in Messages, while the user pointed at Mail.
+    static let otherAppField = StepTarget(
+        appPID: 502, appName: "Messages", kind: .textArea, label: "Message", isSecure: false, takesText: true, frame: spot
+    )
+    static let otherAppNoElement = StepTarget(
+        appPID: 502, appName: "Messages", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil
+    )
+
+    static func otherAppAsk(_ text: String) -> RiskRow.Expected {
+        .verdict(.ask(reason: "Messages is not the app you pointed at, and it can read \"\(text)\" as soon as Wield enters it."))
+    }
+
+    static func webAsk(_ text: String) -> RiskRow.Expected {
+        .verdict(.ask(reason: "The field is in a web page, and the page can read \"\(text)\" as soon as Wield enters it."))
+    }
+
+    static let longText = "The code is 481 516 and the account email is ana@example.com, sent from Mail."
+
+    static let destinationRows: [RiskRow] = [
+        RiskRow("a typeAt into a text field in another app asks", typeAt, at: otherAppField, gives: otherAppAsk("Q3 plan")),
+        RiskRow("a type at the focused field in another app asks", .type(text: "Thanks!", control: nil), at: otherAppField,
+                gives: otherAppAsk("Thanks!")),
+        RiskRow("a type at another app with no focused element asks", .type(text: "Thanks!", control: nil), at: otherAppNoElement,
+                gives: otherAppAsk("Thanks!")),
+        RiskRow("a replace in another app asks", .replace(text: "Hello"), at: otherAppNoElement, gives: otherAppAsk("Hello")),
+        RiskRow("a typeAt with no app pointed at asks", typeAt, at: textArea, pointed: nil,
+                gives: .verdict(.ask(reason: "Mail is not the app you pointed at, and it can read \"Q3 plan\" as soon as Wield enters it."))),
+        RiskRow("a typeAt into a web field in another app asks as another app", typeAt, at: web("Search", appPID: 502, appName: "Messages"),
+                gives: otherAppAsk("Q3 plan")),
+        RiskRow("in another app, approving a typeAt into a web field does not cover a later one", typeAt,
+                at: web("Search", appPID: 502, appName: "Messages"),
+                after: [RiskRow.Taken(step: typeAt, target: web("Search", appPID: 502, appName: "Messages"))],
+                gives: otherAppAsk("Q3 plan")),
+        RiskRow("the first typeAt of a task into a web field asks", typeAt, at: webSearch, gives: webAsk("Q3 plan")),
+        RiskRow("the first type of a task at a focused web field asks", .type(text: "Thanks!", control: nil), at: webSearch,
+                gives: webAsk("Thanks!")),
+        RiskRow("the first type of a task into a web control asks", .type(text: "Thanks!", control: 1), at: webSearch,
+                gives: webAsk("Thanks!")),
+        RiskRow("the first replace of a task in a web field asks", .replace(text: "Hello"), at: webSearch, gives: webAsk("Hello")),
+        RiskRow("the ask shows the typed text cut to 48 characters on one line", .typeAt(text: "  " + longText, at: point),
+                at: webSearch, gives: webAsk("The code is 481 516 and the account email is an…")),
+        RiskRow("after a typeAt into a web field, a second typeAt into the same field runs", typeAt, at: webSearch,
+                after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: .verdict(.run)),
+        RiskRow("after a typeAt into a web field, a type at the same field focused runs", .type(text: "more", control: nil),
+                at: webSearch, after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: .verdict(.run)),
+        RiskRow("after a typeAt into a web field, a typeAt into a different web field asks", typeAt, at: webComment,
+                after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
+        RiskRow("after a typeAt into a web field, a typeAt into the same field moved by a point asks", typeAt,
+                at: web("Search", frame: spot.offsetBy(dx: 0, dy: 1)),
+                after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
+        RiskRow("after a typeAt into a web field, a line break into the same field still asks", .typeAt(text: "Hi\n", at: point),
+                at: webSearch, after: [RiskRow.Taken(step: typeAt, target: webSearch)],
+                gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
+        RiskRow("a typeAt into a field in the pointed app outside a web area runs", typeAt, at: textField, gives: .verdict(.run)),
+        RiskRow("a type at a focused field in the pointed app outside a web area runs", .type(text: "Thanks!", control: nil),
+                at: textField, gives: .verdict(.run)),
+        RiskRow("a click on a web field runs, because it types nothing", click, at: webSearch, gives: .verdict(.run)),
+        RiskRow("a click in another app is decided by its target, as before", click, at: control(.button, "Next"), pointed: 502,
+                gives: .verdict(.run)),
+        RiskRow("a typeAt at a password field in a web page is refused, not asked", typeAt,
+                at: StepTarget(appPID: mailPID, appName: "Mail", kind: .textField, label: "Password", isSecure: true, takesText: false,
+                               frame: spot, inWebArea: true),
+                gives: .verdict(.refuse(reason: "Wield does not type into password fields.", check: "secure-field"))),
+    ]
+
+    @Test(arguments: pointerAndAccessibilityRows + typeAtRows + keyAndScrollRows + ownWindowRows + destinationRows)
     func theFirstMatchingRuleDecidesEachStep(_ row: RiskRow) {
         let loop = row.loopAfterTheStepsBefore()
         let verdict = StepRisk.verdict(
             for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked,
-            typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held
+            typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held,
+            pointedPID: row.pointed, approvedWebFields: loop.approvedWebFields
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }
@@ -283,7 +363,8 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     @Test(arguments: controlCharacterRows)
     func typedTextThatCanActAsAKeyAsks(_ row: RiskRow) {
         let verdict = StepRisk.verdict(
-            for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held
+            for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held,
+            pointedPID: row.pointed, approvedWebFields: []
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }
@@ -302,7 +383,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         for key in commandKeys {
             let verdict = StepRisk.verdict(
                 for: .typeAt(text: "hi\(key)", at: Self.point), target: Self.textArea, ownPID: Self.ownPID, markedByModel: false,
-                typedSinceButton: false, heldShortcuts: []
+                typedSinceButton: false, heldShortcuts: [], pointedPID: Self.mailPID, approvedWebFields: []
             )
             let scalars = key.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
             #expect(verdict != .run, "typing \(scalars), bound to \(bindings[key] ?? ""), runs with no ask")

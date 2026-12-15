@@ -541,7 +541,8 @@ final class ChatViewModel {
         let verdict = StepRisk.verdict(
             for: step, target: target, ownPID: ProcessInfo.processInfo.processIdentifier,
             markedByModel: run.markedByModel.contains(index),
-            typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: HotKeyCenter.shared.heldChords
+            typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: HotKeyCenter.shared.heldChords,
+            pointedPID: capture?.pointedPID, approvedWebFields: loop?.approvedWebFields ?? []
         )
         switch verdict {
         case .run: return .go

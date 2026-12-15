@@ -14,6 +14,9 @@ public struct StepTarget: Sendable, Equatable {
     public let takesText: Bool
     /// The control's frame when `kind` is set, else the hit element's. Nil with no element.
     public let frame: CGRect?
+    /// The element or one of its parents is a web area (`AXWebArea`): a page in a browser, a web
+    /// view, or an Electron window. The page can read a field there on every input event.
+    public let inWebArea: Bool
 
     public init(
         appPID: Int32,
@@ -22,7 +25,8 @@ public struct StepTarget: Sendable, Equatable {
         label: String?,
         isSecure: Bool,
         takesText: Bool,
-        frame: CGRect?
+        frame: CGRect?,
+        inWebArea: Bool = false
     ) {
         self.appPID = appPID
         self.appName = appName
@@ -31,6 +35,7 @@ public struct StepTarget: Sendable, Equatable {
         self.isSecure = isSecure
         self.takesText = takesText
         self.frame = frame
+        self.inWebArea = inWebArea
     }
 }
 
@@ -60,10 +65,11 @@ public enum StepRisk {
     /// The first rule that matches decides. A step whose target is in Wield's own process is
     /// refused whatever the model marked and whatever the user approved. In the app this is a
     /// second guard: capture gives Wield's own windows no targets, and a step at a point there
-    /// pauses before the gate.
+    /// pauses before the gate. `pointedPID` is the app the user pointed at, and
+    /// `approvedWebFields` the web fields the user approved typing into in this task.
     public static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
-        heldShortcuts: Set<KeyChord>
+        heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget]
     ) -> Verdict {
         if case .look = step { return .run }
         if target?.appPID == ownPID { return .refuse(reason: "\(OwnWindows.refusal).", check: "own-window") }
@@ -72,6 +78,9 @@ public enum StepRisk {
         }
         if case let .typeAt(_, point) = step, let refusal = typeAtRefusal(at: point, target: target) { return refusal }
         if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
+        if let ask = destinationAsk(for: step, target: target, pointedPID: pointedPID, approvedWebFields: approvedWebFields) {
+            return ask
+        }
         switch step {
         case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
             return .ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
@@ -99,6 +108,24 @@ public enum StepRisk {
         case .scroll:
             return .run
         }
+    }
+
+    /// Rule 5a: text Wield enters can leave the Mac with no button click. An app the user did
+    /// not point at can send it, and a web page reads a field on every input event. So a
+    /// step that enters text asks in another app every time, and in a web field until the user
+    /// approved one step into that field in this task.
+    private static func destinationAsk(
+        for step: ActionStep, target: StepTarget?, pointedPID: Int32?, approvedWebFields: [StepTarget]
+    ) -> Verdict? {
+        guard let text = step.enteredText, let target else { return nil }
+        let shown = TextFlattening.snippet(text, limit: PointControl.labelLimit)
+        if target.appPID != pointedPID {
+            return .ask(reason: "\(target.appName) is not the app you pointed at, and it can read \"\(shown)\" as soon as Wield enters it.")
+        }
+        if target.inWebArea, !approvedWebFields.contains(target) {
+            return .ask(reason: "The field is in a web page, and the page can read \"\(shown)\" as soon as Wield enters it.")
+        }
+        return nil
     }
 
     /// Rule 6: a key that can send, submit, or delete, or any chord with command, option, or control.
