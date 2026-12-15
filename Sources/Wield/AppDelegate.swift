@@ -326,6 +326,18 @@ extension AppDelegate {
             )
             try await ScreenSnapshot.mainDisplayPNG(croppedTo: crop)
                 .write(to: URL(fileURLWithPath: try text("path")))
+        case "show-settings":
+            showSettings()
+        case "close-settings":
+            NSApp.windows.first { $0.title == "Wield Settings" }?.close()
+        case "settings-elements":
+            let elements = await reader.settingsElements().map { element -> [String: Any] in
+                var entry: [String: Any] = ["role": element.role, "frame": Probe.json(element.frame)]
+                entry["label"] = element.label
+                entry["value"] = element.value
+                return entry
+            }
+            return ["elements": elements]
         case "select-connection":
             appState.settings.selectedID = try connection(named: try text("name")).id
         case "target-read-delay":

@@ -1782,3 +1782,43 @@ private extension ActionStep {
         }
     }
 }
+
+#if WIELD_TEST_HOOKS
+/// One element of Wield's Settings window, as Accessibility reports it to another app.
+struct SettingsElement: Sendable {
+    let role: String
+    let label: String?
+    let value: String?
+    let frame: CGRect
+}
+
+extension ElementReader {
+    private static let settingsElementLimit = 400
+
+    /// The elements of Wield's Settings window, breadth first, so a check can point at one of
+    /// them. It reads on the reader queue, as the hover read does for that window.
+    func settingsElements() async -> [SettingsElement] {
+        await onQueue {
+            guard
+                let windows = self.copy(self.appElement(for: self.ownPID), kAXWindowsAttribute) as? [AXUIElement],
+                let window = windows.first(where: { self.string($0, kAXTitleAttribute) == "Wield Settings" })
+            else { return [] }
+            var found: [SettingsElement] = []
+            var pending = [window]
+            while !pending.isEmpty, found.count < Self.settingsElementLimit {
+                let node = pending.removeFirst()
+                if let role = self.string(node, kAXRoleAttribute), let frame = self.frame(of: node) {
+                    found.append(SettingsElement(
+                        role: role,
+                        label: self.string(node, kAXTitleAttribute) ?? self.string(node, kAXDescriptionAttribute),
+                        value: self.copy(node, kAXValueAttribute) as? String,
+                        frame: frame
+                    ))
+                }
+                pending += self.copy(node, kAXChildrenAttribute) as? [AXUIElement] ?? []
+            }
+            return found
+        }
+    }
+}
+#endif
