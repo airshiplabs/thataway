@@ -20,8 +20,9 @@ final class ChatViewModel {
     var isListening = false
     var actionRuns: [UUID: ActionRun] = [:]
     #if WIELD_TEST_HOOKS
-    /// Top-left screen frames of the visible ask-row and input-bar buttons, by title.
-    var buttonFrames: [String: CGRect] = [:]
+    /// The visible ask-row, status-row, and input-bar buttons as last drawn, by title. Frames are
+    /// in the panel content's top-left space.
+    var buttonFrames: [String: DrawnButton] = [:]
     #endif
     let chip: ChatChip?
     let appState: AppState

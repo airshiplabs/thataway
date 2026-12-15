@@ -249,7 +249,9 @@ extension ChatPanelController {
         result["wieldKeyWindow"] = NSApp.windows.contains { $0.isKeyWindow }
         result["runs"] = model.messages.compactMap { model.actionRuns[$0.id] }.map { runProbe($0, model: model) }
         let origin = ScreenGeometry.flipped(panel.frame, primaryScreenHeight: Probe.primaryScreenHeight).origin
-        result["buttons"] = model.buttonFrames.mapValues { Probe.json($0.offsetBy(dx: origin.x, dy: origin.y)) }
+        result["buttons"] = model.buttonFrames.mapValues { drawn in
+            Probe.json(drawn.frame.offsetBy(dx: origin.x, dy: origin.y)).merging(["enabled": drawn.enabled]) { $1 }
+        }
         return result
     }
 

@@ -803,6 +803,15 @@ def panel_button(state, key):
     return center(state["panel"]["buttons"][key])
 
 
+def click_drawn_enabled(run, key, timeout=3):
+    """Clicks panel button key once the panel has drawn it enabled, at the frame of that drawing.
+    The probe's model state can change a render before the panel draws it, and the status row
+    can move when it does, so the frame read with a state change may be from the layout before."""
+    drawn = lambda s: s["panel"].get("buttons", {}).get(key) or {}
+    _, state = run.wield.wait(lambda s: drawn(s).get("enabled") is True, timeout)
+    if drawn(state).get("enabled") is not True:
+        raise harness.Failure("the panel did not draw %s enabled within %g s: %s" % (key, timeout, drawn(state) or "not drawn"))
+    run.click(*center(drawn(state)))
 
 
 def draft_point(state):
@@ -1414,7 +1423,7 @@ def act_interrupt(run):
     run.move(*away)
     state = run.expect(name, "a pointer move while Wield thinks pauses the run", pause_is("pointer"), 'pause "pointer"', loop_of)
     run.shot("interrupt-paused")
-    run.click(*panel_button(state, "status.Continue"))
+    click_drawn_enabled(run, "status.Continue")
     wait_for_requests(run, requests_before + 3)
     note = last_user_message(json.loads(run.requests()[-1].read_text()))
     run.e.check(
@@ -1440,7 +1449,7 @@ def act_interrupt(run):
     state = run.expect(
         name, "a pointer move while the turn-2 reply streams pauses the run", pause_is("pointer"), 'pause "pointer"', loop_of,
     )
-    run.click(*panel_button(state, "status.Continue"))
+    click_drawn_enabled(run, "status.Continue")
     wait_for_requests(run, requests_before + 3)
     cut = json.loads(run.requests()[-1].read_text())["body"]["messages"][-2]
     run.e.check(
@@ -1639,7 +1648,7 @@ def act_continue_waits(run):
             lambda s: '"%s", %d clicks, canContinue %s' % (
                 runs_of(s)[0].get("summary"), clicks(run, "button") - clicks_before, loop_of(s).get("canContinue")), timeout=8,
         )
-        run.click(*panel_button(state, "status.Continue"))
+        click_drawn_enabled(run, "status.Continue")
         run.expect(
             name, "Continue after the step ended looks, asks again, and runs the next batch with the loop acting",
             lambda s: phase_of_run(1)(s) == "running" and loop_of(s).get("phase") == "acting",
@@ -1663,7 +1672,7 @@ def act_continue_waits(run):
         )
     finally:
         run.wield.send("target-read-delay", seconds=0)
-    run.click(*panel_button(state, "status.Continue"))
+    click_drawn_enabled(run, "status.Continue")
     run.expect(
         name, "Continue then runs a turn to its end: one click on the button, and the task ends done",
         lambda s: loop_of(s).get("end") == "done" and clicks(run, "button") == clicks_before + 1,
@@ -1956,7 +1965,7 @@ def act_stale_edit(run):
         )
     finally:
         run.wield.send("target-read-delay", seconds=0)
-    run.click(*panel_button(state, "status.Continue"))
+    click_drawn_enabled(run, "status.Continue")
     run.expect(
         name, "after Continue, the replace in the field the user typed into fails as stale, and the user's text stays",
         stale_and_title("Carol"), 'a summary with "%s", title "Carol"' % STALE_TEXT, observed, timeout=10,

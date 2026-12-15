@@ -155,7 +155,7 @@ struct ChatView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.canContinue)
                 #if WIELD_TEST_HOOKS
-                    .recordsFrame(as: "status.Continue", in: ButtonFrameRecorder(model: model))
+                    .recordsFrame(as: "status.Continue", enabled: model.canContinue, in: ButtonFrameRecorder(model: model))
                 #endif
             }
         }
@@ -407,13 +407,19 @@ private struct ActionCard: View {
 }
 
 #if WIELD_TEST_HOOKS
+/// A button as the panel last drew it: where, and whether it took clicks.
+struct DrawnButton: Equatable, Sendable {
+    let frame: CGRect
+    let enabled: Bool
+}
+
 /// Records a button's frame in the view model, so a check can click it where it shows.
 @MainActor
 struct ButtonFrameRecorder {
     weak var model: ChatViewModel?
 
-    func record(_ title: String, frame: CGRect?) {
-        model?.buttonFrames[title] = frame
+    func record(_ title: String, _ drawn: DrawnButton?) {
+        model?.buttonFrames[title] = drawn
     }
 }
 
@@ -430,9 +436,14 @@ extension EnvironmentValues {
 
 extension View {
     /// The frame is in the panel content's top-left space; the probe adds the panel's origin.
-    func recordsFrame(as title: String, in recorder: ButtonFrameRecorder?) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { recorder?.record(title, frame: $0) }
-            .onDisappear { recorder?.record(title, frame: nil) }
+    /// `enabled` is recorded with the frame of the same layout, so a check that waits for the
+    /// button drawn enabled also gets where it was drawn then. The model can change a render
+    /// before the panel draws the change, and the row can move when it does.
+    func recordsFrame(as title: String, enabled: Bool = true, in recorder: ButtonFrameRecorder?) -> some View {
+        onGeometryChange(for: DrawnButton.self) { DrawnButton(frame: $0.frame(in: .global), enabled: enabled) } action: {
+            recorder?.record(title, $0)
+        }
+        .onDisappear { recorder?.record(title, nil) }
     }
 }
 #endif
