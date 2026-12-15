@@ -1714,6 +1714,22 @@ def act_accessibility_first(run):
     )
     close_panel(run)
 
+    # A pointer press reads the control again once the pointer is on it. Archive names itself
+    # Delete while the pointer is over it, so the click does not post. The pick points at the
+    # box beside Archive, so the scan reads Archive with the pointer off it.
+    box = fixture_frame(run, "hoverBox")
+    write_script(run, [{"reply": actions('{"action": "press", "control": {control:Archive}}')}, {"reply": "Done."}])
+    hover_before = clicks(run, "hoverRename")
+    pick_frame(run, name, {"x": box["x"], "y": box["y"], "width": 32, "height": box["height"]})
+    run.ask(name, "Archive this.")
+    run.expect(
+        name, "a pointer press on a button that names itself Delete under the pointer fails, and the button gets no click",
+        lambda s: (runs_of(s)[0].get("summary") or "").startswith("Step 1 of 1 failed:") and clicks(run, "hoverRename") == hover_before,
+        'a summary starting "Step 1 of 1 failed:", 0 clicks on Archive',
+        lambda s: '"%s", %d clicks on Archive' % (runs_of(s)[0].get("summary"), clicks(run, "hoverRename") - hover_before), timeout=8,
+    )
+    close_panel(run)
+
     # A type with no control after a pointer press types only into a field that the click focused.
     run.click(*center(run.frame("textView")))
     write_script(run, [{"reply": actions('{"action": "press", "control": {control:Pointer Only}}', '{"action": "type", "text": "x"}')}])

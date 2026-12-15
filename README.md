@@ -195,7 +195,11 @@ graph TD
 - A `press` or a `type` with a control uses only a control from the list that
   Wield scans in the pointed element, and only when the card can name it
   alone. Right before it acts, Wield reads the control's role and label again
-  and stops when either changed.
+  and stops when either changed. A `press` on a control with no press action
+  that Accessibility can use moves the pointer to the control's centre, reads
+  the control again as a click at a point does, and asks the gate again
+  before it clicks, so a control that changes its label under the pointer
+  gets no click.
 - A click at a point acts on whatever app window is at that point. Right
   before it, Wield reads the element there. That reading decides whether the
   step runs or waits for you. A window of an app you did not point at always

@@ -27,8 +27,11 @@ final class ImmediatePressButton: NSButton {
 }
 
 /// A button that Accessibility lists with no press action, so only a real click works.
-final class PointerOnlyButton: NSView {
+class PointerOnlyButton: NSView {
     static let title = "Pointer Only"
+    var title = PointerOnlyButton.title {
+        didSet { needsDisplay = true }
+    }
     var onClick: () -> Void = {}
 
     override func draw(_ dirtyRect: NSRect) {
@@ -38,7 +41,7 @@ final class PointerOnlyButton: NSView {
         NSColor.gray.setStroke()
         shape.stroke()
         let text = NSAttributedString(
-            string: Self.title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black]
+            string: title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.black]
         )
         let size = text.size()
         text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
@@ -51,8 +54,42 @@ final class PointerOnlyButton: NSView {
     override func mouseDown(with event: NSEvent) {}
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
-    override func accessibilityLabel() -> String? { Self.title }
-    override func accessibilityTitle() -> String? { Self.title }
+    override func accessibilityLabel() -> String? { title }
+    override func accessibilityTitle() -> String? { title }
+}
+
+/// A pointer-only button that names itself Delete while the pointer is over it, as a page
+/// that changes a button's own text on mouseenter.
+final class HoverRenameButton: PointerOnlyButton {
+    static let restingTitle = "Archive"
+    static let hoverTitle = "Delete"
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title = Self.restingTitle
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) { title = Self.hoverTitle }
+    override func mouseExited(with event: NSEvent) { title = Self.restingTitle }
+}
+
+/// The group that holds Hover Rename, so a check can point at it with the pointer off the button.
+final class HoverBox: NSView {
+    static let label = "Hover Box"
+
+    override var isFlipped: Bool { true }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityLabel() -> String? { Self.label }
 }
 
 /// A field that Accessibility can edit and that never takes keyboard focus, so a click on
@@ -192,6 +229,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     private let showCover = NSButton(title: "Show Cover", target: nil, action: nil)
     private let underCover = NSButton(title: "Under Cover", target: nil, action: nil)
     private let pointerOnly = PointerOnlyButton()
+    private let hoverBox = HoverBox()
+    private let hoverRename = HoverRenameButton()
     private let noFocus = NoFocusField(string: "")
     private let slider = NSSlider(value: 20, minValue: 0, maxValue: 100, target: nil, action: nil)
     private let titleField = NSTextField(string: "")
@@ -212,7 +251,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     })
     private var timesResignedActive = 0
     /// Clicks each button got, so a check can tell a click Wield posted from none.
-    private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0, "pointerOnly": 0]
+    private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0, "pointerOnly": 0, "hoverRename": 0]
 
     init(framesURL: URL) {
         self.framesURL = framesURL
@@ -249,6 +288,14 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             self?.clicks["pointerOnly", default: 0] += 1
             self?.writeFrames()
         }
+        // Right of Open Notes, which ends at x 460, and above the first page, which starts at y 616.
+        hoverBox.frame = CGRect(x: 476, y: 560, width: 148, height: 48)
+        hoverRename.frame = CGRect(x: 44, y: 8, width: 96, height: 32)
+        hoverRename.onClick = { [weak self] in
+            self?.clicks["hoverRename", default: 0] += 1
+            self?.writeFrames()
+        }
+        hoverBox.addSubview(hoverRename)
         noFocus.frame = CGRect(x: 240, y: 524, width: 160, height: 24)
         noFocus.placeholderString = "No Focus"
         noFocus.setAccessibilityLabel("No Focus")
@@ -278,8 +325,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         // Below the first page, which ends at y 680.
         webViewTwo = WKWebView(frame: CGRect(origin: CGPoint(x: 64, y: 696), size: WebPageTwo.size), configuration: configuration)
         webViewTwo.loadHTMLString(WebPageTwo.html, baseURL: WebPageTwo.address)
-        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider, titleField, openNotes, webView,
-         webViewTwo]
+        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider, titleField, openNotes,
+         hoverBox, webView, webViewTwo]
             .forEach(content.addSubview)
 
         window.title = "Wield Fixture"
@@ -399,6 +446,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             "showCover": element(screenFrame(of: showCover), text: showCover.title),
             "underCover": element(screenFrame(of: underCover), text: underCover.title),
             "pointerOnly": element(screenFrame(of: pointerOnly), text: PointerOnlyButton.title),
+            "hoverBox": element(screenFrame(of: hoverBox), text: HoverBox.label),
+            "hoverRename": element(screenFrame(of: hoverRename), text: hoverRename.title),
             "noFocus": element(screenFrame(of: noFocus), text: noFocus.stringValue),
             "slider": element(screenFrame(of: slider), text: ""),
             "title": element(screenFrame(of: titleField), text: titleField.stringValue),

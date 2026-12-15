@@ -49,7 +49,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on one pauses instead.
 - A press on a control with no click action that Accessibility can use, such
   as some web buttons in Chrome, now clicks the control's centre with the
-  pointer. The card says so.
+  pointer. The card says so. With the pointer there, Wield reads the control
+  again and checks it again before the click, so a control that renames
+  itself when the pointer arrives gets no click.
 - Wield can type at a point: it clicks there, then types with the keyboard
   once the field there has the keyboard. It types into filled web fields in
   Safari and Chrome, and never into a password field or a button. It asks

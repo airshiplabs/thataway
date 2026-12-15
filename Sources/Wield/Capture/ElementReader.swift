@@ -412,7 +412,9 @@ final class ElementReader: @unchecked Sendable {
                 if pressed.note.check == "press-action", await MainActor.run(body: { Permissions.inputPostingGranted }),
                    let targets = end.targets {
                     // The control lists no press action, or refused it: click its centre.
-                    switch await clickInstead(id, of: step, at: index, target: target, targets: targets, gate: gate) {
+                    switch await clickInstead(
+                        id, of: step, at: index, target: target, targets: targets, appName: appName, gate: gate
+                    ) {
                     case let .done(clicked):
                         pressed = clicked
                     case let .halt(halt):
@@ -564,9 +566,11 @@ final class ElementReader: @unchecked Sendable {
 
     /// The pointer fallback for a press that Accessibility could not do. The control's centre
     /// must show the control itself, so the click lands on it. The gate sees the same step
-    /// again with the point, so a Wield window there pauses the run.
+    /// again with the point, so a Wield window there pauses the run. With the pointer at the
+    /// centre, Wield reads the control again as `pointerArrived` reads a point, and asks the
+    /// gate again before the click: a control can change its label when the pointer arrives.
     private func clickInstead(
-        _ id: Int, of step: ActionStep, at index: Int, target: StepTarget?, targets: ActionTargets,
+        _ id: Int, of step: ActionStep, at index: Int, target: StepTarget?, targets: ActionTargets, appName: String,
         gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
     ) async -> Fallback {
         var note = StepNote(kind: "press")
@@ -598,18 +602,19 @@ final class ElementReader: @unchecked Sendable {
             return .done(StepOutcome(result: .failed(reason: error.reason), note: note))
         }
         // The control must still show at its centre with the pointer there, as for a click at a
-        // point: read it again up to `rereadAttempts` times, and click right after a read that
-        // finds it there.
+        // point, and read as it did before the gate: read it again up to `rereadAttempts` times,
+        // and click right after a read that finds it so.
         try? await Task.sleep(for: Self.pointerSettle)
         let outcome = await Reread.untilMatch(
             attempts: Self.rereadAttempts,
-            read: { await self.onQueue { self.uncoveredCentre(of: id, targets: targets) } },
+            read: { await self.onQueue { self.controlAtCentre(id, centre: centre, targets: targets, appName: appName) } },
             matches: { found in
-                guard found != .success(centre) else { return true }
                 let why = switch found {
-                case .success: "moved"
+                // The control is the scanned element itself, so only its frame may differ.
+                case let .success(second): target?.matchesAfterPointerArrived(second, sameElement: true) == true ? nil : "fields"
                 case let .failure(failure): failure.check
                 }
+                guard let why else { return true }
                 Log.app.notice("pointer-reread press=\(why, privacy: .public)")
                 return false
             },
@@ -629,11 +634,44 @@ final class ElementReader: @unchecked Sendable {
         case .cancelled:
             return .cancelled
         }
+        guard !Task.isCancelled else { return .cancelled }
+        switch await gate(index, step, target, centre) {
+        case .go:
+            break
+        case let .halt(halt):
+            return .halt(halt)
+        case let .fail(reason, check):
+            note.check = check
+            return .done(StepOutcome(result: .failed(reason: reason), note: note))
+        }
         guard let clicked = await Self.click(at: centre) else { return .cancelled }
         guard case .done = clicked.result else { return .done(clicked) }
         return .done(StepOutcome(
             result: .done(via: .pointerInstead), note: note.via(.pointerInstead), focusBeforePress: focusBefore
         ))
+    }
+
+    /// The control read again with the pointer at `centre`: it must still be uncovered there,
+    /// with the same centre, and read as the scan did.
+    private func controlAtCentre(
+        _ id: Int, centre: CGPoint, targets: ActionTargets, appName: String
+    ) -> Result<StepTarget, StepFailure> {
+        switch uncoveredCentre(of: id, targets: targets) {
+        case let .failure(failure):
+            return .failure(failure)
+        case let .success(now) where now != centre:
+            return .failure(StepFailure(Self.changedUnderPointer(at: centre, verb: "click"), check: "changed-under-pointer"))
+        case .success:
+            break
+        }
+        switch controlTarget(id, targets: targets, appName: appName) {
+        case let .target(found?):
+            return .success(found)
+        case let .failed(failure):
+            return .failure(failure)
+        case .target(nil), .focus, .pointTarget, .wieldOnTop, .wieldHasKeys:
+            return .failure(StepFailure(Self.noSuchControl, check: "no-control-target"))
+        }
     }
 
     /// The control's frame centre, read again, when the element the window server finds there
