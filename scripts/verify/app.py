@@ -2052,6 +2052,15 @@ PAGE_ASK = "can see each click, scroll, and key."
 PAGE_GRANT = "Approve lets Wield click, scroll, and press keys on this page until the task ends."
 
 
+def inside(inner, outer, tolerance=1):
+    """True when frame inner lies within frame outer, give or take tolerance points."""
+    return (
+        inner["x"] >= outer["x"] - tolerance and inner["y"] >= outer["y"] - tolerance
+        and inner["x"] + inner["width"] <= outer["x"] + outer["width"] + tolerance
+        and inner["y"] + inner["height"] <= outer["y"] + outer["height"] + tolerance
+    )
+
+
 def scroll_point(x, y, amount, direction="down"):
     """A scroll at top-left screen point x, y."""
     return '{"action": "scroll", "direction": "%s", "amount": %d, {point:%g,%g}}' % (direction, amount, x, y)
@@ -2117,13 +2126,37 @@ def act_web_page(run):
         name, "page two got no click before an ask", events("two", "click") == two_clicks, "%d clicks" % two_clicks,
         "%d clicks" % events("two", "click"),
     )
+
+    # Three cards make the transcript taller than the panel shows. The panel scrolls so the
+    # whole ask row, with its buttons, is in the visible part of the transcript.
+    def row_shown(state):
+        buttons = state["panel"].get("buttons", {})
+        transcript, row, stop = buttons.get("transcript"), buttons.get("ask.row"), buttons.get("ask.Stop")
+        return bool(transcript and row and stop) and inside(row, transcript) and inside(stop, transcript)
+
+    def row_frames(state):
+        buttons = state["panel"].get("buttons", {})
+        return "transcript %s, ask row %s, Stop %s" % tuple(
+            show(buttons[key]) if buttons.get(key) else None for key in ("transcript", "ask.row", "ask.Stop"))
+
+    state = run.expect(
+        name, "the last ask row and its Stop button lie inside the visible transcript", row_shown,
+        "ask row and Stop inside the transcript", row_frames, timeout=3,
+    )
     run.shot("web-page-asks-again")
-    # Esc, not a click on Stop: with three cards the third card's ask row is below the
-    # transcript's visible part, so its Stop frame lies outside the panel.
-    if asks_about("two.wield.test")(state):
+    if not row_shown(state):
+        # A click at a hidden Stop lands on whatever is under it, so Esc ends the task instead.
         run.wield.key("escape")
         run.expect(
-            name, "Esc at the ask ends the task with page two not clicked",
+            name, "Esc ends the task with page two not clicked",
+            lambda s: loop_of(s).get("end") == "stopped" and events("two", "click") == two_clicks,
+            'panel.loop.end "stopped", page two %d clicks' % two_clicks,
+            lambda s: "end %s, page two %d clicks" % (loop_of(s).get("end"), events("two", "click")),
+        )
+    elif asks_about("two.wield.test")(state):
+        run.click(*panel_button(state, "ask.Stop"))
+        run.expect(
+            name, "Stop in the ask row ends the task with page two not clicked",
             lambda s: loop_of(s).get("end") == "stopped" and events("two", "click") == two_clicks,
             'panel.loop.end "stopped", page two %d clicks' % two_clicks,
             lambda s: "end %s, page two %d clicks" % (loop_of(s).get("end"), events("two", "click")),
