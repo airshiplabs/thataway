@@ -30,7 +30,20 @@ import Testing
         #expect(described.components(separatedBy: "</pointed_content>").count == 2)
     }
 
+    static let onlyPointedApp =
+        "It shows only the windows of the app the user pointed at. Other apps, the desktop, and Wield are left out."
+
+    @Test func everyPictureSaysItShowsOnlyThePointedApp() {
+        #expect(PromptComposer.lookNote.contains(Self.onlyPointedApp))
+        #expect(!PromptComposer.lookNote.contains("whole screen"))
+        #expect(PromptComposer.instructions.contains(
+            "After your steps run, Wield sends a new screenshot of the screen and asks you again. \(Self.onlyPointedApp)"
+        ))
+        #expect(!PromptComposer.instructions.contains("whole screen"))
+    }
+
     @Test func imageLocationIsStated() {
+        let onlyPointedApp = Self.onlyPointedApp
         // 236 by 64 pixels of the button at x 400, y 300, two pixels per point.
         var pointed = context
         pointed.picture = ScreenPicture(
@@ -40,10 +53,12 @@ import Testing
         pointed.pointedArea = CGRect(x: 400, y: 300, width: 118, height: 32)
         let attached = PromptComposer.describe(pointed, image: .attached)
         #expect(attached.contains("A screenshot of what they pointed at is attached."))
+        #expect(attached.contains(onlyPointedApp))
         #expect(attached.contains("The screenshot is 236 by 64 pixels."))
         #expect(attached.contains("The user pointed at x 0 to 236, y 0 to 64 in it."))
         let file = PromptComposer.describe(pointed, image: .file(path: "/tmp/a.png"))
         #expect(file.contains("A screenshot of what they pointed at is saved at /tmp/a.png"))
+        #expect(file.contains(onlyPointedApp))
         #expect(file.contains("The screenshot is 236 by 64 pixels."))
         #expect(PromptComposer.describe(context, image: .none).contains("No screenshot is attached, so do not give x and y, and do not use key or look."))
 
@@ -54,11 +69,14 @@ import Testing
             topLeftRect: CGRect(x: 0, y: 0, width: 1440, height: 900), coverage: .wholeDisplay
         )
         let wholeAttached = PromptComposer.describe(looked, image: .attached)
-        #expect(wholeAttached.contains("A screenshot of the whole screen, taken after Wield's last steps, is attached."))
+        #expect(wholeAttached.contains("A screenshot of the screen, taken after Wield's last steps, is attached."))
+        #expect(wholeAttached.contains(onlyPointedApp))
+        #expect(!wholeAttached.contains("whole screen"))
         #expect(wholeAttached.contains("The screenshot is 1440 by 900 pixels."))
         #expect(wholeAttached.contains("The user pointed at x 400 to 518, y 300 to 332 in it."))
         let wholeFile = PromptComposer.describe(looked, image: .file(path: "/tmp/b.png"))
-        #expect(wholeFile.contains("A screenshot of the whole screen, taken after Wield's last steps, is saved at /tmp/b.png"))
+        #expect(wholeFile.contains("A screenshot of the screen, taken after Wield's last steps, is saved at /tmp/b.png"))
+        #expect(wholeFile.contains(onlyPointedApp))
 
         // No pointed area, or one that misses the picture, leaves the pointed-area line out.
         var noArea = looked

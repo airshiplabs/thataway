@@ -18,6 +18,7 @@ import json
 import re
 import shutil
 import statistics
+import subprocess
 import sys
 import time
 import traceback
@@ -733,13 +734,17 @@ def first_run(run):
         run.shot("first-run-settings")
 
 
+ONLY_POINTED_APP = (
+    "It shows only the windows of the app the user pointed at. Other apps, the desktop, and Wield are left out."
+)
 LOOK_NOTE = (
-    "Wield took the steps above. A new screenshot of the whole screen is attached. "
+    "Wield took the steps above. A new screenshot is attached. " + ONLY_POINTED_APP + " "
     "Reply with the next steps, or with no block when the task is done."
 )
 CUT_SHORT_NOTE = "(Wield stopped this reply before it ended, so none of its steps ran.)"
-WHOLE_SCREEN = "A screenshot of the whole screen, taken after Wield's last steps, is attached."
+WHOLE_SCREEN = "A screenshot of the screen, taken after Wield's last steps, is attached.\n" + ONLY_POINTED_APP
 POINTED_AREA_LINE = re.compile(r"The user pointed at x [\d.]+ to [\d.]+, y [\d.]+ to [\d.]+ in it\.")
+POINTED_AREA_LINE_VALUES = re.compile(r"The user pointed at x ([\d.]+) to ([\d.]+), y ([\d.]+) to ([\d.]+) in it\.")
 STUB_FAILURE = 'HTTP 500: {"error":{"message":"stub failure on purpose"}}'
 CLICK_CENTER = '{"action": "click", "x": {cx}, "y": {cy}}'
 LOOK = '{"action": "look"}'
@@ -963,9 +968,10 @@ def act_click_loop(run):
         )
         system = second["body"]["messages"][0]["content"]
         run.e.check(
-            name, "request 2's system prompt places the pointed area in the whole-screen picture",
+            name, "request 2's system prompt places the pointed area in the picture of the screen",
             bool(POINTED_AREA_LINE.search(system)) and WHOLE_SCREEN in system,
-            "the pointed-area line and the whole-screen sentence", system[-300:],
+            "the pointed-area line, and the sentences that the picture shows the screen with only the pointed app's windows",
+            system[-400:],
         )
     run.shot("click-loop-done")
     close_panel(run)
@@ -2037,6 +2043,170 @@ def act_web_field(run):
     close_panel(run)
 
 
+OTHER_APP_ASK = "That window is not in the screenshot the model saw."
+
+
+def is_green(rgb):
+    return len(rgb) == 3 and rgb[1] > 200 and rgb[1] - rgb[0] > 80 and rgb[1] - rgb[2] > 100
+
+
+def picture_pixel(system, pointed_frame, x, y):
+    """The pixel of top-left screen point x, y in a request's picture, from the pointed-area line
+    in its system prompt and the pointed area's screen frame, as the stub maps {point:X,Y}."""
+    found = POINTED_AREA_LINE_VALUES.search(system)
+    if not found:
+        raise harness.Failure("the system prompt names no pointed area")
+    min_x, max_x, min_y, max_y = (float(value) for value in found.groups())
+    px = min_x + (x - pointed_frame["x"]) * (max_x - min_x) / pointed_frame["width"]
+    py = min_y + (y - pointed_frame["y"]) * (max_y - min_y) / pointed_frame["height"]
+    return int(px), int(py)
+
+
+def inside_points(frame, inset):
+    """Four points inset from a frame's corners."""
+    left, top = frame["x"] + inset, frame["y"] + inset
+    right, bottom = frame["x"] + frame["width"] - inset, frame["y"] + frame["height"] - inset
+    return [(left, top), (right, top), (left, bottom), (right, bottom)]
+
+
+def start_decoy(run, scenario):
+    """Starts a second app's window beside the fixture window: the fixture binary run as its
+    own process, bright green, with a digit key. Returns the process and its frames, or None
+    after recording why it cannot run."""
+    window = run.fixture_now()["window"]
+    frames_file = run.directory / "decoy.json"
+    frames_file.unlink(missing_ok=True)
+    process = subprocess.Popen(
+        [str(harness.FIXTURE_BINARY), "decoy", str(frames_file), "%g" % (window["x"] + window["width"] + 24), "%g" % (window["y"] + 40)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    decoy = watch(lambda: harness.read_json(frames_file), bool, 5.0)
+    if decoy is None:
+        process.terminate()
+        process.wait(timeout=5)
+        raise harness.Failure("the second app's window did not start")
+    screen, shown = decoy["screen"], decoy["window"]
+    if not all(contains(screen, point) for point in inside_points(shown, 0)):
+        run.e.blocked(
+            scenario, "the second app's window fits on the display beside the fixture",
+            "the display is too small: the window at %s is not inside %s" % (show(shown), show(screen)),
+        )
+        return process, None
+    return process, decoy
+
+
+def act_other_app(run):
+    """A green window of a second app sits beside the fixture. The user drags an area from the
+    fixture into that window. Neither the dragged-area picture nor the look picture the model
+    gets holds any of that window, and a scripted click on the second app's digit key asks first
+    and does not click."""
+    name = "act_other_app"
+    if not acting_possible(run, name):
+        return
+    process, decoy = start_decoy(run, name)
+    try:
+        if decoy is None:
+            return
+        decoy_file = run.directory / "decoy.json"
+        state = run.expect(
+            name, "the second app's window shows without taking focus from %s" % FIXTURE,
+            lambda s: run.in_front(s) and not harness.read_json(decoy_file)["active"],
+            "%s frontmost and active, the second app not active" % FIXTURE,
+            lambda s: "%s, second app active=%s" % (run.front(s), harness.read_json(decoy_file)["active"]),
+        )
+        if not run.in_front(state):
+            return
+
+        def decoy_clicks():
+            return harness.read_json(decoy_file)["clicks"]
+
+        # The window is on the screen: a picture of the display there shows it green.
+        screen_shot = run.e.directory / "requests" / "other-app-on-screen.png"
+        screen_shot.parent.mkdir(exist_ok=True)
+        run.wield.screenshot(screen_shot, decoy["window"])
+        on_screen = json.loads(harness.run(harness.FIXTURE_BINARY, "pixel", screen_shot).stdout)
+        corners = [on_screen[corner] for corner in ("topLeft", "topRight", "bottomLeft", "bottomRight")]
+        if not run.e.check(
+            name, "the second app's window shows green on the display", all(is_green(rgb) for rgb in corners),
+            "four green corners", corners,
+        ):
+            return
+
+        # The dragged area starts in the fixture window and ends inside the second app's window.
+        # Its centre is in the fixture, so the fixture is the app the user pointed at.
+        window, shown = run.fixture_now()["window"], decoy["window"]
+        left = window["x"] + window["width"] - 300
+        region = {"x": left, "y": shown["y"], "width": shown["x"] + shown["width"] - left, "height": shown["height"]}
+        label = fixture_frame(run, "label")
+        label_point = (label["x"] + label["width"] - 20, label["y"] + label["height"] / 2)
+        if not contains(window, center(region)) or not contains(region, label_point):
+            raise harness.Failure(
+                "the dragged area %s does not have its centre in the fixture window %s and the label's end at %s"
+                % (show(region), show(window), label_point)
+            )
+        key = decoy["key"]["point"]
+        write_script(run, [
+            {"reply": actions(LOOK)},
+            {"reply": actions(click_point(key["x"], key["y"]))},
+            {"reply": "Done."},
+        ], pointed_frame=region)
+        requests_before = len(run.requests())
+        drag_around(run, name, region)
+        send_question(run, name, "Enter the code from the other window with its keypad.")
+        wait_for_requests(run, requests_before + 2, timeout=12)
+
+        # Request 1's first user message carries the dragged-area picture, request 2's last the look picture.
+        for number, picture, which in ((1, "dragged-area picture", 0), (2, "look picture", -1)):
+            request = json.loads(run.requests()[requests_before + number - 1].read_text())
+            user = [message for message in request["body"]["messages"] if message["role"] == "user"][which]
+            url = image_url(user) or ""
+            if not run.e.check(
+                name, "request %d carries the %s" % (number, picture), url.startswith("data:image/png;base64,"),
+                "a data:image/png URL", url[:40],
+            ):
+                continue
+            path = run.e.directory / "requests" / ("%03d-other-app.png" % request["number"])
+            path.write_bytes(base64.b64decode(url.split(",", 1)[1]))
+            system = request["body"]["messages"][0]["content"]
+            points = [picture_pixel(system, region, x, y) for x, y in inside_points(shown, 12) + [label_point]]
+            samples = json.loads(harness.run(
+                harness.FIXTURE_BINARY, "pixel", path, *[str(value) for point in points for value in point],
+            ).stdout)["points"]
+            run.e.check(
+                name, "the %s holds none of the second app's window: no green where it sits" % picture,
+                not any(is_green(rgb) for rgb in samples[:4]), "no green at pixels %s" % points[:4], samples[:4],
+            )
+            run.e.check(
+                name, "the %s still shows the pointed app: the label is yellow" % picture,
+                is_yellow(samples[4]), "yellow at pixel %s" % (points[4],), samples[4],
+            )
+            run.e.check(
+                name, "request %d's system prompt says the picture shows only the pointed app's windows" % number,
+                ONLY_POINTED_APP in system, ONLY_POINTED_APP, system[-300:],
+            )
+
+        def waiting(state):
+            return (runs_of(state)[-1].get("waiting") if runs_of(state) else None) or ""
+
+        state = run.expect(
+            name, "a click on the second app's digit key asks first and names why",
+            lambda s: OTHER_APP_ASK in waiting(s), 'an ask with "%s"' % OTHER_APP_ASK, waiting, timeout=8,
+        )
+        run.e.check(name, "the digit key got no click before the ask", decoy_clicks() == 0, 0, decoy_clicks())
+        run.shot("other-app-asks")
+        if OTHER_APP_ASK in waiting(state):
+            run.click(*panel_button(state, "ask.Stop"))
+            run.expect(
+                name, "Stop ends the task with the digit key not clicked",
+                lambda s: loop_of(s).get("end") == "stopped" and decoy_clicks() == 0,
+                'panel.loop.end "stopped", 0 clicks', lambda s: "end %s, %d clicks" % (loop_of(s).get("end"), decoy_clicks()),
+            )
+        close_panel(run)
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
 def shipped_build(evidence):
     name = "shipped_build"
     app = harness.ROOT / "build" / "Wield.app"
@@ -2085,6 +2255,7 @@ SCENARIOS = [
     ("act_stale_edit", "stub", act_stale_edit),
     ("act_own_window", "stub", act_own_window),
     ("act_web_field", "stub", act_web_field),
+    ("act_other_app", "stub", act_other_app),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),
 ]

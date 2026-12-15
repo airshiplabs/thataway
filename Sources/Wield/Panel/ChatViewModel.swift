@@ -417,7 +417,9 @@ final class ChatViewModel {
         return nil
     }
 
-    /// Waits for the screen to settle, takes a screenshot of the whole display, and asks again.
+    /// Waits for the screen to settle, takes a screenshot of the display with only the pointed
+    /// app's windows, and asks again. With no window of that app on screen the task ends: the
+    /// look never falls back to other apps' windows.
     private func lookAgain() {
         let turnNumber = startTurn()
         loopTurnWatch = Stopwatch("loop-turn")
@@ -425,14 +427,23 @@ final class ChatViewModel {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
             let lookWatch = Stopwatch("look")
-            let picture: ScreenPicture? = if let area = capture?.context.pointedArea {
-                await Screenshotter.captureDisplay(holding: area)
+            let shot: Result<ScreenPicture, Screenshotter.Failure> = if let area = capture?.context.pointedArea {
+                await Screenshotter.captureDisplay(holding: area, showing: capture?.pointedPID)
             } else {
-                nil
+                .failure(.failed)
             }
             lookWatch.stop()
             guard !Task.isCancelled, isCurrent(turnNumber), loop?.phase == .looking else { return }
-            guard let picture else {
+            let picture: ScreenPicture
+            switch shot {
+            case let .success(taken):
+                picture = taken
+            case .failure(.noAppWindow):
+                loop?.fail(capture?.pointedPID == nil
+                    ? "Wield cannot tell which app you pointed at, and it shows the model only that app's windows."
+                    : "\(actionAppName) has no window on the screen, and Wield shows the model only the app you pointed at.")
+                return
+            case .failure(.failed):
                 loop?.fail("Wield could not take a screenshot.")
                 return
             }

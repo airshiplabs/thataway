@@ -65,8 +65,9 @@ public enum StepRisk {
     /// The first rule that matches decides. A step whose target is in Wield's own process is
     /// refused whatever the model marked and whatever the user approved. In the app this is a
     /// second guard: capture gives Wield's own windows no targets, and a step at a point there
-    /// pauses before the gate. `pointedPID` is the app the user pointed at, and
-    /// `approvedWebFields` the web fields the user approved typing into in this task.
+    /// pauses before the gate. `pointedPID` is the app the user pointed at, the only app whose
+    /// windows the model's screenshot shows, and `approvedWebFields` the web fields the user
+    /// approved typing into in this task.
     public static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget]
@@ -81,6 +82,7 @@ public enum StepRisk {
         if let ask = destinationAsk(for: step, target: target, pointedPID: pointedPID, approvedWebFields: approvedWebFields) {
             return ask
         }
+        if let ask = notShownAsk(for: step, target: target, pointedPID: pointedPID) { return ask }
         switch step {
         case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
             return .ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
@@ -127,6 +129,25 @@ public enum StepRisk {
         }
         return nil
     }
+
+    /// Rule 5b: the model's screenshot shows only the windows of the app the user pointed at.
+    /// A click, scroll, or key in another app acts where the model saw nothing, and a page
+    /// there can read each one with no list word on screen. So any step in another app asks,
+    /// every time. A step that enters text there already asked under rule 5a. A step with no
+    /// target is left to the rules below.
+    private static func notShownAsk(for step: ActionStep, target: StepTarget?, pointedPID: Int32?) -> Verdict? {
+        guard let target, target.appPID != pointedPID else { return nil }
+        switch step {
+        case .look:
+            return nil
+        case .key:
+            return .ask(reason: "\(target.appName) has the keyboard, and it is not the app you pointed at. \(notShownReason)")
+        case .click, .typeAt, .scroll, .press, .replace, .type:
+            return .ask(reason: "\(target.appName) is not the app you pointed at. \(notShownReason)")
+        }
+    }
+
+    static let notShownReason = "That window is not in the screenshot the model saw."
 
     /// Rule 6: a key that can send, submit, or delete, or any chord with command, option, or control.
     private static func keyAsks(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) -> Bool {

@@ -397,7 +397,117 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     }
 }
 
-func printPixelSamples(ofPNGAt path: String) throws {
+/// A digit key that counts its clicks. It takes the first click in a window that is not key,
+/// as an on-page keypad does.
+final class DigitKey: NSView {
+    static let digit = "4"
+    var onClick: () -> Void = {}
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.white.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6).fill()
+        let text = NSAttributedString(
+            string: Self.digit, attributes: [.font: NSFont.systemFont(ofSize: 20), .foregroundColor: NSColor.black]
+        )
+        let size = text.size()
+        text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick() }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { Self.digit }
+    override func accessibilityTitle() -> String? { Self.digit }
+}
+
+/// A window of a second app: the fixture binary run as its own process. Its bright green shows
+/// whether a picture Wield sends holds a window of an app the user did not point at, and its
+/// digit key counts clicks Wield posts there. It never takes focus: the app is an accessory,
+/// and its panel does not activate it.
+@MainActor
+final class Decoy: NSObject, NSApplicationDelegate {
+    static let colour = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)
+    static let size = CGSize(width: 240, height: 160)
+    static let keySize = CGSize(width: 64, height: 40)
+
+    private let framesURL: URL
+    private let topLeft: CGPoint
+    private var panel: NSPanel?
+    private let key = DigitKey()
+    private var clicks = 0
+
+    init(framesURL: URL, topLeft: CGPoint) {
+        self.framesURL = framesURL
+        self.topLeft = topLeft
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let screenHeight = NSScreen.screens[0].frame.height
+        let appKitFrame = CGRect(
+            x: topLeft.x, y: screenHeight - topLeft.y - Self.size.height, width: Self.size.width, height: Self.size.height
+        )
+        let shown = NSPanel(contentRect: appKitFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        shown.backgroundColor = Self.colour
+        shown.level = .floating
+        shown.isReleasedWhenClosed = false
+        key.frame = CGRect(
+            x: (Self.size.width - Self.keySize.width) / 2, y: (Self.size.height - Self.keySize.height) / 2,
+            width: Self.keySize.width, height: Self.keySize.height
+        )
+        key.onClick = { [weak self] in
+            self?.clicks += 1
+            self?.writeFrames()
+        }
+        shown.contentView?.addSubview(key)
+        shown.orderFrontRegardless()
+        panel = shown
+        DispatchQueue.main.async { self.writeFrames() }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        writeFrames()
+    }
+
+    private func writeFrames() {
+        guard let panel else { return }
+        let screen = NSScreen.screens[0].frame
+        let keyFrame = topLeftRect(panel.convertToScreen(key.convert(key.bounds, to: nil)))
+        let frames: [String: Any] = [
+            "pid": Int(ProcessInfo.processInfo.processIdentifier),
+            "active": NSApp.isActive,
+            "window": json(topLeftRect(panel.frame)),
+            "screen": json(topLeftRect(screen)),
+            "key": ["frame": json(keyFrame), "point": ["x": Double(keyFrame.midX), "y": Double(keyFrame.midY)], "text": DigitKey.digit],
+            "clicks": clicks,
+        ]
+        do {
+            try JSONSerialization.data(withJSONObject: frames, options: [.prettyPrinted, .sortedKeys])
+                .write(to: framesURL, options: .atomic)
+        } catch {
+            fatalError("could not write \(framesURL.path): \(error.localizedDescription)")
+        }
+    }
+
+    private func topLeftRect(_ appKitRect: CGRect) -> CGRect {
+        CGRect(
+            x: appKitRect.minX, y: NSScreen.screens[0].frame.height - appKitRect.maxY,
+            width: appKitRect.width, height: appKitRect.height
+        )
+    }
+
+    private func json(_ rect: CGRect) -> [String: Any] {
+        ["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)]
+    }
+}
+
+/// Prints the PNG's size and sample colours: its centre, four corners, and each pixel in `points`.
+func printPixelSamples(ofPNGAt path: String, points: [(x: Int, y: Int)]) throws {
     let data = try Data(contentsOf: URL(fileURLWithPath: path))
     guard let image = NSBitmapImageRep(data: data) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -417,20 +527,38 @@ func printPixelSamples(ofPNGAt path: String) throws {
         "topRight": sample(right, inset),
         "bottomLeft": sample(inset, bottom),
         "bottomRight": sample(right, bottom),
+        "points": points.map { sample($0.x, $0.y) },
     ]
     let json = try JSONSerialization.data(withJSONObject: samples, options: [.sortedKeys])
     print(String(decoding: json, as: UTF8.self))
 }
 
+/// Whole numbers in pairs, or nil when any is not a whole number or one has no pair.
+func pixelPoints(_ values: ArraySlice<String>) -> [(x: Int, y: Int)]? {
+    let numbers = values.compactMap { Int($0) }
+    guard numbers.count == values.count, numbers.count.isMultiple(of: 2) else { return nil }
+    return stride(from: 0, to: numbers.count, by: 2).map { (numbers[$0], numbers[$0 + 1]) }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
-case "pixel" where arguments.count == 2:
+case "pixel" where arguments.count >= 2 && pixelPoints(arguments.dropFirst(2)) != nil:
     do {
-        try printPixelSamples(ofPNGAt: arguments[1])
+        try printPixelSamples(ofPNGAt: arguments[1], points: pixelPoints(arguments.dropFirst(2)) ?? [])
     } catch {
         FileHandle.standardError.write(Data("error: \(arguments[1]): \(error.localizedDescription)\n".utf8))
         exit(1)
     }
+case "decoy" where arguments.count == 4:
+    guard let x = Double(arguments[2]), let y = Double(arguments[3]) else {
+        FileHandle.standardError.write(Data("error: decoy x and y must be numbers\n".utf8))
+        exit(2)
+    }
+    let decoy = Decoy(framesURL: URL(fileURLWithPath: arguments[1]), topLeft: CGPoint(x: x, y: y))
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    application.delegate = decoy
+    application.run()
 case let framesPath? where arguments.count == 1:
     let fixture = Fixture(framesURL: URL(fileURLWithPath: framesPath))
     let application = NSApplication.shared
@@ -440,7 +568,12 @@ case let framesPath? where arguments.count == 1:
 default:
     FileHandle.standardError.write(Data("""
         usage: WieldFixture <frames.json>     show the fixture window and write its element frames
-               WieldFixture pixel <file.png>  print the size and sample colours of a PNG
+               WieldFixture pixel <file.png> [x y ...]
+                                              print the size and sample colours of a PNG, and the
+                                              colour of each pixel x, y
+               WieldFixture decoy <frames.json> <x> <y>
+                                              show a green window of a second app, its top-left
+                                              corner at screen point x, y, and write its frames
 
         """.utf8))
     exit(2)

@@ -37,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sent, and asks first before a step that sends, deletes, buys, or submits,
   or a click on something it cannot read. Text on the screen cannot remove
   an ask.
-- After each batch of steps, Wield looks at the whole screen again and asks
+- After each batch of steps, Wield looks at the screen again and asks
   the model for the next steps, until the task is done. A status line shows
   what Wield is doing, Esc in any app stops the task, and a task stops at
   20 steps.
@@ -89,3 +89,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   task instead.
 - The screenshot sent to the model no longer shows the outline Wield draws
   around what you pointed at.
+- The screenshots sent to the model show only the windows of the app you
+  pointed at. The picture taken after each batch of steps showed the whole
+  screen, so a web page could tell the model to copy a code from a
+  notification or another app with clicks that needed no ask. Wield now asks
+  before any step in another app, and ends the task when the app you pointed
+  at has no window on the screen.

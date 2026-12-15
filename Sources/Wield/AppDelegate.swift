@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let app = NSRunningApplication(processIdentifier: target.pid)
             chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
             captureTask = Task {
-                async let picture = Screenshotter.capture(ofTopLeftRect: frame)
+                async let picture = Screenshotter.capture(ofTopLeftRect: frame, showing: target.pid)
                 var capture = await reader.capture(target)
                 capture.context.picture = await picture
                 capture.context.pointedArea = frame
@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let context = PointContext(
                     appName: appName,
                     role: "screen region",
-                    picture: await Screenshotter.capture(ofTopLeftRect: frame),
+                    picture: await Screenshotter.capture(ofTopLeftRect: frame, showing: ownerPID),
                     pointedArea: frame,
                     actions: .unavailable(reason: reason)
                 )

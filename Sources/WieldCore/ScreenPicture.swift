@@ -4,7 +4,8 @@ import Foundation
 /// One screenshot and the screen area it shows, so a pixel the model names maps back to a
 /// screen point.
 public struct ScreenPicture: Sendable, Equatable {
-    /// What the picture shows: the pointed area at pointing time, or the whole display after a batch.
+    /// The area the picture covers: the pointed area at pointing time, or the whole display after
+    /// a batch. Either way it shows only the windows of the app the user pointed at.
     public enum Coverage: Sendable, Equatable { case pointedArea, wholeDisplay }
 
     public let png: Data

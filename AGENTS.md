@@ -170,6 +170,9 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   in a task, and before it types into an app other than the one pointed at.
   Approving that first step also lets later steps type into the same field
   until the task ends.
+- Every picture sent to the model shows only the windows of the app the user
+  pointed at. Never send a picture of the whole display. Wield asks before
+  any step in another app, because the model did not see that app.
 - Only what Wield reads itself decides an ask. The model can add an ask and
   cannot remove one. User input outside the panel pauses a run, Esc stops it,
   and Wield never posts input onto its own windows.

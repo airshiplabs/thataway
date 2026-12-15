@@ -43,8 +43,8 @@ public enum PromptComposer {
         delete, forwardDelete, space, up, down, left, right, pageUp, pageDown, home, or end, with \
         modifiers from shift, command, option, and control. A scroll scrolls at x and y, direction up \
         or down, amount 1 to 25 lines. End the list after a step that changes \
-        what the screen shows. After your steps run, Wield sends a new screenshot of the whole screen \
-        and asks you again. A look takes that screenshot with no other step. When the task is done, \
+        what the screen shows. After your steps run, Wield sends a new screenshot of the screen and \
+        asks you again. \(onlyPointedApp) A look takes that screenshot with no other step. When the task is done, \
         reply with no block, or end the list with {"action": "done"}. \
         If Wield cannot act, say why in one sentence. Use the reason given with what the user \
         pointed at, or tell the user to point at the element first.
@@ -60,6 +60,11 @@ public enum PromptComposer {
     private static let sharedLabelNote = "(more than one control has this label, so Wield cannot use it)"
     private static let noLabelNote = "(no label, so Wield cannot use it)"
 
+    /// Every screenshot Wield sends holds only the pointed app's windows, so the model knows that
+    /// other apps on the screen are not in it.
+    static let onlyPointedApp =
+        "It shows only the windows of the app the user pointed at. Other apps, the desktop, and Wield are left out."
+
     public static func systemPrompt(for context: PointContext?, image: ImageLocation) -> String {
         guard let context else { return instructions }
         return instructions + "\n\n" + describe(context, image: image)
@@ -67,7 +72,7 @@ public enum PromptComposer {
 
     /// The user message Wield adds after each batch, with the new screenshot attached.
     public static let lookNote = """
-        Wield took the steps above. A new screenshot of the whole screen is attached. \
+        Wield took the steps above. A new screenshot is attached. \(onlyPointedApp) \
         Reply with the next steps, or with no block when the task is done.
         """
 
@@ -130,12 +135,12 @@ public enum PromptComposer {
             lines.append("No screenshot is attached, so do not give x and y, and do not use key or look.")
         case .attached:
             lines.append(context.picture?.coverage == .wholeDisplay
-                ? "A screenshot of the whole screen, taken after Wield's last steps, is attached."
+                ? "A screenshot of the screen, taken after Wield's last steps, is attached."
                 : "A screenshot of what they pointed at is attached.")
             lines += pictureLines(context)
         case let .file(path):
             lines.append(context.picture?.coverage == .wholeDisplay
-                ? "A screenshot of the whole screen, taken after Wield's last steps, is saved at \(path)"
+                ? "A screenshot of the screen, taken after Wield's last steps, is saved at \(path)"
                 : "A screenshot of what they pointed at is saved at \(path)")
             lines += pictureLines(context)
         }
@@ -146,7 +151,7 @@ public enum PromptComposer {
     /// pixels for a click.
     private static func pictureLines(_ context: PointContext) -> [String] {
         guard let picture = context.picture else { return [] }
-        var lines = ["The screenshot is \(picture.pixelWidth) by \(picture.pixelHeight) pixels."]
+        var lines = [onlyPointedApp, "The screenshot is \(picture.pixelWidth) by \(picture.pixelHeight) pixels."]
         if let area = context.pointedArea, let pixels = picture.pixelRect(of: area) {
             lines.append(
                 "The user pointed at x \(Int(pixels.minX)) to \(Int(pixels.maxX)), y \(Int(pixels.minY)) to \(Int(pixels.maxY)) in it."

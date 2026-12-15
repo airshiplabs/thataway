@@ -45,7 +45,9 @@ right System Settings pane.
 - **Accessibility** lets Wield read the text under the pointer, and click and
   type for you.
 - **Screen Recording** lets it send a picture of what you pointed at, and look
-  at the screen while it works. Relaunch Wield after you turn this on.
+  at the screen while it works. Relaunch Wield after you turn this on. Each
+  picture shows only the windows of the app you pointed at. Other apps, the
+  desktop, notifications, and Wield's own panel are left out.
 
 With Accessibility alone you get text context. A dragged rectangle needs
 Screen Recording, because it has no text.
@@ -68,8 +70,11 @@ Screen Recording, because it has no text.
    deletes, buys, or submits, or a click on something Wield cannot read, the
    card asks first. Approve runs that one step, and Stop drops it. When what
    Wield asked about changed before you approved, Wield does not run the step.
-   After each batch of steps, Wield takes a new screenshot of the whole screen
-   and asks the model again, until the model replies with no steps. Without
+   After each batch of steps, Wield takes a new screenshot of the screen that
+   shows only the app you pointed at, and asks the model again, until the
+   model replies with no steps. When that app has no window on the screen, the
+   task ends. Before any step in another app, such as a click on a window the
+   model was not shown, the card asks first. Without
    Screen Recording, or on a connection that sends no pictures, Wield stops
    after the first batch. A line under the chat says what Wield is doing and
    how many steps it took. Esc in any app stops the task.
@@ -164,13 +169,19 @@ graph TD
   A web page can read a field as it is typed, with no button click. Approving
   that first step also lets later steps type into the same field until the
   task ends.
+- Every picture Wield sends shows only the windows of the app you pointed at.
+  `Screenshotter` lists that app's windows and captures only those, so the
+  model never sees a notification or another app's window. Because the model
+  cannot see other apps, Wield asks before every step whose target is in
+  another app, or while another app has the keyboard.
 - A `press` or a `type` with a control uses only a control from the list that
   Wield scans in the pointed element, and only when the card can name it
   alone. Right before it acts, Wield reads the control's role and label again
   and stops when either changed.
 - A click at a point acts on whatever app window is at that point. Right
   before it, Wield reads the element there. That reading decides whether the
-  step runs or waits for you.
+  step runs or waits for you. A window of an app you did not point at always
+  waits for you.
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
   types into a password field or a control that takes no text.
@@ -253,6 +264,15 @@ has not been measured yet.
 - A task takes at most 20 steps. Wield then stops and says so.
 - Wield decides when to ask from English labels. A button labeled in another
   language gets no ask from its label.
+- A dragged rectangle shows only the app whose window is at its centre. Parts
+  of other apps inside it are left out, and a rectangle with no app window at
+  its centre sends no picture.
+- The model sees every window of the app you pointed at, not only the window
+  you pointed at. Text in another window of that app, such as another tab or
+  window of the same browser, reaches the model.
+- A page in the app you pointed at can still steer the model. Text on the page
+  can tell it to click buttons on that page that have no word such as Send or
+  Delete, and those clicks run with no ask.
 
 ## Status
 

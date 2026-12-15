@@ -314,13 +314,69 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("a type at a focused field in the pointed app outside a web area runs", .type(text: "Thanks!", control: nil),
                 at: textField, gives: .verdict(.run)),
         RiskRow("a click on a web field runs, because it types nothing", click, at: webSearch, gives: .verdict(.run)),
-        RiskRow("a click in another app is decided by its target, as before", click, at: control(.button, "Next"), pointed: 502,
-                gives: .verdict(.run)),
+        RiskRow("a click on the button Next in another app asks, though its label has no list word", click,
+                at: control(.button, "Next"), pointed: 502, gives: .verdict(.ask(reason: notShownAsk("Mail")))),
         RiskRow("a typeAt at a password field in a web page is refused, not asked", typeAt,
                 at: StepTarget(appPID: mailPID, appName: "Mail", kind: .textField, label: "Password", isSecure: true, takesText: false,
                                frame: spot, inWebArea: true),
                 gives: .verdict(.refuse(reason: "Wield does not type into password fields.", check: "secure-field"))),
     ]
+
+    /// The ask before a step in an app whose windows the model's screenshot leaves out.
+    static func notShownAsk(_ app: String) -> String {
+        "\(app) is not the app you pointed at. That window is not in the screenshot the model saw."
+    }
+
+    static func notShownKeyAsk(_ app: String) -> String {
+        "\(app) has the keyboard, and it is not the app you pointed at. That window is not in the screenshot the model saw."
+    }
+
+    static let digitKey = StepTarget(
+        appPID: 502, appName: "Messages", kind: .button, label: "4", isSecure: false, takesText: false, frame: spot, inWebArea: true
+    )
+
+    /// The model sees only the pointed app's windows, so a step in another app asks, whatever
+    /// its target is. The same steps in the pointed app run as before.
+    static let otherAppRows: [RiskRow] = [
+        RiskRow("a click on a digit key in another app's web page asks", click, at: digitKey,
+                gives: .verdict(.ask(reason: notShownAsk("Messages")))),
+        RiskRow("a click on a text field in another app asks", click, at: otherAppField,
+                gives: .verdict(.ask(reason: notShownAsk("Messages")))),
+        RiskRow("a click where Accessibility found no element in another app asks", click, at: otherAppNoElement,
+                gives: .verdict(.ask(reason: notShownAsk("Messages")))),
+        RiskRow("a scroll in another app asks", .scroll(at: point, lines: 5), at: otherAppField,
+                gives: .verdict(.ask(reason: notShownAsk("Messages")))),
+        RiskRow("a scroll up in another app's web page asks", .scroll(at: point, lines: -25), at: digitKey,
+                gives: .verdict(.ask(reason: notShownAsk("Messages")))),
+        RiskRow("a typeAt in another app asks", typeAt, at: otherAppField, gives: otherAppAsk("Q3 plan")),
+        RiskRow("a tab while another app has the keyboard asks", .key(.tab, modifiers: []), at: otherAppField,
+                gives: .verdict(.ask(reason: notShownKeyAsk("Messages")))),
+        RiskRow("a down arrow while another app has the keyboard asks", .key(.down, modifiers: []), at: otherAppNoElement,
+                gives: .verdict(.ask(reason: notShownKeyAsk("Messages")))),
+        RiskRow("a return while another app has the keyboard asks", .key(.return, modifiers: []), at: otherAppField,
+                gives: .verdict(.ask(reason: notShownKeyAsk("Messages")))),
+        RiskRow("with no app pointed at, a click on the button Next asks", click, at: next, pointed: nil,
+                gives: .verdict(.ask(reason: notShownAsk("Mail")))),
+        RiskRow("with no app pointed at, a scroll asks", .scroll(at: point, lines: 5), at: textArea, pointed: nil,
+                gives: .verdict(.ask(reason: notShownAsk("Mail")))),
+        RiskRow("a click on the button Next in the pointed app runs", click, at: next, gives: .verdict(.run)),
+        RiskRow("a click on a web digit key in the pointed app runs", click,
+                at: StepTarget(appPID: mailPID, appName: "Mail", kind: .button, label: "4", isSecure: false, takesText: false,
+                               frame: spot, inWebArea: true),
+                gives: .verdict(.run)),
+        RiskRow("a scroll in the pointed app runs", .scroll(at: point, lines: 5), at: textArea, gives: .verdict(.run)),
+        RiskRow("a typeAt into a text field in the pointed app runs", typeAt, at: textArea, gives: .verdict(.run)),
+        RiskRow("a tab while the pointed app has the keyboard runs", .key(.tab, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("a return while the pointed app has the keyboard asks as a key that can send", .key(.return, modifiers: []),
+                at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("a press on a listed control runs, because it acts in the pointed app", .press(control: 1), at: next,
+                gives: .verdict(.run)),
+    ]
+
+    @Test(arguments: otherAppRows)
+    func aStepInAnAppTheModelDidNotSeeAsks(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
 
     @Test(arguments: pointerAndAccessibilityRows + typeAtRows + keyAndScrollRows + ownWindowRows + destinationRows)
     func theFirstMatchingRuleDecidesEachStep(_ row: RiskRow) {
