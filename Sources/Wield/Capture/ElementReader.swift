@@ -769,32 +769,13 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    /// The element at a top-left point in the topmost window there, at any layer. Nil when no
-    /// window but Wield's lies at the point.
-    func target(atTopLeft point: CGPoint) async -> StepTarget? {
-        await onQueue { self.target(at: point) }
-    }
-
-    /// The app's focused element. With none, the target holds only the app.
-    func focusTarget(in pid: pid_t) async -> StepTarget {
-        await onQueue { self.focusTarget(of: pid) }
-    }
-
-    /// The window server's hit test comes first. It skips windows that let clicks through,
-    /// which the window list cannot tell apart: the tree print found screencaptureui keeping
-    /// a full-screen window at layer 24, above every app window, that takes no clicks. With no
-    /// element there, or with Wield's own window on top, the topmost other window in the list
-    /// names the app.
-    private func target(at point: CGPoint) -> StepTarget? {
-        switch pointRead(at: point) {
-        case let .pointTarget(target, _): target
-        case .wieldOnTop, .wieldHasKeys, .target, .focus, .failed: nil
-        }
-    }
-
-    /// A coordinate step's target read. Wield's own window on top of the point is its own
-    /// answer: the gate pauses there, and a pop-up of another app above Wield's window is not
-    /// mistaken for Wield. With no hit-test answer, the window list names the app.
+    /// A coordinate step's target read. The window server's hit test comes first. It skips
+    /// windows that let clicks through, which the window list cannot tell apart: the tree
+    /// print found screencaptureui keeping a full-screen window at layer 24, above every app
+    /// window, that takes no clicks. Wield's own window on top of the point is its own answer:
+    /// the gate pauses there, and a pop-up of another app above Wield's window is not
+    /// mistaken for Wield. With no hit-test answer, the topmost other window in the window
+    /// list names the app.
     private func pointRead(at point: CGPoint) -> TargetRead {
         var hit: AXUIElement?
         var pid: pid_t = 0
@@ -813,12 +794,6 @@ final class ElementReader: @unchecked Sendable {
         let error = AXUIElementCopyElementAtPosition(appElement(for: window.pid), Float(point.x), Float(point.y), &found)
         guard error == .success, let found else { return StepTarget.unread(appPID: window.pid, appName: window.name) }
         return describeTarget(found, pid: window.pid, appName: window.name)
-    }
-
-    private func focusTarget(of pid: pid_t) -> StepTarget {
-        let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
-        guard let focused = focusedElement(in: pid) else { return StepTarget.unread(appPID: pid, appName: appName) }
-        return describeTarget(focused, pid: pid, appName: appName)
     }
 
     /// The app's focused element and what Wield read there. A step that acts at the focus
