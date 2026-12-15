@@ -124,11 +124,13 @@ final class ChatViewModel {
         draft = ""
         if inputMode == .speech { startDictation() }
         let turn = beginReply()
+        // Weak, so a monitor left running never keeps a closed panel's model alive.
+        let onInput: @MainActor (TaskLoop.Pause) -> Void = { [weak self] in self?.userInput($0) }
         streamTask = Task {
             let context = await loadCapture()?.context
             // With a pointed context the reply can hold steps, so input from now on counts.
             // It is held until the reply ends, because a plain answer must not be cut off.
-            if context?.pointedArea != nil, !Task.isCancelled { watcher.start { [weak self] in self?.userInput($0) } }
+            if context?.pointedArea != nil, !Task.isCancelled { watcher.start(onInput: onInput) }
             await streamReply(turn, context: context)
         }
     }
@@ -326,12 +328,11 @@ final class ChatViewModel {
             if wait > .zero { try? await Task.sleep(for: wait) }
             let end = await reader.run(
                 allowed, from: first, on: targets, appName: appName,
-                gate: { [weak self] index, step, target, point in
-                    self?.gate(messageID, index: index, step: step, target: target, point: point)
-                        ?? .halt(.ask(reason: "", target: nil))
+                gate: { index, step, target, point in
+                    self.gate(messageID, index: index, step: step, target: target, point: point)
                 },
-                report: { [weak self] index, target, result in
-                    self?.report(messageID, index: index, target: target, result: result)
+                report: { index, target, result in
+                    self.report(messageID, index: index, target: target, result: result)
                 }
             )
             // No await between these calls: a new run must find the new targets once
