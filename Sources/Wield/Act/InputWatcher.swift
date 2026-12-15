@@ -16,21 +16,26 @@ final class InputWatcher {
         .mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .scrollWheel, .keyDown,
     ]
 
+    /// Adds each monitor that is not in place yet. The loop calls this on every change while
+    /// it watches input, so a monitor already in place is kept, never added twice.
     func start(onInput: @escaping @MainActor (TaskLoop.Pause) -> Void) {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: Self.watched) { event in
-            // A global monitor's handler runs on the main thread.
-            MainActor.assumeIsolated {
-                guard let why = Self.pause(for: event) else { return }
-                onInput(why)
+        if monitor == nil {
+            monitor = NSEvent.addGlobalMonitorForEvents(matching: Self.watched) { event in
+                // A global monitor's handler runs on the main thread.
+                MainActor.assumeIsolated {
+                    guard let why = Self.pause(for: event) else { return }
+                    onInput(why)
+                }
             }
         }
-        // Only moves: a click or a key that reaches Wield is the user working in the panel.
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
-            MainActor.assumeIsolated {
-                if let why = Self.pause(for: event) { onInput(why) }
+        if localMonitor == nil {
+            // Only moves: a click or a key that reaches Wield is the user working in the panel.
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
+                MainActor.assumeIsolated {
+                    if let why = Self.pause(for: event) { onInput(why) }
+                }
+                return event
             }
-            return event
         }
     }
 
