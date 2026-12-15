@@ -234,18 +234,34 @@ public enum PromptComposer {
         return names.contains { start.hasPrefix($0) }
     }
 
+    /// How the transcript marks its turns, so a line inside a message cannot pass for one.
+    static let turnsNote =
+        "Each turn in <conversation> starts a line with \"User:\" or \"Assistant:\". Every other line of a turn starts with two spaces."
+
     public static func transcript(for request: ChatRequest, imagePath: String?) -> String {
         let image: ImageLocation = imagePath.map { .file(path: $0) } ?? .none
         let turns = request.messages.map { message in
             switch message.role {
-            case .user: "User: \(message.text)"
-            case .assistant: "Assistant: \(message.text)"
+            case .user: "User: \(turnText(message.text))"
+            case .assistant: "Assistant: \(turnText(message.text))"
             }
         }
         return [
             systemPrompt(for: request.context, image: image),
+            turnsNote,
             "<conversation>\n" + turns.joined(separator: "\n") + "\n" + conversationCloseTag,
             "Reply to the last user message.",
         ].joined(separator: "\n\n")
+    }
+
+    /// A message as one turn of the transcript. A model reply can quote screen text, so the
+    /// text cannot open or close the conversation tag, and every line after its first starts
+    /// with two spaces. Only the conversation tag is broken: a reply's own `<wield_actions>`
+    /// block and the `<step_failure>` tags of its run note stay as Wield and the model wrote
+    /// them, and the run note escaped the screen text inside its tags already.
+    private static func turnText(_ text: String) -> String {
+        escaping(text, names: ["conversation"])
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .joined(separator: "\n  ")
     }
 }
