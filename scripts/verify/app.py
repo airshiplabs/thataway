@@ -2164,6 +2164,50 @@ def act_web_page(run):
     close_panel(run)
 
 
+def act_web_scroll_bar(run):
+    """Fixture page two draws a scroll bar that always shows. Accessibility reports that scroll bar
+    beside the page's web area, not inside it. A scripted scroll on the scroll bar still asks first
+    and names page two, and the page gets no wheel event and does not scroll."""
+    name = "act_web_scroll_bar"
+    if not acting_possible(run, name):
+        return
+    search, bar = fixture_frame(run, "webSearch"), fixture_frame(run, "webTwoScrollBar")
+
+    def events(kind):
+        return run.fixture_now()["webEvents"]["two"][kind]
+
+    def waiting(state):
+        return (runs_of(state)[-1].get("waiting") if runs_of(state) else None) or ""
+
+    # The first picture shows only Search, so the scroll comes after a look at the whole window.
+    write_script(run, [{"reply": actions(LOOK)}, {"reply": actions(scroll_point(*center(bar), 3))}], pointed_frame=search)
+    pick_frame(run, name, search)
+    wheels, scrolls = events("wheel"), events("scroll")
+    run.ask(name, "Scroll page two.")
+    state = run.expect(
+        name, "a scroll on page two's scroll bar asks first and names page two",
+        lambda s: PAGE_ASK in waiting(s) and "two.wield.test" in waiting(s),
+        'an ask with "%s" naming two.wield.test' % PAGE_ASK, waiting, timeout=8,
+    )
+    run.e.check(
+        name, "page two got no wheel event and did not scroll before an ask",
+        (events("wheel"), events("scroll")) == (wheels, scrolls), "%d wheel events, %d scrolls" % (wheels, scrolls),
+        "%d wheel events, %d scrolls" % (events("wheel"), events("scroll")),
+    )
+    run.shot("web-scroll-bar-asks")
+    if "ask.Stop" in state["panel"].get("buttons", {}):
+        run.click(*panel_button(state, "ask.Stop"))
+    else:
+        run.wield.key("escape")
+    run.expect(
+        name, "after Stop, the task is stopped and page two still got no wheel event",
+        lambda s: loop_of(s).get("end") == "stopped" and (events("wheel"), events("scroll")) == (wheels, scrolls),
+        'panel.loop.end "stopped", %d wheel events, %d scrolls' % (wheels, scrolls),
+        lambda s: "end %s, %d wheel events, %d scrolls" % (loop_of(s).get("end"), events("wheel"), events("scroll")),
+    )
+    close_panel(run)
+
+
 OTHER_APP_ASK = "That window is not in the screenshot the model saw."
 
 
@@ -2377,6 +2421,7 @@ SCENARIOS = [
     ("act_own_window", "stub", act_own_window),
     ("act_web_field", "stub", act_web_field),
     ("act_web_page", "stub", act_web_page),
+    ("act_web_scroll_bar", "stub", act_web_scroll_bar),
     ("act_other_app", "stub", act_other_app),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),

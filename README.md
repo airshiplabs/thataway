@@ -179,7 +179,9 @@ graph TD
   field on a page whose address Wield cannot read is never approved.
 - Wield asks before the first click, scroll, or key on each web page in a
   task. `StepRisk` names a page by the address of the nearest `AXWebArea`,
-  without the fragment, and only Approve on that ask adds the page to the
+  without the fragment. A page's scroll bar sits beside its `AXWebArea` in
+  the scroll area that holds both, so that web area names the scroll bar's
+  page, and only Approve on that ask adds the page to the
   task's approved pages. An approved page still gets every other ask, such
   as Send or a click after typing. A page whose address Wield cannot read is
   never approved.

@@ -762,16 +762,27 @@ final class ElementReader: @unchecked Sendable {
     /// deeper. A frame is a nested `AXWebArea` with its own address, so it is its own page. A
     /// walk that cannot read a parent, or reaches `webAreaAncestorLimit`, before a window is
     /// `unread`, because Wield cannot tell.
+    ///
+    /// WebKit puts a page's scroll bars beside its `AXWebArea`, as children of the
+    /// `AXScrollArea` that holds both, so a scroll bar's own parents reach no web area of its
+    /// page: the main frame's reach none at all, and a frame's reach the page that holds the
+    /// frame. The tree print showed this in a WKWebView, for the main frame and for an
+    /// iframe. So the nearest scroll area that holds a web area names the page.
     private func place(of element: AXUIElement) -> StepTarget.Place {
         var current = element
         for _ in 0...Self.webAreaAncestorLimit {
             let role = string(current, kAXRoleAttribute)
             if role == Self.webAreaRole { return .web(page: pageAddress(of: current)) }
+            if role == kAXScrollAreaRole, let page = webAreaChild(of: current) { return .web(page: pageAddress(of: page)) }
             if role == kAXWindowRole || role == kAXApplicationRole { return .native }
             guard let parent = self.element(current, kAXParentAttribute) else { return .unread }
             current = parent
         }
         return .unread
+    }
+
+    private func webAreaChild(of scrollArea: AXUIElement) -> AXUIElement? {
+        children(of: scrollArea).first { string($0, kAXRoleAttribute) == Self.webAreaRole }
     }
 
     /// The web area's address with no fragment. WebKit reports a URL; a string is taken too.

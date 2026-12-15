@@ -84,6 +84,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A scroll on a web page's own scroll bar asks before the first step on that
+  page, as a scroll inside the page does. Wield read the scroll bar as outside
+  the page, or as part of the page that holds a frame, so the scroll ran with
+  no ask on a page you had not approved.
 - Pointing at a bulleted list item now shows the item's text in the label
   instead of only the bullet.
 - Pointing at text that wraps around inline code or a link now selects the
