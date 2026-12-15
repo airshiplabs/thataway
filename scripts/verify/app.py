@@ -525,6 +525,7 @@ def drag_region(run):
         name, "the point-mode shortcut shows the overlay",
         lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
     )
+    hover_until_outlined(run, region["x"], region["y"])
     run.wield.drag(region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"])
     state = run.expect(
         name, "dragging a rectangle opens the panel for the selected area",
@@ -573,6 +574,7 @@ def drag_region(run):
         name, "the point-mode shortcut shows the overlay",
         lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
     )
+    hover_until_outlined(run, region["x"], region["y"])
     run.wield.drag(
         region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"], main_busy_seconds=1,
     )
