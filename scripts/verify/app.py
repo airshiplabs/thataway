@@ -1357,7 +1357,9 @@ def act_interrupt(run):
     if not run.e.check(name, "the typeAt starts typing", started, "new characters in the text view", "none"):
         return
     run.wield.key("f18")
-    state = run.expect(name, "a key press during typing pauses the run", pause_is("keyboard"), 'pause "keyboard"', loop_of)
+    run.expect(name, "a key press during typing pauses the run", pause_is("keyboard"), 'pause "keyboard"', loop_of)
+    # The pause lands before the run reports the cut-short step.
+    _, state = run.wield.wait(lambda s: runs_of(s)[0]["steps"][0]["state"] != "pending", 2.0)
     step = runs_of(state)[0]["steps"][0]
     added = len(scroll_text(run)) - len(text_before)
     run.e.check(
