@@ -1305,8 +1305,9 @@ def act_approval(run):
     pick_frame(run, name, fixture_frame(run, "noFocus"))
     run.ask(name, "Type hello here.")
     run.expect(
-        name, "a typeAt at No Focus fails because the field did not get the keyboard, and the text view is unchanged",
-        lambda s: "did not get the keyboard, so Wield did not type." in (runs_of(s)[0].get("summary") or "")
+        name, "a typeAt at No Focus fails because no field there has the keyboard, and the text view is unchanged",
+        lambda s: "found no text field there that has the keyboard and that Wield may type into, so Wield did not type."
+        in (runs_of(s)[0].get("summary") or "")
         and scroll_text(run) == text_before,
         "the no-field-focus failure, text view unchanged",
         lambda s: '"%s", text view changed=%s' % (runs_of(s)[0].get("summary"), scroll_text(run) != text_before), timeout=6,

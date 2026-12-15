@@ -533,9 +533,11 @@ final class ElementReader: @unchecked Sendable {
                 case .wieldHasKeys:
                     outcome = Self.typingStopped(.wieldHasKeys, typed: 0, of: text.count)
                 case .timedOut:
+                    // A field can have the keyboard and still fail the checks, such as one Wield
+                    // cannot place at the point, so the reason claims only what Wield found.
                     let reason = """
-                        Wield clicked \(StepRisk.spot(point)) in \(target.appName), but the text field there did not get \
-                        the keyboard, so Wield did not type.
+                        Wield clicked \(StepRisk.spot(point)) in \(target.appName), but found no text field there that \
+                        has the keyboard and that Wield may type into, so Wield did not type.
                         """
                     var failed = StepOutcome(result: .failed(reason: reason), note: StepNote(kind: "typeAt", check: "no-field-focus"))
                     failed.acted = true
