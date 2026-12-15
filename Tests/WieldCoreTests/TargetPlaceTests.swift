@@ -139,3 +139,65 @@ struct TargetPlaceTests {
         #expect(native.place(of: "button", limit: 2) == .native)
     }
 }
+
+/// A made-up screen after a typeAt's click: what the hit test at the point found, the text
+/// field that holds each element, and each element's window.
+private struct ClickedPoint {
+    var hit: String? = "label"
+    var fields: [String: String] = ["field": "field", "fieldText": "field"]
+    var windows: [String: String] = ["label": "main", "field": "main", "fieldText": "main"]
+
+    func holds(_ field: String) -> Bool {
+        FieldAtPoint.holds(field, hit: hit, field: { fields[$0] }, window: { windows[$0] }, same: ==)
+    }
+}
+
+/// After an approved typeAt at a point that is no text field, Wield types into the field that
+/// has the keyboard only when a hit test at the point finds that field, or finds an element
+/// in that field's window.
+@Suite struct FieldAtPointTests {
+    @Test func theHitTestFindingTheFieldOrTextInsideItHoldsIt() {
+        var point = ClickedPoint()
+        point.hit = "field"
+        #expect(point.holds("field"))
+        point.hit = "fieldText"
+        #expect(point.holds("field"))
+    }
+
+    @Test func aHitInTheFieldsWindowHoldsIt() {
+        #expect(ClickedPoint().holds("field"))
+    }
+
+    /// A label in a floating panel that never becomes key: the focused field in the main
+    /// window under the panel gets no text.
+    @Test func aHitInAnotherWindowDoesNotHoldIt() {
+        var point = ClickedPoint()
+        point.windows["label"] = "panel"
+        #expect(!point.holds("field"))
+    }
+
+    @Test func aFailedHitTestDoesNotHoldIt() {
+        var point = ClickedPoint()
+        point.hit = nil
+        #expect(!point.holds("field"))
+    }
+
+    @Test func aWindowThatCannotBeReadDoesNotHoldIt() {
+        var point = ClickedPoint()
+        point.windows["label"] = nil
+        #expect(!point.holds("field"))
+        point = ClickedPoint()
+        point.windows["field"] = nil
+        #expect(!point.holds("field"))
+    }
+
+    @Test func aHitOnAnotherFieldInTheSameWindowStillHoldsItByTheWindow() {
+        var point = ClickedPoint()
+        point.hit = "other"
+        point.fields["other"] = "other"
+        point.windows["other"] = "main"
+        #expect(point.holds("field"))
+        point.windows["other"] = nil
+        #expect(!point.holds("field"))
+    }
+}

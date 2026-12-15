@@ -1165,13 +1165,28 @@ final class ElementReader: @unchecked Sendable {
     /// True when the app's focused element takes text and `StepTarget.typeAtMayType` lets the
     /// typeAt type into it. `sameElement` is true when it is the editable element the point read
     /// found, which `describeTarget` judged `takesText` by. That element needs no second read for
-    /// a target that takes text, and any other target judges the focused element's read.
+    /// a target that takes text, and any other target judges the focused element's read. For a
+    /// target that takes no text, a hit test at the point must also find the focused field, or
+    /// an element in its window, as `FieldAtPoint` decides.
     private func focusTakesTypeAt(_ judged: StepTarget, at element: AXElementBox?, point: CGPoint, in pid: pid_t) -> Bool {
         guard let focused = focusedElement(in: pid), takesText(focused) else { return false }
         let field = element.flatMap { editableElement(from: $0.element) }
         let sameElement = field.map { CFEqual($0, focused) } ?? false
         let read = sameElement && judged.takesText ? nil : describeTarget(focused, pid: pid, appName: judged.appName).target
-        return judged.typeAtMayType(into: read, sameElement: sameElement, at: point)
+        guard judged.typeAtMayType(into: read, sameElement: sameElement, at: point) else { return false }
+        return judged.takesText || fieldAtPoint(focused, at: point)
+    }
+
+    /// True when the window server's hit test at `point` finds `focused`, or an element in its
+    /// window. A failed hit test is no match, so Wield never falls back to the app's own hit
+    /// test, which can find a field under another app's window.
+    private func fieldAtPoint(_ focused: AXUIElement, at point: CGPoint) -> Bool {
+        var hit: AXUIElement?
+        let found = AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit) == .success ? hit : nil
+        return FieldAtPoint.holds(
+            focused, hit: found, field: editableElement(from:), window: { self.element($0, kAXWindowAttribute) },
+            same: { CFEqual($0, $1) }
+        )
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {

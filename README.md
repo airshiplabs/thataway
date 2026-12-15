@@ -230,7 +230,8 @@ graph TD
   turns into a field on a click, it asks first. After Approve, it types into
   the field that has the keyboard after the click when that field holds the
   point, is in the same app and the same web page, takes text, and is not a
-  password field.
+  password field. A hit test at the point must also find that field, or an
+  element in its window. When Wield can read neither, it does not type.
 - A Stop or a pause keeps every later input event from posting. Wield checks
   for one right before each key, typed character, pointer move, click, and
   scroll, after its last wait. Only the mouse up or key up that ends a press

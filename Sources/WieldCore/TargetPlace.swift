@@ -95,3 +95,21 @@ public enum TargetPlace {
         }
     }
 }
+
+/// Whether the text field that has the keyboard after a typeAt's click is at the click's point.
+/// Generic over the element type, so the tests run it on made-up elements.
+public enum FieldAtPoint {
+    /// True when the hit test at the point found `field` or an element inside it, or found an
+    /// element in `field`'s window. `hit` is nil when the hit test failed, `field` gives the
+    /// text field that holds an element, and `window` an element's window, nil when the read
+    /// failed or found none. When Wield can read neither, it cannot tell that the field is at
+    /// the point, such as a field in a window under a floating panel, so it is not.
+    public static func holds<Node>(
+        _ focused: Node, hit: Node?, field: (Node) -> Node?, window: (Node) -> Node?, same: (Node, Node) -> Bool
+    ) -> Bool {
+        guard let hit else { return false }
+        if let hitField = field(hit), same(hitField, focused) { return true }
+        guard let hitWindow = window(hit), let focusedWindow = window(focused) else { return false }
+        return same(hitWindow, focusedWindow)
+    }
+}

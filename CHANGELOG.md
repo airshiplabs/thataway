@@ -112,7 +112,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only once the field it read and judged before the click has the keyboard.
   When you approved typing at a point that Wield could not tell is a text
   field, it types into the field the click focused at that point, in the
-  same app and web page.
+  same app, web page, and window.
 - A key, a click, or a scroll no longer posts after a Stop or a pause that
   came while Wield got ready to post it, such as during its last check of
   the field that has the keyboard.
