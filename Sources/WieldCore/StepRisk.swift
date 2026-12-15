@@ -147,15 +147,21 @@ public enum StepRisk {
         }
     }
 
-    /// Apostrophes and Unicode format characters are dropped from a label first, so "Don't
-    /// Save" reads as "dont save" and a zero-width space cannot split "Send" in two.
+    /// Apostrophes, Unicode format characters, and accents are dropped from a label first, so
+    /// "Don't Save" reads as "dont save", a zero-width space cannot split "Send" in two, and a
+    /// combining accent cannot hide it.
     private static let outcomes: [(outcome: String, entries: [Entry])] = [
         ("send or submit something", ["send", "submit", "post", "publish", "share", "merge"].map(Entry.prefix)),
         ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace"].map(Entry.prefix)),
         ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
         ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
-        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree"].map(Entry.prefix)),
-        ("decide or sign something for you", [.prefix("approve"), .prefix("reject"), .word("sign", unlessNext: ["in", "into", "out"])]),
+        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed"].map(Entry.prefix)),
+        (
+            "decide or sign something for you",
+            [.prefix("approve"), .prefix("reject"), .prefix("decline"), .word("sign", unlessNext: ["in", "into", "out"])]
+        ),
+        ("book or reserve something", [.prefix("reserve"), .word("book")]),
+        ("call someone or join something", [.word("call"), .word("join")]),
         ("change who can see or use something", [.word("public"), .prefix("invite"), .prefix("revoke")]),
         (
             "change your Mac or an account",
@@ -394,9 +400,10 @@ public enum StepRisk {
         if let outcome = outcome(of: label) {
             return Ask(reason: "The \(kind.noun) \"\(shownLabel)\" can \(outcome).")
         }
-        // The list holds English words only, so it cannot judge a label in another language.
-        if kind == .button, label.contains(where: { $0.isLetter && !$0.isASCII }) {
-            return Ask(reason: "The label of the button \"\(shownLabel)\" has letters outside English, so Wield cannot tell what it does.")
+        // The list holds English words only, so it cannot judge a label in another language,
+        // or a label that spells a listed word with a letter from another alphabet.
+        if label.contains(where: { $0.isLetter && !$0.isASCII }) {
+            return Ask(reason: "The label of the \(kind.noun) \"\(shownLabel)\" has letters outside English, so Wield cannot tell what it does.")
         }
         if (kind == .button || kind == .link) && typedSinceButton {
             return Ask(reason: "It clicks a \(kind.noun) after Wield typed or changed a choice, which can submit a form.")
@@ -406,7 +413,10 @@ public enum StepRisk {
 
     private static func outcome(of label: String) -> String? {
         var kept = String.UnicodeScalarView()
-        kept.append(contentsOf: label.unicodeScalars.filter { $0.properties.generalCategory != .format })
+        // Decomposed first, so an accent written as one letter is dropped too.
+        kept.append(contentsOf: label.decomposedStringWithCanonicalMapping.unicodeScalars.filter {
+            $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
+        })
         let labelWords = String(kept).lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
         return outcomes.first { group in
             group.entries.contains { entry in labelWords.indices.contains { entry.matches(labelWords, at: $0) } }
