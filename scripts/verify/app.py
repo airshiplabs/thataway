@@ -1989,7 +1989,7 @@ def act_stale_edit(run):
         'title "Dave"', lambda _: "title %r" % title_text(run),
     )
     write_script(run, [{"reply": replace_bob}, {"reply": "Done."}])
-    run.wield.send("step-start-delay", seconds=3)
+    run.wield.send("step-start-delay", seconds=4)
     try:
         pick_frame(run, name, title)
         run.ask(name, "Replace this with Bob.")
@@ -1997,6 +1997,9 @@ def act_stale_edit(run):
             name, "the replace starts", lambda s: bool(runs_of(s)) and runs_of(s)[0].get("phase") == "running",
             'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
         )
+        # The target read and the gate take well under a second, so the input lands in the
+        # 4 s wait after the last cancel check, where only the run's failure rule can pause.
+        time.sleep(1)
         run.click(*center(title))
         run.wield.type("Carol")
         run.expect(
@@ -2018,7 +2021,7 @@ def act_stale_edit(run):
     clear_title(run)
     write_script(run, [{"reply": actions('{"action": "type", "text": "Wield"}')}, {"reply": "Done."}])
     text_before = scroll_text(run)
-    run.wield.send("step-start-delay", seconds=3)
+    run.wield.send("step-start-delay", seconds=4)
     try:
         pick_frame(run, name, title)
         run.ask(name, "Type Wield here.")
@@ -2026,6 +2029,8 @@ def act_stale_edit(run):
             name, "the type at the focused field starts", lambda s: bool(runs_of(s)) and runs_of(s)[0].get("phase") == "running",
             'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
         )
+        # As above: the input lands after the last cancel check.
+        time.sleep(1)
         run.click(*center(run.frame("textView")))
         run.wield.type("Erin")
         run.expect(
