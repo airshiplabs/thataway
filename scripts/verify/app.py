@@ -322,6 +322,7 @@ def launch(run):
     )
     expected = [
         harness.STUB_API, harness.STUB_API_ERROR, harness.STUB_COMMAND, harness.STUB_COMMAND_FAILURE, harness.STUB_SCRIPT,
+        harness.STUB_SCRIPT_TEXT_ONLY,
     ]
     run.e.check("launch", "the profile's connections loaded", state["connections"] == expected, expected, state["connections"])
     run.e.check(
@@ -971,6 +972,31 @@ def act_click_loop(run):
     run.e.check(
         name, "no request goes out after the failure", not more, "2 requests", len(run.requests()) - requests_before,
     )
+    close_panel(run)
+
+    # A connection with no screenshots picked while the task runs does not stop the task from looking.
+    write_script(run, [{"reply": actions(CLICK_CENTER), "delay": 2}, {"reply": "Done."}])
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    send_question(run, name, "Click this button.")
+    wait_for_requests(run, requests_before + 1)
+    run.wield.select_connection(harness.STUB_SCRIPT_TEXT_ONLY)
+    try:
+        run.expect(
+            name, "picking a text-only connection mid-task leaves the task on its own: Wield looks and asks again",
+            lambda s: loop_of(s).get("end") == "done" and len(run.requests()) - requests_before == 2,
+            'panel.loop.end "done", 2 requests', lambda s: "%s, %d requests" % (loop_of(s), len(run.requests()) - requests_before),
+            timeout=12,
+        )
+        if len(run.requests()) - requests_before == 2:
+            note = last_user_message(json.loads(run.requests()[-1].read_text()))
+            run.e.check(
+                name, "the look turn after the switch carries its screenshot",
+                user_text(note) == LOOK_NOTE and (image_url(note) or "").startswith("data:image/png;base64,"),
+                "the look note with a data:image/png URL", user_text(note),
+            )
+    finally:
+        run.wield.select_connection(harness.STUB_SCRIPT)
     close_panel(run)
 
     # Esc stops a loop that thinks while the fixture holds the keyboard. A second Esc closes the panel.

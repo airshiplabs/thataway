@@ -54,6 +54,7 @@ STUB_API_ERROR = "Stub API error"
 STUB_COMMAND = "Stub command"
 STUB_COMMAND_FAILURE = "Stub command failure"
 STUB_SCRIPT = "Stub script"
+STUB_SCRIPT_TEXT_ONLY = "Stub script, text only"
 
 
 class Failure(Exception):
@@ -180,8 +181,8 @@ def connections(directory, stub_port):
     command = "%s %s" % (shlex.quote(str(SCRIPTS / "stub-command.sh")), shlex.quote(str(directory / "command")))
     base_url = "http://127.0.0.1:%d/v1" % stub_port
 
-    def api(model):
-        return {"api": {"baseURL": base_url, "model": model, "acceptsImages": True}}
+    def api(model, accepts_images=True):
+        return {"api": {"baseURL": base_url, "model": model, "acceptsImages": accepts_images}}
 
     return {
         "connections": [
@@ -198,6 +199,11 @@ def connections(directory, stub_port):
                 "kind": {"command": {"command": command + " 3", "format": "text"}},
             },
             {"id": "A0000000-0000-4000-8000-000000000005", "name": STUB_SCRIPT, "kind": api("stub-script")},
+            {
+                "id": "A0000000-0000-4000-8000-000000000006",
+                "name": STUB_SCRIPT_TEXT_ONLY,
+                "kind": api("stub-script", accepts_images=False),
+            },
         ],
     }
 

@@ -47,7 +47,8 @@ The session holds:
   replies from `<session>/script.json` instead. The docstring of
   `scripts/verify/stub-model.py` gives its format.
 - **Connections** in the profile: `Stub API`, `Stub API error` (answers HTTP
-  500), `Stub command`, `Stub command failure` (exits 1), `Stub script`.
+  500), `Stub command`, `Stub command failure` (exits 1), `Stub script`,
+  and `Stub script, text only` (the same replies, with no screenshot sent).
 
 ## Commands
 

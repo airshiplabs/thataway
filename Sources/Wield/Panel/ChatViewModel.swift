@@ -49,7 +49,7 @@ final class ChatViewModel {
     /// The batch whose run waits at an ask, for Approve to run on.
     @ObservationIgnored private var waitingBatch: Batch?
     /// The connection the task started on, which every loop turn uses.
-    @ObservationIgnored private var taskConnection: (connection: any Connection, sendsPictures: Bool)?
+    @ObservationIgnored private var taskConnection: (connection: any Connection, id: UUID?, sendsPictures: Bool)?
     @ObservationIgnored private let watcher = InputWatcher()
     /// The first input from the user while the reply to a user message streams.
     @ObservationIgnored private var heldInput: TaskLoop.Pause?
@@ -119,7 +119,8 @@ final class ChatViewModel {
         errorText = nil
         loop = nil
         heldInput = nil
-        taskConnection = (connection, appState.settings.selected?.sendsPictures ?? false)
+        let selected = appState.settings.selected
+        taskConnection = (connection, selected?.id, selected?.sendsPictures ?? false)
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
@@ -171,8 +172,7 @@ final class ChatViewModel {
     /// ends with the look note, which `PromptComposer.history` adds.
     private func streamReply(_ turn: (reply: ChatMessage, history: [ChatMessage]), context: PointContext?) async {
         let (reply, history) = turn
-        guard let (connection, sendsPictures) = taskConnection else { return }
-        let connectionID = appState.settings.selected?.id
+        guard let (connection, connectionID, sendsPictures) = taskConnection else { return }
         let watch = Stopwatch("send-to-first-token")
         var sawFirstToken = false
         var ended = false
@@ -374,10 +374,11 @@ final class ChatViewModel {
         if loop?.phase == .looking { lookAgain() }
     }
 
-    /// Why Wield cannot look after a batch, or nil when it can.
+    /// Why Wield cannot look after a batch, or nil when it can. The task's own connection
+    /// decides, because the user can pick another one in the panel while the task runs.
     private var lookBlocker: TaskLoop.LookBlocker? {
         if !Permissions.screenRecordingGranted { return .screenRecording }
-        if appState.settings.selected?.sendsPictures != true { return .connection }
+        if taskConnection?.sendsPictures != true { return .connection }
         return nil
     }
 
