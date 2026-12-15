@@ -1,7 +1,9 @@
 import Foundation
 
 /// One task's state across the replies that carry it out. The view model builds it when the
-/// reply to a user message has steps. An invalid call changes nothing, as `ActionRun` does.
+/// reply to a user message has steps. A phase change that the current phase does not allow
+/// changes nothing, as in `ActionRun`. `stepTaken` and `approvedAsk` act in every phase,
+/// because a step that ended after a pause or a Stop did run, and an approval holds.
 public struct TaskLoop: Sendable, Equatable {
     /// The most steps one task takes, counted across turns. A `look` counts.
     public static let stepLimit = 20
