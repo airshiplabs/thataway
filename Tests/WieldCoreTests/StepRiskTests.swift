@@ -92,7 +92,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 
     static let click = ActionStep.click(at: point)
     static let typeAt = ActionStep.typeAt(text: "Q3 plan", at: point)
-    static let formChangedAsk = "It clicks a button after an earlier step in this task that can change a form, so the click can submit it."
+    static let formChangedAsk = "An earlier step in this task can change a form, so clicking this button can submit it."
     static let keyAsk = " can send, submit, or delete."
 
     static let pointerAndAccessibilityRows: [RiskRow] = [
@@ -590,7 +590,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.run)),
         RiskRow("after a type, a click on the link Help asks", click, at: help,
                 after: [RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea)],
-                gives: .verdict(.ask(reason: "It clicks a link after an earlier step in this task that can change a form, so the click can submit it."))),
+                gives: .verdict(.ask(reason: "An earlier step in this task can change a form, so clicking this link can submit it."))),
         RiskRow("after a down arrow on a radio button, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.down, modifiers: []), target: control(.radioButton, "Daily"))],
                 gives: .verdict(.ask(reason: formChangedAsk))),
@@ -665,7 +665,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("after a typeAt, an approved click on Bold, then a click on Continue still asks", click,
                 at: control(.button, "Continue"),
                 after: [RiskRow.Taken(step: typeAt, target: textArea), RiskRow.Taken(step: click, target: control(.button, "Bold"))],
-                gives: .verdict(.ask(reason: "It clicks a button after an earlier step in this task that can change a form, so the click can submit it."))),
+                gives: .verdict(.ask(reason: "An earlier step in this task can change a form, so clicking this button can submit it."))),
         RiskRow("after a slider arrow, a tab, a scroll, and a button click, a click on the link Help still asks", click, at: help,
                 after: [
                     RiskRow.Taken(step: .key(.right, modifiers: []), target: slider),
@@ -673,7 +673,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                     RiskRow.Taken(step: .scroll(at: point, lines: 5), target: textArea),
                     RiskRow.Taken(step: click, target: next),
                 ],
-                gives: .verdict(.ask(reason: "It clicks a link after an earlier step in this task that can change a form, so the click can submit it."))),
+                gives: .verdict(.ask(reason: "An earlier step in this task can change a form, so clicking this link can submit it."))),
     ]
 
     /// A control whose label sources read differently: the first is what the card names, and

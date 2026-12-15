@@ -456,7 +456,7 @@ public enum StepRisk {
             return Ask(reason: "The label of the \(kind.noun) \"\(shown(first))\" has no letter or digit, so Wield cannot tell what it does.")
         }
         if (kind == .button || kind == .link) && formChangedThisTask {
-            return Ask(reason: "It clicks a \(kind.noun) after an earlier step in this task that can change a form, so the click can submit it.")
+            return Ask(reason: "An earlier step in this task can change a form, so clicking this \(kind.noun) can submit it.")
         }
         return nil
     }
