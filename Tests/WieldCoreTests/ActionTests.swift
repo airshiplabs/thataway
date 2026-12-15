@@ -1119,4 +1119,15 @@ struct FailedStepRow: Sendable, CustomTestStringConvertible {
     func aFailureFromAChangeTheUsersInputCanCauseIsThePauseOfACancelledRun(_ row: FailedStepRow) {
         #expect(FailedStep.isPause(check: row.check, acted: row.acted, cancelled: row.cancelled) == row.pauses)
     }
+
+    /// Once a text write call returned success, the app can apply the write after Wield's last
+    /// read, as Chrome does. So whatever failed after it, the card and the model read that Wield
+    /// may have changed the text, and never that it changed nothing.
+    @Test func aTextStepThatFailedAfterAWriteCallReturnedSuccessSaysWieldMayHaveChangedTheText() {
+        let reason = "The text in Chrome changed while Wield worked, so Wield changed nothing."
+        let cause = "The text in Chrome changed while Wield worked."
+        #expect(FailedStep.textReason(reason, cause: cause, wrote: true, appName: "Chrome")
+            == "The text in Chrome changed while Wield worked. Wield may have changed the text in Chrome. Look at the field.")
+        #expect(FailedStep.textReason(reason, cause: cause, wrote: false, appName: "Chrome") == reason)
+    }
 }

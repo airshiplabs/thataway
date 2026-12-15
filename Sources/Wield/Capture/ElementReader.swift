@@ -1426,7 +1426,7 @@ final class ElementReader: @unchecked Sendable {
             let typed = try typeText(text, into: field, appName: appName, note: &note)
             return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
-            return Self.textStepFailed(error, note: note)
+            return Self.textStepFailed(error, note: note, appName: appName)
         }
     }
 
@@ -1449,18 +1449,21 @@ final class ElementReader: @unchecked Sendable {
             let typed = try typeText(text, into: field, appName: appName, note: &note)
             return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
-            return Self.textStepFailed(error, note: note)
+            return Self.textStepFailed(error, note: note, appName: appName)
         }
     }
 
     /// A text step's failure. Once a write call returned success, which `note.path` records,
-    /// the step counts as acted: an app such as Chrome applies the write after the call
-    /// returns, so a later read can find the field changed by Wield's own write.
-    private static func textStepFailed(_ error: StepFailure, note: StepNote) -> StepOutcome {
+    /// the step counts as acted, and its reason says that Wield may have changed the text: an
+    /// app such as Chrome applies the write after the call returns, so a later read can find
+    /// the field changed by Wield's own write.
+    private static func textStepFailed(_ error: StepFailure, note: StepNote, appName: String) -> StepOutcome {
         var failed = note
         failed.check = error.check
-        var outcome = StepOutcome(result: .failed(reason: error.reason), note: failed)
-        outcome.acted = note.path != nil
+        let wrote = note.path != nil
+        let reason = FailedStep.textReason(error.reason, cause: error.cause, wrote: wrote, appName: appName)
+        var outcome = StepOutcome(result: .failed(reason: reason), note: failed)
+        outcome.acted = wrote
         return outcome
     }
 
@@ -1643,7 +1646,7 @@ final class ElementReader: @unchecked Sendable {
             let written = AppliedWrite(range: edit.range, length: text.utf16.count, before: before, value: value)
             return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(edit, by: written, in: element))
         } catch {
-            return Self.textStepFailed(error, note: note)
+            return Self.textStepFailed(error, note: note, appName: appName)
         }
     }
 
@@ -1703,7 +1706,12 @@ final class ElementReader: @unchecked Sendable {
         )
         try stopOnFatal(error, appName: appName)
         guard error == .success else {
-            throw StepFailure("\(appName) does not let Wield change this.", check: "value-write-refused")
+            // After a path 1 write call returned success, the step failed because the text did
+            // not show the change.
+            throw StepFailure(
+                "\(appName) does not let Wield change this.", check: "value-write-refused",
+                cause: StepFailure.notTaken(appName).reason
+            )
         }
         note.path = 2
         let after = try readValue(element, appName: appName)
@@ -1756,7 +1764,10 @@ final class ElementReader: @unchecked Sendable {
         let error = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value)
         try stopOnFatal(error, appName: appName)
         guard error == .success, let text = value as? String else {
-            throw StepFailure("\(appName) does not let Wield read this field, so Wield changed nothing.", check: "value-not-string")
+            throw StepFailure(
+                "\(appName) does not let Wield read this field, so Wield changed nothing.", check: "value-not-string",
+                cause: "\(appName) does not let Wield read this field."
+            )
         }
         return text
     }
@@ -1777,7 +1788,7 @@ final class ElementReader: @unchecked Sendable {
         case .invalidUIElement:
             throw StepFailure("The element is gone. Point at it again.", check: "ax-element-gone")
         case .cannotComplete:
-            throw StepFailure("\(appName) did not respond. The change can still happen.", check: "ax-no-response")
+            throw StepFailure("\(appName) did not respond. The change can still happen.", check: "ax-no-response", cause: "\(appName) did not respond.")
         default:
             return
         }
@@ -2228,25 +2239,32 @@ private enum EditFinding {
 private struct StepFailure: Error, Equatable {
     let reason: String
     let check: String
+    /// What went wrong, with no claim about whether Wield changed the text. A text step shows
+    /// it once a write call returned success, through `FailedStep.textReason`.
+    let cause: String
 
-    init(_ reason: String, check: String) {
+    init(_ reason: String, check: String, cause: String? = nil) {
         self.reason = reason
         self.check = check
+        self.cause = cause ?? reason
     }
 
     static func changedWhileWorking(_ appName: String) -> StepFailure {
-        StepFailure("The text in \(appName) changed while Wield worked, so Wield changed nothing.", check: "changed-while-working")
-    }
-
-    static func unexpectedResult(_ appName: String) -> StepFailure {
         StepFailure(
-            "The text in \(appName) changed, but not as Wield expected. Look at the text in \(appName).",
-            check: "unexpected-result"
+            "The text in \(appName) changed while Wield worked, so Wield changed nothing.", check: "changed-while-working",
+            cause: "The text in \(appName) changed while Wield worked."
         )
     }
 
+    /// Raised only after a write call returned success, so the step adds that Wield may have
+    /// changed the text and that the user should look at it.
+    static func unexpectedResult(_ appName: String) -> StepFailure {
+        StepFailure("The text in \(appName) changed, but not as Wield expected.", check: "unexpected-result")
+    }
+
+    /// Raised only after a write call returned success, as `unexpectedResult` is.
     static func notTaken(_ appName: String) -> StepFailure {
-        StepFailure("\(appName) did not take the change.", check: "not-taken")
+        StepFailure("\(appName) did not show the change.", check: "not-taken")
     }
 
     static func cursorRefused(_ appName: String) -> StepFailure {

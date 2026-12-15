@@ -584,6 +584,14 @@ public enum FailedStep {
     public static func isPause(check: String, acted: Bool, cancelled: Bool) -> Bool {
         cancelled && !acted && changeChecks.contains(check)
     }
+
+    /// A failed text step's reason. `reason` stands while no write call returned success, and
+    /// it can say that Wield changed nothing. Once one did, the app can still apply that write
+    /// after Wield's last read, as Chrome does, so the step gives `cause`, which claims nothing
+    /// about the text, and says that Wield may have changed it.
+    public static func textReason(_ reason: String, cause: String, wrote: Bool, appName: String) -> String {
+        wrote ? "\(cause) Wield may have changed the text in \(appName). Look at the field." : reason
+    }
 }
 
 public enum EditRange {

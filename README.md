@@ -101,9 +101,10 @@ Screen Recording, because it has no text.
    until the step Wield was taking has ended. A step that failed because your
    own input changed what it acts on, such as the field's text, the field
    that has the keyboard, or the app in front, pauses the task too, when it
-   had done nothing yet. A text write that the app took counts as done,
-   because an app such as Chrome can apply it after Wield's next read. Any
-   other step that failed before the pause still
+   had done nothing yet. A text step whose write the app accepted does not
+   pause the task, because an app such as Chrome can apply the write after
+   Wield's next read. When that step fails, the card says that Wield may have
+   changed the text. Any other step that failed before the pause still
    ends the task, and the card says why. Stop ends the task.
    Typing in the panel does not pause it. Typing that Wield does stops between
    characters, and the card says how many it typed.
@@ -303,7 +304,8 @@ has not been measured yet.
 - A command that buffers its output shows the reply all at once at the end.
 - The panel does not follow the element when the app underneath scrolls.
 - Some web apps ignore text that Wield writes through Accessibility. The card
-  then says that the app did not take the change.
+  then says that the app did not show the change, and that Wield may have
+  changed the text.
 - Apps that reformat written text, such as smart quotes or a rich text field
   that adds a line end, make the card say the text changed in a way Wield did
   not expect. Look at the field.
@@ -313,7 +315,7 @@ has not been measured yet.
   Wield replaces the field's whole value. That drops formatting in rich text
   fields, such as an email body.
 - Chrome reports a change to a web field late, so the card can say that Chrome
-  did not take a change that it took. Look at the field.
+  did not show a change that it took. Look at the field.
 - In Safari and Chrome, a `type` with a control types only into an empty web
   field. A `type` at a point clicks first, so it types into a filled one where
   the click put the cursor.

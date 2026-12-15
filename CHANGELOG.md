@@ -29,7 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   step went. Stop or Esc halts a run between steps, and the card says how far
   it got. A follow-up request in the same panel edits the new text. When the
   field changed after you pointed at it, by you or by an earlier step, the
-  edit does not run, also when the field was empty.
+  edit does not run, also when the field was empty. When a step fails after
+  the app accepted Wield's write, the card says that Wield may have changed
+  the text.
 - Wield can click a button, link, or other control inside what you point at,
   such as Reply in an email. The card names the control by its kind and
   label.
