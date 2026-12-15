@@ -1088,10 +1088,10 @@ final class ElementReader: @unchecked Sendable {
             editRange = NSRange(location: 0, length: count)
         }
 
-        let around = FieldSnapshot.window(around: editRange, fieldLength: count)
+        let around = FieldSnapshot.readRange(around: editRange, fieldLength: count)
         guard
             let read = text(of: element, in: around),
-            let snapshot = FieldSnapshot(window: around, text: read, fieldLength: count),
+            let snapshot = FieldSnapshot(read: read, in: around, around: editRange, fieldLength: count),
             let text = snapshot.text(in: editRange)
         else { return .notEditable }
         let trimmed = TextFlattening.trimmedRange(text, location: editRange.location)

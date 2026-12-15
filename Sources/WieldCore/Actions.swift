@@ -624,11 +624,37 @@ public struct FieldSnapshot: Sendable, Equatable {
 
     /// A snapshot around `range` cut from the whole value of the field.
     public init?(of value: String, around range: NSRange) {
-        let units = Array(value.utf16)
-        guard range.location >= 0, NSMaxRange(range) <= units.count else { return nil }
-        let window = Self.window(around: range, fieldLength: units.count)
-        let text = String(decoding: units[window.location..<NSMaxRange(window)], as: UTF16.self)
-        self.init(window: window, text: text, fieldLength: units.count)
+        let length = value.utf16.count
+        self.init(read: value, in: NSRange(location: 0, length: length), around: range, fieldLength: length)
+    }
+
+    /// The part of the field to read for a snapshot around `range`: its window and one more
+    /// unit on each side the field has one, so the window can take the other half of a
+    /// surrogate pair at its edge.
+    public static func readRange(around range: NSRange, fieldLength: Int) -> NSRange {
+        let window = window(around: range, fieldLength: fieldLength)
+        let start = max(0, window.location - 1)
+        return NSRange(location: start, length: min(fieldLength, NSMaxRange(window) + 1) - start)
+    }
+
+    /// A snapshot around `range` from `text`, the field's text in `read`, a range that holds
+    /// `readRange(around:fieldLength:)`. Where the window's edge would split a surrogate pair,
+    /// the window takes the pair's other unit, because a half pair decodes to U+FFFD and would
+    /// never match the field again. Nil when the text does not fit `read`.
+    public init?(read text: String, in read: NSRange, around range: NSRange, fieldLength: Int) {
+        let units = Array(text.utf16)
+        guard
+            range.location >= 0, NSMaxRange(range) <= fieldLength, read.location >= 0, NSMaxRange(read) <= fieldLength,
+            units.count == read.length
+        else { return nil }
+        let window = Self.window(around: range, fieldLength: fieldLength)
+        var start = window.location
+        var end = NSMaxRange(window)
+        guard start >= read.location, end <= NSMaxRange(read) else { return nil }
+        if start > read.location, start < end, UTF16.isTrailSurrogate(units[start - read.location]) { start -= 1 }
+        if end < NSMaxRange(read), end > start, UTF16.isLeadSurrogate(units[end - 1 - read.location]) { end += 1 }
+        let kept = String(decoding: units[(start - read.location)..<(end - read.location)], as: UTF16.self)
+        self.init(window: NSRange(location: start, length: end - start), text: kept, fieldLength: fieldLength)
     }
 
     /// The snapshot's text in `range`, which must lie inside the window.
