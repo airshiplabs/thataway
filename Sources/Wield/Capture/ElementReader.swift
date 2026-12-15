@@ -417,8 +417,9 @@ final class ElementReader: @unchecked Sendable {
                 cancelled = true
                 break
             }
+            // The control or element the point read found, which a coordinate step judges by.
+            let element: AXElementBox? = if case let .pointTarget(_, element, _) = read { element } else { nil }
             if let point = step.point {
-                let element: AXElementBox? = if case let .pointTarget(_, element, _) = read { element } else { nil }
                 switch await pointerArrived(at: point, step: step, index: index, read: target, at: element, gate: gate) {
                 case .same:
                     break
@@ -502,7 +503,7 @@ final class ElementReader: @unchecked Sendable {
                     outcome = StepOutcome(result: clicked.result, note: StepNote(kind: "typeAt", check: clicked.note.check))
                     break
                 }
-                switch await waitForFieldFocus(at: point, in: target.appPID) {
+                switch await waitForFieldFocus(of: target, at: element, in: target.appPID) {
                 case .found:
                     // The click posted, so a failure from here on comes after the step acted.
                     var typed = await Self.type(text, into: target.appPID)
@@ -1095,14 +1096,15 @@ final class ElementReader: @unchecked Sendable {
         return .timedOut
     }
 
-    /// Polls until the app that gets key events is the target app and its focused element takes
-    /// text and holds the point. A field that already had focus passes on the first poll.
-    private func waitForFieldFocus(at point: CGPoint, in pid: pid_t) async -> FieldFocusWait {
+    /// Polls until the app that gets key events is the target app and its focused element is
+    /// the field the gate judged as `judged`, read at `element`. A field that already had focus
+    /// passes on the first poll.
+    private func waitForFieldFocus(of judged: StepTarget, at element: AXElementBox?, in pid: pid_t) async -> FieldFocusWait {
         for poll in 1...Self.focusPollCount {
             guard !Task.isCancelled else { return .cancelled }
             let holder = await keyboardApp()
             if holder == ownPID { return .wieldHasKeys }
-            if holder == pid, await onQueue({ self.focusedFieldHolds(point, in: pid) }) { return .found }
+            if holder == pid, await onQueue({ self.focusIsJudgedField(judged, at: element, in: pid) }) { return .found }
             if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
         }
         return Task.isCancelled ? .cancelled : .timedOut
@@ -1131,9 +1133,15 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    private func focusedFieldHolds(_ point: CGPoint, in pid: pid_t) -> Bool {
-        guard let focused = focusedElement(in: pid), takesText(focused), let frame = frame(of: focused) else { return false }
-        return frame.contains(point)
+    /// True when the app's focused element takes text and is the field the gate judged: the
+    /// editable element the point read found, which `describeTarget` judged `takesText` by, or
+    /// an element whose read equals the gate's in every field.
+    private func focusIsJudgedField(_ judged: StepTarget, at element: AXElementBox?, in pid: pid_t) -> Bool {
+        guard let focused = focusedElement(in: pid), takesText(focused) else { return false }
+        let field = element.flatMap { editableElement(from: $0.element) }
+        let sameElement = field.map { CFEqual($0, focused) } ?? false
+        return judged.isJudgedField(sameElement ? nil : describeTarget(focused, pid: pid, appName: judged.appName).target,
+                                    sameElement: sameElement)
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {

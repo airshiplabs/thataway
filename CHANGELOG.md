@@ -101,6 +101,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Typing at a point no longer types into another text field that took the
+  keyboard on the click, such as one a page script focused. Wield types
+  only once the field it read and judged before the click has the keyboard.
 - A key, a click, or a scroll no longer posts after a Stop or a pause that
   came while Wield got ready to post it, such as during its last check of
   the field that has the keyboard.

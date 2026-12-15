@@ -77,6 +77,13 @@ public struct StepTarget: Sendable, Equatable {
             && labels == second.labels && isSecure == second.isSecure && takesText == second.takesText && place == second.place
     }
 
+    /// True when `focused`, the field that has the keyboard after a typeAt's click, is this
+    /// field, the one the gate judged: the same element, or a read of it equal in every field.
+    /// Another text field at the point, such as one a page script focused on the click, is not.
+    public func isJudgedField(_ focused: StepTarget?, sameElement: Bool) -> Bool {
+        sameElement || focused == self
+    }
+
     /// Why `found`, read at this pressed control's centre, does not show this control, or nil
     /// when it does. A press that falls back to a click posts only where it does. The read must
     /// have found the scanned control itself, `sameControl`, so a control nested at the centre

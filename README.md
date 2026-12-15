@@ -219,8 +219,11 @@ graph TD
   or the same element where it finds no control, and only its frame changed,
   as a hover style can make it. When no read matches, the step fails.
 - Typing at a point clicks there, then types with the keyboard only once the
-  app in front has given that point's text field the keyboard. It never
-  types into a password field or a control that takes no text.
+  app in front has given the keyboard to the text field Wield read there
+  before the click: the same element, or one that reads the same in every
+  field. Another field that takes the keyboard on the click, such as one a
+  page script focuses, gets no text. It never types into a password field or
+  a control that takes no text.
 - A Stop or a pause keeps every later input event from posting. Wield checks
   for one right before each key, typed character, pointer move, click, and
   scroll, after its last wait. Only the mouse up or key up that ends a press

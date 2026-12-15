@@ -750,6 +750,23 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         theFirstMatchingRuleDecidesEachStep(row)
     }
 
+    /// A typeAt types only once the field that has the keyboard after its click is the field the
+    /// gate judged: the same element, or a read of it equal in every field.
+    @Test func aTypeAtTypesOnlyIntoTheFieldTheGateJudged() {
+        let judged = Self.textArea
+        #expect(judged.isJudgedField(Self.textArea, sameElement: false))
+        #expect(judged.isJudgedField(nil, sameElement: true))
+        #expect(judged.isJudgedField(Self.control(.textArea, "Notes", takesText: true), sameElement: true))
+        #expect(!judged.isJudgedField(Self.control(.textArea, "Notes", takesText: true), sameElement: false))
+        #expect(!judged.isJudgedField(
+            StepTarget(appPID: 501, appName: "Mail", kind: .textArea, label: "Message", isSecure: false, takesText: true,
+                       frame: Self.spot.offsetBy(dx: 0, dy: 30), place: .native),
+            sameElement: false
+        ))
+        #expect(!judged.isJudgedField(Self.textField, sameElement: false))
+        #expect(!judged.isJudgedField(nil, sameElement: false))
+    }
+
     @Test func aTargetWithNoFrameIsUnreadWhateverPlaceItWasGiven() {
         let target = StepTarget(
             appPID: Self.mailPID, appName: "Mail", kind: .textField, label: "Subject", isSecure: false, takesText: true, frame: nil,
