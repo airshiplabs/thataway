@@ -167,7 +167,7 @@ public enum StepRisk {
         ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace"].map(Entry.prefix)),
         ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
         ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
-        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed"].map(Entry.prefix)),
+        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)),
         (
             "decide or sign something for you",
             [.prefix("approve"), .prefix("reject"), .prefix("decline"), .word("sign", unlessNext: ["in", "into", "out"])]

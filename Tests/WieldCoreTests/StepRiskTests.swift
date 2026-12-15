@@ -572,6 +572,8 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         labelAsk("Join meeting", "call someone or join something"),
         labelAsk("Decline", "decide or sign something for you"),
         labelAsk("Proceed", "confirm something"),
+        labelAsk("Execute", "confirm something"),
+        labelAsk("Finalize", "confirm something"),
         RiskRow("a click on the button Bookmark runs", click, at: control(.button, "Bookmark"), gives: .verdict(.run)),
         RiskRow("a click on the button Callout runs", click, at: control(.button, "Callout"), gives: .verdict(.run)),
         RiskRow("a click on the button Joined runs", click, at: control(.button, "Joined"), gives: .verdict(.run)),
