@@ -175,6 +175,7 @@ final class ChatViewModel {
         let connectionID = appState.settings.selected?.id
         let watch = Stopwatch("send-to-first-token")
         var sawFirstToken = false
+        var ended = false
         do {
             let request = ChatRequest(context: context, messages: history)
             for try await event in connection.reply(to: request) {
@@ -190,6 +191,7 @@ final class ChatViewModel {
                 }
             }
             if !Task.isCancelled {
+                ended = true
                 replyEnded(reply.id, context: context, picture: sendsPictures ? context?.picture : nil)
             }
         } catch {
@@ -201,6 +203,9 @@ final class ChatViewModel {
         }
         loopTurnWatch?.stop()
         loopTurnWatch = nil
+        if !ended, let index = messages.lastIndex(where: { $0.id == reply.id }), !messages[index].text.isEmpty {
+            messages[index].cutShort = true
+        }
         messages.removeAll { $0.id == reply.id && $0.text.isEmpty }
         isStreaming = false
     }

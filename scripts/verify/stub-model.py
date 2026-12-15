@@ -10,8 +10,8 @@ The request's model picks the answer. "stub-500" gets HTTP 500.
 before each ask: {"replies": [...], "pointedFrame": [x, y, width, height]}.
 Request n of a task counts the user messages in its body and takes entry
 min(n, len) - 1. An entry holds "reply" (the text to stream), "delay"
-(seconds to wait first), or "status" (an HTTP status to answer, with
-FAILURE_BODY). In a reply, {cx} and {cy} become the centre of the pointed
+(seconds to wait first), "stall" (seconds to wait after the reply's first
+word), or "status" (an HTTP status to answer, with FAILURE_BODY). In a reply, {cx} and {cy} become the centre of the pointed
 area named in the system prompt, {point:X,Y} becomes the "x" and "y" members
 for the pixel of top-left screen point X, Y (it needs "pointedFrame", the
 pointed area's screen frame), and {control:Label} becomes the number of the
@@ -113,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
             if "status" in entry:
                 self.fail(entry["status"])
                 return
-            self.stream(expand(entry["reply"], script, body))
+            self.stream(expand(entry["reply"], script, body), stall=entry.get("stall", 0))
             return
         self.stream(reply_text(number, body))
 
@@ -123,18 +123,22 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(FAILURE_BODY.encode())
 
-    def stream(self, text):
+    def stream(self, text, stall=0):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         words = text.split(" ")
         pieces = [words[0]] + [" " + word for word in words[1:]]
-        for piece in pieces:
-            chunk = {"choices": [{"delta": {"content": piece}}]}
-            self.wfile.write(("data: %s\n\n" % json.dumps(chunk)).encode())
-            self.wfile.flush()
-            time.sleep(0.04)
-        self.wfile.write(b"data: [DONE]\n\n")
+        try:
+            for index, piece in enumerate(pieces):
+                chunk = {"choices": [{"delta": {"content": piece}}]}
+                self.wfile.write(("data: %s\n\n" % json.dumps(chunk)).encode())
+                self.wfile.flush()
+                time.sleep(stall if index == 0 else 0.04)
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            # Wield cancelled the reply mid-stream.
+            return
 
     def log_message(self, format, *arguments):
         print(format % arguments, flush=True)

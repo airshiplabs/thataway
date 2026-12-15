@@ -477,6 +477,18 @@ import Testing
             Step 1 stopped after typing 2 of 3 characters.)
             """)
     }
+
+    @Test func aReplyCutShortSaysNoneOfItsStepsRanBeforeTheLookNote() {
+        let partial = #"Clicking it. <wield_actions>[{"action": "click", "x": 4"#
+        var cut = ChatMessage(role: .assistant, text: partial)
+        cut.cutShort = true
+        let history = PromptComposer.history([ChatMessage(role: .user, text: "Click it."), cut], runs: [:])
+        #expect(history.map(\.text) == [
+            "Click it.",
+            partial + "\n(Wield stopped this reply before it ended, so none of its steps ran.)",
+            PromptComposer.lookNote,
+        ])
+    }
 }
 
 @Suite struct EditRangeTests {

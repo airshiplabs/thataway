@@ -71,14 +71,18 @@ public enum PromptComposer {
         Reply with the next steps, or with no block when the task is done.
         """
 
-    /// The messages for a request. Each run's note follows its reply, so the model never reads
-    /// a step as done when it did not run. A look note follows every reply that no user
-    /// message follows, because Wield looked and asked again after it.
+    /// The note after a reply cut off before it ended, which has no run.
+    static let cutShortNote = "(Wield stopped this reply before it ended, so none of its steps ran.)"
+
+    /// The messages for a request. Each run's note, or the cut-short note, follows its reply,
+    /// so the model never reads a step as done when it did not run. A look note follows every
+    /// reply that no user message follows, because Wield looked and asked again after it.
     public static func history(_ messages: [ChatMessage], runs: [UUID: ActionRun]) -> [ChatMessage] {
         var result: [ChatMessage] = []
         for (index, message) in messages.enumerated() {
             var noted = message
             if message.role == .assistant, let run = runs[message.id] { noted.text += "\n" + run.historyNote }
+            if message.role == .assistant, message.cutShort { noted.text += "\n" + cutShortNote }
             result.append(noted)
             let next = messages.indices.contains(index + 1) ? messages[index + 1] : nil
             if message.role == .assistant, next?.role != .user {

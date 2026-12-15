@@ -41,6 +41,9 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public let id: UUID
     public var role: Role
     public var text: String
+    /// True for a reply whose stream a pause, a Stop, or an error cut off. Wield ran none of
+    /// its steps.
+    public var cutShort = false
 
     public init(id: UUID = UUID(), role: Role, text: String) {
         self.id = id

@@ -710,6 +710,7 @@ LOOK_NOTE = (
     "Wield took the steps above. A new screenshot of the whole screen is attached. "
     "Reply with the next steps, or with no block when the task is done."
 )
+CUT_SHORT_NOTE = "(Wield stopped this reply before it ended, so none of its steps ran.)"
 WHOLE_SCREEN = "A screenshot of the whole screen, taken after Wield's last steps, is attached."
 POINTED_AREA_LINE = re.compile(r"The user pointed at x [\d.]+ to [\d.]+, y [\d.]+ to [\d.]+ in it\.")
 STUB_FAILURE = 'HTTP 500: {"error":{"message":"stub failure on purpose"}}'
@@ -1284,6 +1285,32 @@ def act_interrupt(run):
         name, "Continue sends a new request with a new look",
         user_text(note) == LOOK_NOTE and (image_url(note) or "").startswith("data:image/png;base64,"),
         "the look note with a data:image/png URL", user_text(note),
+    )
+    close_panel(run)
+
+    # A pointer move while a turn-2 reply streams keeps its text, and the next request says none of its steps ran.
+    write_script(run, [
+        {"reply": actions(CLICK_CENTER)}, {"reply": "Clicking again.\n" + actions(CLICK_CENTER), "stall": 3}, {"reply": "Done."},
+    ])
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    wait_for_requests(run, requests_before + 2)
+    run.expect(
+        name, "the turn-2 reply starts to stream", lambda s: s["panel"]["streaming"] and s["panel"]["messages"][-1]["text"] != "",
+        "streaming, a non-empty last reply", lambda s: s["panel"]["messages"][-1],
+    )
+    run.move(*away)
+    state = run.expect(
+        name, "a pointer move while the turn-2 reply streams pauses the run", pause_is("pointer"), 'pause "pointer"', loop_of,
+    )
+    run.click(*panel_button(state, "status.Continue"))
+    wait_for_requests(run, requests_before + 3)
+    cut = json.loads(run.requests()[-1].read_text())["body"]["messages"][-2]
+    run.e.check(
+        name, "the request after Continue says the cut-off reply ran none of its steps",
+        cut["role"] == "assistant" and user_text(cut).endswith("\n" + CUT_SHORT_NOTE),
+        "an assistant message ending with %s" % CUT_SHORT_NOTE, cut,
     )
     close_panel(run)
 
