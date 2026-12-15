@@ -114,7 +114,8 @@ final class ElementReader: @unchecked Sendable {
     #if WIELD_TEST_HOOKS
     private let targetReadDelayLock = OSAllocatedUnfairLock(initialState: 0.0)
 
-    /// Seconds `run` waits after each target read, so a check can stop a run during the read.
+    /// Seconds `run` waits after each target read, so a check can stop or pause a run during
+    /// the read. A cancel does not cut the wait short, as it cannot cut a slow Accessibility call short.
     var targetReadDelay: Double {
         get { targetReadDelayLock.withLock { $0 } }
         set { targetReadDelayLock.withLock { $0 = newValue } }
@@ -309,7 +310,8 @@ final class ElementReader: @unchecked Sendable {
             }
             #if WIELD_TEST_HOOKS
             let delay = targetReadDelay
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            // An unstructured task, so the run's cancel does not reach the sleep.
+            if delay > 0 { await Task { try? await Task.sleep(for: .seconds(delay)) }.value }
             #endif
             guard !Task.isCancelled else {
                 cancelled = true
