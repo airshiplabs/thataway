@@ -573,7 +573,7 @@ public enum FailedStep {
     /// The checks of a failure that a change by the user's input can cause before a step acts.
     public static let changeChecks: Set<String> = [
         // The keyboard focus or the app in front changed.
-        "focus-changed", "other-window", "no-new-field", "no-field-focus", "key-app-changed",
+        "focus-changed", "other-window", "no-new-field", "key-app-changed",
         // The field's text changed.
         "stale-text", "changed-while-working",
         // The target changed.

@@ -1084,6 +1084,8 @@ struct FailedStepRow: Sendable, CustomTestStringConvertible {
                       pauses: true),
         FailedStepRow("a typeAt that clicked and then saw no field focus, in a cancelled run, fails", check: "no-field-focus",
                       acted: true, pauses: false),
+        FailedStepRow("a no-field-focus failure is never the pause: only a typeAt that clicked gives it", check: "no-field-focus",
+                      pauses: false),
         FailedStepRow("a typeAt that typed some text before another app came to the front, in a cancelled run, fails",
                       check: "key-app-changed", acted: true, pauses: false),
         FailedStepRow("a replace whose text the user changed, in a run that goes on, fails", check: "stale-text", cancelled: false,
