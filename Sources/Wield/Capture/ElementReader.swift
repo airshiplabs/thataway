@@ -336,8 +336,11 @@ final class ElementReader: @unchecked Sendable {
             // The point goes to the gate's Wield window check only when the window server could
             // not say whose window is on top there.
             var windowCheckPoint: CGPoint?
+            let focus: FocusPin? = if case let .focus(_, pin) = read { pin } else { nil }
             switch read {
             case let .target(found):
+                target = found
+            case let .focus(found, _):
                 target = found
             case let .pointTarget(found, hitTestFailed):
                 target = found
@@ -402,7 +405,7 @@ final class ElementReader: @unchecked Sendable {
                 }
             case let .type(text, nil):
                 outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
-                    self.typeAtFocus(text, targets: targets, appName: appName)
+                    self.typeAtFocus(text, held: focus, targets: targets, appName: appName)
                 }
             case let .click(point):
                 outcome = await Self.click(at: point)
@@ -441,6 +444,11 @@ final class ElementReader: @unchecked Sendable {
                 }
             case let .key(key, modifiers):
                 var note = StepNote(kind: "key")
+                if let focus, await !onQueue({ self.focusHeld(focus) }) {
+                    note.check = "focus-changed"
+                    outcome = StepOutcome(result: .failed(reason: Self.focusChanged), note: note)
+                    break
+                }
                 do throws(InputPoster.Failure) {
                     if try await InputPoster.press(key, modifiers: modifiers) != nil {
                         end.halt = .pause(.wieldHasKeys)
@@ -616,23 +624,20 @@ final class ElementReader: @unchecked Sendable {
             defer { watch.stop() }
             switch step {
             case .replace:
-                // The edit field's app, for the gate's own-window rule, and its frame and web page,
-                // so an approved web field is that one field. Capture gives Wield's own windows no
-                // edit target, so that rule is a second guard here.
-                return .target(targets.map { targets in
-                    let field = targets.edit?.element.element
-                    let web = field.map { self.webArea(of: $0) } ?? .outside
-                    return StepTarget(
-                        appPID: targets.pid, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false,
-                        frame: field.flatMap { self.frame(of: $0) }, inWebArea: web.inWebArea, webPage: web.page
-                    )
-                })
+                // The edit field, read as a text step at a point or at the focus reads it, so an
+                // approval of one covers the others. Capture gives Wield's own windows no edit
+                // target, so the gate's own-window rule is a second guard here.
+                guard let targets else { return .target(nil) }
+                guard let field = targets.edit?.element.element else {
+                    return .target(StepTarget.unread(appPID: targets.pid, appName: appName))
+                }
+                return .target(self.describeTarget(field, pid: targets.pid, appName: appName))
             case let .press(id), let .type(_, id?):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return self.controlTarget(id, targets: targets, appName: appName)
             case .type(_, nil):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
-                return .target(self.focusTarget(of: targets.pid))
+                return self.focusRead(of: targets.pid)
             case let .click(point), let .typeAt(_, point), let .scroll(point, _):
                 return self.pointRead(at: point)
             case .look:
@@ -663,7 +668,7 @@ final class ElementReader: @unchecked Sendable {
     private func target(at point: CGPoint) -> StepTarget? {
         switch pointRead(at: point) {
         case let .pointTarget(target, _): target
-        case .wieldOnTop, .wieldHasKeys, .target, .failed: nil
+        case .wieldOnTop, .wieldHasKeys, .target, .focus, .failed: nil
         }
     }
 
@@ -686,18 +691,36 @@ final class ElementReader: @unchecked Sendable {
         guard let window = topWindow(at: point) else { return nil }
         var found: AXUIElement?
         let error = AXUIElementCopyElementAtPosition(appElement(for: window.pid), Float(point.x), Float(point.y), &found)
-        guard error == .success, let found else { return Self.noElement(pid: window.pid, appName: window.name) }
+        guard error == .success, let found else { return StepTarget.unread(appPID: window.pid, appName: window.name) }
         return describeTarget(found, pid: window.pid, appName: window.name)
     }
 
     private func focusTarget(of pid: pid_t) -> StepTarget {
         let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
-        guard let focused = focusedElement(in: pid) else { return Self.noElement(pid: pid, appName: appName) }
+        guard let focused = focusedElement(in: pid) else { return StepTarget.unread(appPID: pid, appName: appName) }
         return describeTarget(focused, pid: pid, appName: appName)
     }
 
-    private static func noElement(pid: pid_t, appName: String) -> StepTarget {
-        StepTarget(appPID: pid, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
+    /// The app's focused element and what Wield read there. A step that acts at the focus
+    /// acts only while the same element still has it, so it never reaches an element the
+    /// gate did not see.
+    private func focusRead(of pid: pid_t) -> TargetRead {
+        let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
+        guard let focused = focusedElement(in: pid) else {
+            return .focus(StepTarget.unread(appPID: pid, appName: appName), FocusPin(pid: pid, element: nil))
+        }
+        return .focus(describeTarget(focused, pid: pid, appName: appName), FocusPin(pid: pid, element: AXElementBox(element: focused)))
+    }
+
+    /// True while the app's focused element is the one `pin` holds. Two failed reads match, so
+    /// a step the user approved with no element read still runs at no element.
+    private func focusHeld(_ pin: FocusPin) -> Bool {
+        let now = focusedElement(in: pin.pid)
+        switch (now, pin.element) {
+        case (nil, nil): return true
+        case let (now?, held?): return CFEqual(now, held.element)
+        default: return false
+        }
     }
 
     /// Walks up from the hit element to the nearest kind Wield knows, within `editAncestorLimit`
@@ -721,7 +744,6 @@ final class ElementReader: @unchecked Sendable {
             fields = readFields(of: parent).fields
         }
         let isSecure = hitFields?.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
-        let web = webArea(of: hit)
         return StepTarget(
             appPID: pid,
             appName: appName,
@@ -730,35 +752,26 @@ final class ElementReader: @unchecked Sendable {
             isSecure: isSecure,
             takesText: editableElement(from: hit).map(takesText) ?? false,
             frame: control.map { frame(of: $0.element) } ?? frame(of: hit),
-            inWebArea: web.inWebArea,
-            webPage: web.page
+            place: place(of: hit)
         )
     }
 
-    /// Where an element sits: outside any web area, or in the page of its nearest web area,
-    /// with that page's address when Wield can read it.
-    private struct WebArea {
-        let inWebArea: Bool
-        let page: String?
-        static let outside = WebArea(inWebArea: false, page: nil)
-        static let unknownPage = WebArea(inWebArea: true, page: nil)
-    }
-
-    /// Walks up from the element to the nearest web area and reads that area's `AXURL`. A web
-    /// field sits a few parents below its `AXWebArea`, and a page can nest it deeper. A frame
-    /// is a nested `AXWebArea` with its own address, so it is its own page. A walk that cannot
-    /// read a parent, or reaches `webAreaAncestorLimit`, before a window counts as inside a page
-    /// with no address, because Wield cannot tell.
-    private func webArea(of element: AXUIElement) -> WebArea {
+    /// Walks up from the element to its window and finds where it sits: in the page of its
+    /// nearest web area, with that page's address when Wield can read it, or outside any web
+    /// area. A web field sits a few parents below its `AXWebArea`, and a page can nest it
+    /// deeper. A frame is a nested `AXWebArea` with its own address, so it is its own page. A
+    /// walk that cannot read a parent, or reaches `webAreaAncestorLimit`, before a window is
+    /// `unread`, because Wield cannot tell.
+    private func place(of element: AXUIElement) -> StepTarget.Place {
         var current = element
         for _ in 0...Self.webAreaAncestorLimit {
             let role = string(current, kAXRoleAttribute)
-            if role == Self.webAreaRole { return WebArea(inWebArea: true, page: pageAddress(of: current)) }
-            if role == kAXWindowRole || role == kAXApplicationRole { return .outside }
-            guard let parent = self.element(current, kAXParentAttribute) else { return .unknownPage }
+            if role == Self.webAreaRole { return .web(page: pageAddress(of: current)) }
+            if role == kAXWindowRole || role == kAXApplicationRole { return .native }
+            guard let parent = self.element(current, kAXParentAttribute) else { return .unread }
             current = parent
         }
-        return .unknownPage
+        return .unread
     }
 
     /// The web area's address with no fragment. WebKit reports a URL; a string is taken too.
@@ -781,7 +794,6 @@ final class ElementReader: @unchecked Sendable {
             return .failed(error)
         }
         let element = control.element.element
-        let web = webArea(of: element)
         return .target(StepTarget(
             appPID: targets.pid,
             appName: appName,
@@ -790,8 +802,7 @@ final class ElementReader: @unchecked Sendable {
             isSecure: false,
             takesText: takesText(element),
             frame: frame(of: element),
-            inWebArea: web.inWebArea,
-            webPage: web.page
+            place: place(of: element)
         ))
     }
 
@@ -855,7 +866,7 @@ final class ElementReader: @unchecked Sendable {
             return .failed(StepFailure(reason, check: "no-key-app"))
         }
         if pid == ownPID { return .wieldHasKeys }
-        return .target(await onQueue { self.focusTarget(of: pid) })
+        return await onQueue { self.focusRead(of: pid) }
     }
 
     /// The app that gets key events: Wield while one of its windows is key, else the frontmost
@@ -1075,10 +1086,11 @@ final class ElementReader: @unchecked Sendable {
 
     /// Types into the field that has focus in the pointed window. Wield never searches for a
     /// field, because the card could not name one it found that way.
-    private func typeAtFocus(_ text: String, targets: ActionTargets, appName: String) -> StepOutcome {
+    private func typeAtFocus(_ text: String, held: FocusPin?, targets: ActionTargets, appName: String) -> StepOutcome {
         var note = StepNote(kind: "type")
         do throws(StepFailure) {
-            guard let field = focusedElement(in: targets.pid), isEditable(field) else {
+            guard let held, focusHeld(held) else { throw StepFailure(Self.focusChanged, check: "focus-changed") }
+            guard let field = held.element?.element, isEditable(field) else {
                 throw StepFailure("No text field has focus in \(appName).", check: "no-focused-field")
             }
             guard
@@ -1150,6 +1162,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     private static let noSuchControl = "Wield found no such control here. Point at it again."
+    private static let focusChanged = "What has the keyboard changed after Wield read it, so Wield did not do the step."
 
     private static func cardName(of control: ControlTarget, kind: PointControl.Kind) -> String {
         "\(kind.noun) \"\(TextFlattening.snippet(control.fullLabel ?? "", limit: PointControl.labelLimit))\""
@@ -1719,8 +1732,17 @@ private enum TextWrite {
     case type
 }
 
+/// The app and element that had keyboard focus when Wield read a step's target. Nil
+/// `element` when Wield could not read the focused element.
+private struct FocusPin: Sendable {
+    let pid: pid_t
+    let element: AXElementBox?
+}
+
 private enum TargetRead {
     case target(StepTarget?)
+    /// A step that acts at the keyboard focus: what Wield read there, and the element.
+    case focus(StepTarget, FocusPin)
     /// A coordinate step's target. `hitTestFailed` is true when the window list named it.
     case pointTarget(StepTarget?, hitTestFailed: Bool)
     /// The window server found one of Wield's own windows on top at the point.

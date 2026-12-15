@@ -357,7 +357,7 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
     static func field(_ label: String, inWebArea: Bool) -> StepTarget {
         StepTarget(
             appPID: 501, appName: "Safari", kind: .textField, label: label, isSecure: false, takesText: true,
-            frame: CGRect(x: 10, y: 10, width: 200, height: 24), inWebArea: inWebArea
+            frame: CGRect(x: 10, y: 10, width: 200, height: 24), place: inWebArea ? .web(page: page) : .native
         )
     }
 
@@ -397,7 +397,7 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
     static func onPage(_ label: String, page: String? = page) -> StepTarget {
         StepTarget(
             appPID: 501, appName: "Safari", kind: .button, label: label, isSecure: false, takesText: false,
-            frame: CGRect(x: 10, y: 40, width: 80, height: 24), inWebArea: true, webPage: page
+            frame: CGRect(x: 10, y: 40, width: 80, height: 24), place: .web(page: page)
         )
     }
 

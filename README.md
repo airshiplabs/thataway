@@ -67,7 +67,7 @@ Screen Recording, because it has no text.
    to click, such as "click Reply". A dragged rectangle works too, as long as
    Screen Recording is on. Wield clicks at a point in the screenshot
    it sent, and the card names what it read there. Before a step that sends,
-   deletes, buys, or submits, or a click on something Wield cannot read, the
+   deletes, buys, or submits, or a step at something Wield cannot read, the
    card asks first. Approve runs that one step, and Stop drops it. When what
    Wield asked about changed before you approved, Wield does not run the step.
    After each batch of steps, Wield takes a new screenshot of the screen that
@@ -200,6 +200,13 @@ graph TD
 - A key step goes to the app in front, which holds the keyboard. Wield never
   presses one of its own shortcuts, and asks first before Return, Delete,
   Forward Delete, Space, or a key with Command, Option, or Control.
+- A step runs with no ask only at a target Wield read: an element outside any
+  web area, or on a page or in a field you approved in the task. `StepTarget`
+  holds `unread` when Wield found no element, could not read its frame, or
+  could not walk up from it to its window, and every step there asks.
+- A key, or a `type` with no control, acts at the element that has the
+  keyboard. Wield reads that element before the gate and acts only while the
+  same element still has the keyboard. When it changed, the step fails.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies

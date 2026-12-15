@@ -35,7 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   label.
 - Wield acts without a Run click. It can click anywhere in the screenshot it
   sent, and asks first before a step that sends, deletes, buys, or submits,
-  or a click on something it cannot read. Text on the screen cannot remove
+  or a step at something it cannot read, such as typing when it cannot read
+  what has the keyboard. Text on the screen cannot remove
   an ask.
 - After each batch of steps, Wield looks at the screen again and asks
   the model for the next steps, until the task is done. A status line shows
@@ -62,7 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   control still need you to point at one element.
 - Wield can type at the cursor of a field, such as the reply box that a click
   opened. When Wield asks first, Approve types into that field. A click on a
-  button after Wield typed asks first.
+  button after Wield typed asks first. When another element took the keyboard
+  after Wield read it, Wield does not type or press the key.
 - Wield asks before it types into a web page field for the first time in a
   task, because a page can read text as it is typed, with no button click.
   Approve covers that one field for the rest of the task. Wield also asks

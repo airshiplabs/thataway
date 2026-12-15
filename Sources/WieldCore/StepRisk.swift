@@ -3,6 +3,20 @@ import Foundation
 
 /// What Wield read at a step's target right before the step.
 public struct StepTarget: Sendable, Equatable {
+    /// Where the target sits, as far as Wield could read it.
+    public enum Place: Sendable, Equatable {
+        /// Wield found no element there, or could not read its frame, or could not walk up
+        /// from it to its window. Wield cannot tell what the step acts on.
+        case unread
+        /// Wield walked up from the element to its window and passed no web area.
+        case native
+        /// The element or one of its parents is a web area (`AXWebArea`): a page in a browser,
+        /// a web view, or an Electron window. The page can read a field there on every input
+        /// event. `page` is the address of the nearest web area's page, from `page(from:)`, nil
+        /// when Wield could not read it. A frame with its own web area is its own page.
+        case web(page: String?)
+    }
+
     public let appPID: Int32
     public let appName: String
     /// The nearest kind Wield knows within 3 parents of the element, nil for none.
@@ -14,13 +28,8 @@ public struct StepTarget: Sendable, Equatable {
     public let takesText: Bool
     /// The control's frame when `kind` is set, else the hit element's. Nil with no element.
     public let frame: CGRect?
-    /// The element or one of its parents is a web area (`AXWebArea`): a page in a browser, a web
-    /// view, or an Electron window. The page can read a field there on every input event. True
-    /// also when Wield could not read far enough up to tell.
-    public let inWebArea: Bool
-    /// The address of the nearest web area's page, from `page(from:)`. A frame with its own web
-    /// area is its own page. Nil outside a web area, or when Wield could not read the address.
-    public let webPage: String?
+    /// `unread` whenever `frame` is nil.
+    public let place: Place
 
     /// A page's address with no fragment, so a jump to an anchor stays on the same page.
     public static func page(from url: URL) -> String {
@@ -35,8 +44,7 @@ public struct StepTarget: Sendable, Equatable {
         isSecure: Bool,
         takesText: Bool,
         frame: CGRect?,
-        inWebArea: Bool = false,
-        webPage: String? = nil
+        place: Place
     ) {
         self.appPID = appPID
         self.appName = appName
@@ -45,8 +53,16 @@ public struct StepTarget: Sendable, Equatable {
         self.isSecure = isSecure
         self.takesText = takesText
         self.frame = frame
-        self.inWebArea = inWebArea
-        self.webPage = webPage
+        self.place = frame == nil ? .unread : place
+    }
+
+    /// A target in an app where Wield found no element it could read.
+    public static func unread(appPID: Int32, appName: String) -> StepTarget {
+        StepTarget(appPID: appPID, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
+    }
+
+    var inWebArea: Bool {
+        if case .web = place { true } else { false }
     }
 }
 
@@ -73,7 +89,9 @@ public enum StepRisk {
     static let typedSinceButtonReason = "It clicks a button after Wield typed, which can submit a form."
     static let unknownEffect = "Wield cannot tell what this does."
 
-    /// The first rule that matches decides. A step whose target is in Wield's own process is
+    /// The first rule that matches decides. A step that acts runs with no ask only at a target
+    /// Wield read and placed: outside any web area, or on a page or in a field the user
+    /// approved in this task. A step whose target is in Wield's own process is
     /// refused whatever the model marked and whatever the user approved. In the app this is a
     /// second guard: capture gives Wield's own windows no targets, and a step at a point there
     /// pauses before the gate. `pointedPID` is the app the user pointed at, the only app whose
@@ -93,7 +111,7 @@ public enum StepRisk {
         return ask
     }
 
-    /// Rules 1 to 6.
+    /// Rules 1 to 6, then the positive rule.
     private static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget]
@@ -109,15 +127,17 @@ public enum StepRisk {
             return ask
         }
         if let ask = notShownAsk(for: step, target: target, pointedPID: pointedPID) { return ask }
+        if let ask = stepAsk(for: step, target: target, typedSinceButton: typedSinceButton) { return ask }
+        guard let target, target.place != .unread else { return .ask(reason: unreadReason(for: step, target: target)) }
+        return .run
+    }
+
+    /// Rule 6 and the asks that depend on the step's kind. Nil when the step itself gives
+    /// Wield no reason to ask.
+    private static func stepAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Verdict? {
         switch step {
         case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
             return .ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
-        case .key:
-            // A key goes to the focused element, so an element Wield cannot read asks.
-            guard let target, target.frame != nil else {
-                return .ask(reason: "Wield cannot tell what has the keyboard\(target.map { " in \($0.appName)" } ?? "").")
-            }
-            return .run
         case let .type(text, _) where text.contains(where: \.isNewline),
              let .typeAt(text, _) where text.contains(where: \.isNewline):
             return .ask(reason: lineBreakReason)
@@ -125,22 +145,33 @@ public enum StepRisk {
              let .typeAt(text, _) where holdsKeyCharacter(text):
             return .ask(reason: keyCharacterReason)
         case let .typeAt(_, point):
-            guard let target, target.takesText else {
+            guard let target, target.takesText, target.place != .unread else {
                 return .ask(reason: "Wield cannot tell that \(spot(point))\(target.map { " in \($0.appName)" } ?? "") is a text field.")
             }
-            return .run
+            return nil
         case .replace(text: ""):
             return .ask(reason: "It deletes the text.")
-        case .replace, .type, .look:
-            return .run
-        case let .click(point):
-            return pointerVerdict(at: point, target: target, typedSinceButton: typedSinceButton)
+        case .click, .press:
+            return pointerAsk(for: step, target: target, typedSinceButton: typedSinceButton)
+        case .key, .replace, .type, .scroll, .look:
+            return nil
+        }
+    }
+
+    /// The positive rule's ask when Wield could not read what the step acts on.
+    private static func unreadReason(for step: ActionStep, target: StepTarget?) -> String {
+        let app = target.map { " in \($0.appName)" } ?? ""
+        switch step {
+        case let .click(point), let .typeAt(_, point), let .scroll(point, _):
+            return "Wield cannot tell what is at \(spot(point))\(app)."
         case .press:
-            return pointerVerdict(at: nil, target: target, typedSinceButton: typedSinceButton)
-        case let .scroll(point, _):
-            guard let target else { return .ask(reason: "Wield cannot tell what is at \(spot(point)).") }
-            guard target.frame != nil else { return .ask(reason: "Wield cannot tell what is at \(spot(point)) in \(target.appName).") }
-            return .run
+            return "Wield cannot tell what is at this spot\(app)."
+        case .key, .type(_, nil):
+            return "Wield cannot tell what has the keyboard\(app)."
+        case .type(_, _?):
+            return "Wield cannot read that control\(app)."
+        case .replace, .look:
+            return "Wield cannot read the field\(app)."
         }
     }
 
@@ -174,8 +205,8 @@ public enum StepRisk {
         case .click, .press, .scroll, .key: break
         case .look, .replace, .type, .typeAt: return nil
         }
-        guard let target, target.inWebArea else { return nil }
-        guard let page = approvable(target.webPage) else {
+        guard let target, case let .web(webPage) = target.place else { return nil }
+        guard let page = approvable(webPage) else {
             return .ask(reason: "Wield cannot read this web page's address, and \(pageSees) Approve covers only this step.")
         }
         if approvedPages.contains(page) { return nil }
@@ -255,11 +286,9 @@ public enum StepRisk {
         "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
     }
 
-    private static func pointerVerdict(at point: CGPoint?, target: StepTarget?, typedSinceButton: Bool) -> Verdict {
-        let place = point.map(spot) ?? "this spot"
-        guard let target else { return .ask(reason: "Wield cannot tell what is at \(place).") }
-        guard target.frame != nil else { return .ask(reason: "Wield cannot tell what is at \(place) in \(target.appName).") }
-        if target.kind?.takesText == true || (target.kind == nil && target.takesText) { return .run }
+    private static func pointerAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Verdict? {
+        guard let target, target.place != .unread else { return .ask(reason: unreadReason(for: step, target: target)) }
+        if target.kind?.takesText == true || (target.kind == nil && target.takesText) { return nil }
         guard let kind = target.kind, let label = target.label, !label.trimmingCharacters(in: .whitespaces).isEmpty else {
             return .ask(reason: unknownEffect)
         }
@@ -267,7 +296,7 @@ public enum StepRisk {
             return .ask(reason: "The \(kind.noun) \"\(label)\" can \(outcome).")
         }
         if kind == .button && typedSinceButton { return .ask(reason: typedSinceButtonReason) }
-        return .run
+        return nil
     }
 
     private static func outcome(of label: String) -> String? {

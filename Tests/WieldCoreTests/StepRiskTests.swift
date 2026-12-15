@@ -73,10 +73,10 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     static let mailPID: Int32 = 501
 
     static func control(_ kind: PointControl.Kind?, _ label: String?, takesText: Bool = false, isSecure: Bool = false) -> StepTarget {
-        StepTarget(appPID: 501, appName: "Mail", kind: kind, label: label, isSecure: isSecure, takesText: takesText, frame: spot)
+        StepTarget(appPID: 501, appName: "Mail", kind: kind, label: label, isSecure: isSecure, takesText: takesText, frame: spot, place: .native)
     }
 
-    static let noElement = StepTarget(appPID: 501, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
+    static let noElement = StepTarget(appPID: 501, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
     static let textField = control(.textField, "Subject", takesText: true)
     static let textArea = control(.textArea, "Message", takesText: true)
     static let comboBox = control(.comboBox, "To", takesText: true)
@@ -99,7 +99,8 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
         RiskRow("a replace with empty text asks", .replace(text: ""), at: nil,
                 gives: .verdict(.ask(reason: "It deletes the text."))),
-        RiskRow("a replace with text runs", .replace(text: "Hello"), at: nil, gives: .verdict(.run)),
+        RiskRow("a replace with text in a field Wield read outside a web area runs", .replace(text: "Hello"), at: textField,
+                gives: .verdict(.run)),
         RiskRow("a type into a control runs", .type(text: "Thanks!", control: 1), at: textField, gives: .verdict(.run)),
         RiskRow("a type at the focused field runs", .type(text: "Thanks!", control: nil), at: textArea, gives: .verdict(.run)),
         RiskRow("a click with no window at the point asks and names no app", click, at: nil,
@@ -228,12 +229,12 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 
     /// Targets in Wield's own process, as the reader names them for its Settings window.
     static func own(_ kind: PointControl.Kind?, _ label: String?, takesText: Bool = false) -> StepTarget {
-        StepTarget(appPID: ownPID, appName: "Wield", kind: kind, label: label, isSecure: false, takesText: takesText, frame: spot)
+        StepTarget(appPID: ownPID, appName: "Wield", kind: kind, label: label, isSecure: false, takesText: takesText, frame: spot, place: .native)
     }
 
     static let ownCommandField = own(.textField, "Command", takesText: true)
     static let ownButton = own(.button, "Turn On…")
-    static let ownApp = StepTarget(appPID: ownPID, appName: "Wield", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
+    static let ownApp = StepTarget(appPID: ownPID, appName: "Wield", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
     static let ownWindowRefusal = RiskRow.Expected.verdict(
         .refuse(reason: "Wield does not act on its own windows.", check: "own-window")
     )
@@ -264,7 +265,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     ) -> StepTarget {
         StepTarget(
             appPID: appPID, appName: appName, kind: .textField, label: label, isSecure: false, takesText: true, frame: frame,
-            inWebArea: true, webPage: page
+            place: .web(page: page)
         )
     }
 
@@ -272,11 +273,10 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     static let webComment = web("Comment", frame: CGRect(x: 400, y: 330, width: 80, height: 24))
     /// A text field in Messages, while the user pointed at Mail.
     static let otherAppField = StepTarget(
-        appPID: 502, appName: "Messages", kind: .textArea, label: "Message", isSecure: false, takesText: true, frame: spot
+        appPID: 502, appName: "Messages", kind: .textArea, label: "Message", isSecure: false, takesText: true, frame: spot,
+        place: .native
     )
-    static let otherAppNoElement = StepTarget(
-        appPID: 502, appName: "Messages", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil
-    )
+    static let otherAppNoElement = StepTarget.unread(appPID: 502, appName: "Messages")
 
     static func otherAppAsk(_ text: String) -> RiskRow.Expected {
         .verdict(.ask(reason: "Messages is not the app you pointed at, and it can read \"\(text)\" as soon as Wield enters it."))
@@ -337,7 +337,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 at: control(.button, "Next"), pointed: 502, gives: .verdict(.ask(reason: notShownAsk("Mail")))),
         RiskRow("a typeAt at a password field in a web page is refused, not asked", typeAt,
                 at: StepTarget(appPID: mailPID, appName: "Mail", kind: .textField, label: "Password", isSecure: true, takesText: false,
-                               frame: spot, inWebArea: true),
+                               frame: spot, place: .web(page: nil)),
                 gives: .verdict(.refuse(reason: "Wield does not type into password fields.", check: "secure-field"))),
     ]
 
@@ -351,7 +351,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     }
 
     static let digitKey = StepTarget(
-        appPID: 502, appName: "Messages", kind: .button, label: "4", isSecure: false, takesText: false, frame: spot, inWebArea: true
+        appPID: 502, appName: "Messages", kind: .button, label: "4", isSecure: false, takesText: false, frame: spot, place: .web(page: nil)
     )
 
     /// The model sees only the pointed app's windows, so a step in another app asks, whatever
@@ -390,6 +390,59 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.run)),
     ]
 
+    /// A field Wield read: its frame, its kind, and its label. But the walk up from it to its
+    /// window failed, so Wield cannot tell whether a web page holds it.
+    static func unplaced(_ kind: PointControl.Kind?, _ label: String?, takesText: Bool = false) -> StepTarget {
+        StepTarget(appPID: mailPID, appName: "Mail", kind: kind, label: label, isSecure: false, takesText: takesText, frame: spot, place: .unread)
+    }
+
+    /// A step that acts runs with no ask only at a target Wield read and placed. Any target it
+    /// could not read, or could not place, asks, whatever the step.
+    static let positiveRuleRows: [RiskRow] = [
+        RiskRow("a type at the focused field while Wield cannot read what has the keyboard asks", .type(text: "Thanks!", control: nil),
+                at: noElement, gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard in Mail."))),
+        RiskRow("a type at the focused field with no target asks", .type(text: "Thanks!", control: nil), at: nil,
+                gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard."))),
+        RiskRow("a type into a control Wield cannot read asks", .type(text: "Thanks!", control: 1), at: noElement,
+                gives: .verdict(.ask(reason: "Wield cannot read that control in Mail."))),
+        RiskRow("a replace in a field Wield cannot read asks", .replace(text: "Hello"), at: noElement,
+                gives: .verdict(.ask(reason: "Wield cannot read the field in Mail."))),
+        RiskRow("a replace with no target asks", .replace(text: "Hello"), at: nil,
+                gives: .verdict(.ask(reason: "Wield cannot read the field."))),
+        RiskRow("a type at a focused text area Wield could not place asks", .type(text: "Thanks!", control: nil),
+                at: unplaced(.textArea, "Message", takesText: true),
+                gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard in Mail."))),
+        RiskRow("a click on a text field Wield could not place asks", click, at: unplaced(.textField, "Subject", takesText: true),
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("a click on the button Next where Wield could not place it asks", click, at: unplaced(.button, "Next"),
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("a press on a control Wield could not place asks", .press(control: 1), at: unplaced(.button, "Next"),
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at this spot in Mail."))),
+        RiskRow("a typeAt at a text field Wield could not place asks", typeAt, at: unplaced(.textField, "Subject", takesText: true),
+                gives: .verdict(.ask(reason: "Wield cannot tell that 412, 300 in Mail is a text field."))),
+        RiskRow("a scroll at an element Wield could not place asks", .scroll(at: point, lines: 5), at: unplaced(nil, nil),
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("a tab while Wield could not place the focused element asks", .key(.tab, modifiers: []),
+                at: unplaced(.textArea, "Message", takesText: true),
+                gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard in Mail."))),
+        RiskRow("a type into a control Wield read outside a web area runs", .type(text: "Thanks!", control: 1), at: textField,
+                gives: .verdict(.run)),
+        RiskRow("a press on the button Next Wield read outside a web area runs", .press(control: 1), at: next, gives: .verdict(.run)),
+    ]
+
+    @Test(arguments: positiveRuleRows)
+    func aStepRunsWithNoAskOnlyAtATargetWieldReadAndPlaced(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
+
+    @Test func aTargetWithNoFrameIsUnreadWhateverPlaceItWasGiven() {
+        let target = StepTarget(
+            appPID: Self.mailPID, appName: "Mail", kind: .textField, label: "Subject", isSecure: false, takesText: true, frame: nil,
+            place: .native
+        )
+        #expect(target.place == .unread)
+    }
+
     @Test(arguments: otherAppRows)
     func aStepInAnAppTheModelDidNotSeeAsks(_ row: RiskRow) {
         theFirstMatchingRuleDecidesEachStep(row)
@@ -402,14 +455,14 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     static func webKey(_ page: String?) -> StepTarget {
         StepTarget(
             appPID: mailPID, appName: "Mail", kind: .button, label: "4", isSecure: false, takesText: false, frame: spot,
-            inWebArea: true, webPage: page
+            place: .web(page: page)
         )
     }
 
     static func webButton(_ label: String, on page: String?) -> StepTarget {
         StepTarget(
             appPID: mailPID, appName: "Mail", kind: .button, label: label, isSecure: false, takesText: false, frame: spot,
-            inWebArea: true, webPage: page
+            place: .web(page: page)
         )
     }
 
@@ -425,10 +478,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 
     static let scroll = ActionStep.scroll(at: point, lines: 5)
     /// A web page whose element Accessibility could not read: no frame.
-    static let unreadableOnPage = StepTarget(
-        appPID: mailPID, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil,
-        inWebArea: true, webPage: pageOne
-    )
+    static let unreadableOnPage = StepTarget.unread(appPID: mailPID, appName: "Mail")
     static let tab = ActionStep.key(.tab, modifiers: [])
     static let longHost = "a-very-long-host-name-that-a-page-could-pick-to-fill-the-ask.example.com"
 
@@ -496,7 +546,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("a tab outside a web area runs", tab, at: textArea, gives: .verdict(.run)),
         RiskRow("a click on another app's page asks as another app", click,
                 at: StepTarget(appPID: 502, appName: "Messages", kind: .button, label: "4", isSecure: false, takesText: false,
-                               frame: spot, inWebArea: true, webPage: pageOne),
+                               frame: spot, place: .web(page: pageOne)),
                 approvedPages: [pageOne], gives: .verdict(.ask(reason: notShownAsk("Messages")))),
     ]
 

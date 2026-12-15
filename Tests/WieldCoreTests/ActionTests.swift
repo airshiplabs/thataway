@@ -860,7 +860,7 @@ struct ApprovalRow: Sendable, CustomTestStringConvertible {
 extension ActionRunTests {
     static let send = StepTarget(
         appPID: 501, appName: "Mail", kind: .button, label: "Send", isSecure: false, takesText: false,
-        frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+        frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
     )
     static let sendAsk = ActionRun.Halt.ask(reason: "The button \"Send\" can send or submit something.", target: send)
     static let twoClicks = ActionPlan(
@@ -910,55 +910,55 @@ extension ActionRunTests {
         ApprovalRow("the same target read again matches", expected: .match(true)) {
             .match(send == StepTarget(
                 appPID: 501, appName: "Mail", kind: .button, label: "Send", isSecure: false, takesText: false,
-                frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("a frame moved by 1 point does not match", expected: .match(false)) {
             .match(send == StepTarget(
                 appPID: 501, appName: "Mail", kind: .button, label: "Send", isSecure: false, takesText: false,
-                frame: CGRect(x: 601, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 601, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("another label does not match", expected: .match(false)) {
             .match(send == StepTarget(
                 appPID: 501, appName: "Mail", kind: .button, label: "Archive", isSecure: false, takesText: false,
-                frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("another kind does not match", expected: .match(false)) {
             .match(send == StepTarget(
                 appPID: 501, appName: "Mail", kind: .link, label: "Send", isSecure: false, takesText: false,
-                frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("another app pid does not match", expected: .match(false)) {
             .match(send == StepTarget(
                 appPID: 502, appName: "Mail", kind: .button, label: "Send", isSecure: false, takesText: false,
-                frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("another secure flag does not match", expected: .match(false)) {
             .match(send == StepTarget(
                 appPID: 501, appName: "Mail", kind: .button, label: "Send", isSecure: true, takesText: false,
-                frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("another takes-text flag does not match", expected: .match(false)) {
             .match(send == StepTarget(
                 appPID: 501, appName: "Mail", kind: .button, label: "Send", isSecure: false, takesText: true,
-                frame: CGRect(x: 600, y: 80, width: 60, height: 28)
+                frame: CGRect(x: 600, y: 80, width: 60, height: 28), place: .native
             ))
         },
         ApprovalRow("two unreadable targets in one app with equal flags and frames match", expected: .match(true)) {
             .match(
-                StepTarget(appPID: 900, appName: "Google Chrome", kind: nil, label: nil, isSecure: false, takesText: false, frame: webArea)
-                    == StepTarget(appPID: 900, appName: "Google Chrome", kind: nil, label: nil, isSecure: false, takesText: false, frame: webArea)
+                StepTarget(appPID: 900, appName: "Google Chrome", kind: nil, label: nil, isSecure: false, takesText: false, frame: webArea, place: .native)
+                    == StepTarget(appPID: 900, appName: "Google Chrome", kind: nil, label: nil, isSecure: false, takesText: false, frame: webArea, place: .native)
             )
         },
         ApprovalRow("two targets with no element in two apps do not match", expected: .match(false)) {
             .match(
-                StepTarget(appPID: 501, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
-                    == StepTarget(appPID: 777, appName: "Notes", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
+                StepTarget(appPID: 501, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
+                    == StepTarget(appPID: 777, appName: "Notes", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
             )
         },
     ]
