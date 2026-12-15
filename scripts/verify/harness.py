@@ -125,8 +125,9 @@ class Wield:
     def click(self, x, y):
         self.send("click", x=x, y=y)
 
-    def drag(self, x1, y1, x2, y2):
-        self.send("drag", x1=x1, y1=y1, x2=x2, y2=y2)
+    def drag(self, x1, y1, x2, y2, main_busy_seconds=0):
+        """With main_busy_seconds, Wield's main thread is blocked that long while the drag posts."""
+        self.send("drag", x1=x1, y1=y1, x2=x2, y2=y2, mainBusySeconds=main_busy_seconds)
 
     def scroll(self, delta_y):
         self.send("scroll", deltaY=delta_y)

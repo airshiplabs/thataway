@@ -563,6 +563,30 @@ def drag_region(run):
             "%dx%d (%.2f), rgb %s" % (samples["width"], samples["height"], ratio, corners),
         )
     run.shot("region-reply")
+    close_panel(run)
+
+    # Wield's main thread is busy for the whole drag, so it handles the press after the pointer
+    # has reached the end. The area still starts where the press happened.
+    run.move(*run.point("canvas"))
+    run.wield.shortcut("point")
+    run.expect(
+        name, "the point-mode shortcut shows the overlay",
+        lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
+    )
+    run.wield.drag(
+        region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"], main_busy_seconds=1,
+    )
+    state = run.expect(
+        name, "a drag that Wield handles late opens the panel for the selected area",
+        lambda s: s["panel"]["open"] and s["panel"]["chipSnippet"] == "Selected area",
+        'panel open, "Selected area"',
+        lambda s: 'panel open=%s, "%s"' % (s["panel"]["open"], s["panel"].get("chipSnippet")),
+    )
+    run.e.check(
+        name, "a drag that Wield handles late selects the whole dragged rectangle",
+        state["panel"]["open"] and adjacent(state["panel"]["frame"], region),
+        "the panel next to %s" % show(region), show(state["panel"]["frame"]) if state["panel"]["open"] else "panel closed",
+    )
 
 
 def command_connection(run):

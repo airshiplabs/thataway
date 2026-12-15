@@ -310,6 +310,12 @@ extension AppDelegate {
         case "click":
             try await InputSynthesizer.click(at: try point("x", "y"))
         case "drag":
+            let busy = command["mainBusySeconds"] as? Double ?? 0
+            if busy > 0 {
+                // Runs once this handler awaits the drag, which posts off the main thread, so
+                // AppKit gets the press only after the pointer has moved on.
+                DispatchQueue.main.async { Thread.sleep(forTimeInterval: busy) }
+            }
             try await InputSynthesizer.drag(from: try point("x1", "y1"), to: try point("x2", "y2"))
         case "scroll":
             try await InputSynthesizer.scroll(deltaY: Int32(try number("deltaY")))

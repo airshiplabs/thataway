@@ -1,4 +1,5 @@
 import AppKit
+import WieldCore
 
 struct OverlayChip {
     let icon: NSImage?
@@ -170,14 +171,14 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragStart = NSEvent.mouseLocation
+        dragStart = Self.screenLocation(of: event)
         isDragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         showThemedPointer()
         guard let dragStart else { return }
-        let current = NSEvent.mouseLocation
+        let current = Self.screenLocation(of: event)
         if !isDragging, hypot(current.x - dragStart.x, current.y - dragStart.y) < Self.dragThreshold {
             return
         }
@@ -193,12 +194,22 @@ final class OverlayView: NSView {
         guard let dragStart else { return }
         if isDragging {
             delegate?.overlayDragged(
-                appKitRect: Self.rect(from: dragStart, to: NSEvent.mouseLocation),
+                appKitRect: Self.rect(from: dragStart, to: Self.screenLocation(of: event)),
                 finished: true
             )
         } else {
             delegate?.overlayClicked()
         }
+    }
+
+    /// Where the event happened, in AppKit screen points. `NSEvent.mouseLocation` is where the
+    /// pointer is when AppKit hands over the event, so a main thread that is busy as a drag
+    /// starts would read a start point the pointer only reached later. For a posted event,
+    /// `locationInWindow` can stray more than 10 points from the point it was posted at; the
+    /// CGEvent's location does not.
+    private static func screenLocation(of event: NSEvent) -> CGPoint {
+        guard let location = event.cgEvent?.location else { return NSEvent.mouseLocation }
+        return ScreenGeometry.flipped(location, primaryScreenHeight: NSScreen.screens.first?.frame.height ?? 0)
     }
 
     override func rightMouseDown(with event: NSEvent) {

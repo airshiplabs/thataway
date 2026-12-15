@@ -66,3 +66,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instead of only the bullet.
 - Pointing at text that wraps around inline code or a link now selects the
   whole paragraph or list item, so the outline matches what is sent.
+- A dragged area starts where you pressed, also when Wield is busy as the
+  drag begins. It could start partway along the drag, which cut the
+  screenshot short and put clicks inside the area in the wrong place.
