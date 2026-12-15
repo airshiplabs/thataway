@@ -52,9 +52,13 @@ enum Headless {
         ) else { throw ControlError("macOS did not create the mouse event") }
         if type == .mouseMoved {
             overlay.overlayView.mouseMoved(with: mouse)
-        } else {
-            overlay.sendEvent(mouse)
+            return
         }
+        // On a slow Mac the pointer has moved on by the time Wield handles a press or release.
+        let place = pointer
+        if type != .leftMouseDragged { pointer = CGPoint(x: place.x + 20, y: place.y - 20) }
+        overlay.sendEvent(mouse)
+        pointer = place
     }
 
     @MainActor private static func deliverKey(_ event: CGEvent) throws {

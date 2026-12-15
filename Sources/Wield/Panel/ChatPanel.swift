@@ -5,7 +5,6 @@ import WieldCore
 
 final class ChatPanel: NSPanel {
     var onCancel: (() -> Void)?
-    var onBecomeKey: (() -> Void)?
 
     init() {
         super.init(
@@ -31,11 +30,6 @@ final class ChatPanel: NSPanel {
     #if WIELD_TEST_HOOKS
     override var isKeyWindow: Bool { Headless.isOn ? isVisible : super.isKeyWindow }
     #endif
-
-    override func becomeKey() {
-        super.becomeKey()
-        onBecomeKey?()
-    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, Int(event.keyCode) == kVK_Escape {
@@ -152,17 +146,25 @@ final class ChatPanelController {
         }
         self.panel = panel
         self.model = model
-        // SwiftUI drops a focus request made before the panel is key, and the field stays
-        // without a cursor. Ask again once it is key.
-        panel.onBecomeKey = { [weak panel, weak model] in
-            DispatchQueue.main.async {
-                guard let panel, !(panel.firstResponder is NSTextView) else { return }
-                model?.focusRequests += 1
-            }
-        }
         Desktop.show(panel)
         Desktop.giveKeys(to: panel)
+        hosting.layoutSubtreeIfNeeded()
+        focusInput(in: hosting, of: panel)
         model.beginInput()
+    }
+
+    // SwiftUI sometimes drops a focus request made while the panel opens, and typing is lost.
+    private func focusInput(in view: NSView, of panel: NSPanel) {
+        guard let field = Self.editableField(in: view), panel.makeFirstResponder(field) else {
+            Log.app.error("the chat panel opened without a cursor in its text field")
+            return
+        }
+    }
+
+    private static func editableField(in view: NSView) -> NSView? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        if let text = view as? NSTextView, text.isEditable { return text }
+        return view.subviews.lazy.compactMap(editableField).first
     }
 
     func close() {
@@ -203,6 +205,7 @@ extension ChatPanelController {
             "visible": panel.isVisible,
             "key": panel.isKeyWindow,
             "inputFocused": panel.firstResponder is NSTextView,
+            "firstResponder": panel.firstResponder.map { "\(type(of: $0))" } ?? "none",
             "frame": Probe.topLeft(appKitRect: panel.frame),
             "messages": model.messages.map { ["role": $0.role.rawValue, "text": $0.text] },
             "draft": model.draft,

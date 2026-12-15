@@ -244,8 +244,8 @@ class Run:
             scenario, 'typing "%s" fills the panel %s' % (question, self.focus_kept),
             lambda s: s["panel"]["draft"] == question and self.in_front(s),
             'draft "%s", %s' % (question, self.focus_rule),
-            lambda s: 'draft "%s", panel key=%s, input focused=%s, %s' % (
-                s["panel"]["draft"], s["panel"]["key"], s["panel"]["inputFocused"], self.front(s)),
+            lambda s: 'draft "%s", panel key=%s, first responder %s, %s' % (
+                s["panel"]["draft"], s["panel"]["key"], s["panel"]["firstResponder"], self.front(s)),
         )
         if typed["panel"].get("draft") != question:
             self.shot("typing-lost")

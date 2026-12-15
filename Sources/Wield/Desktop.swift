@@ -23,10 +23,7 @@ enum Desktop {
 
     static func giveKeys(to window: NSWindow) {
         #if WIELD_TEST_HOOKS
-        if Headless.isOn {
-            (window as? ChatPanel)?.onBecomeKey?()
-            return
-        }
+        if Headless.isOn { return }
         #endif
         window.makeKey()
     }

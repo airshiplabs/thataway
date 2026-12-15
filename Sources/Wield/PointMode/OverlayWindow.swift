@@ -173,14 +173,14 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragStart = Desktop.pointer
+        dragStart = Self.screenPoint(of: event)
         isDragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         showThemedPointer()
         guard let dragStart else { return }
-        let current = Desktop.pointer
+        let current = Self.screenPoint(of: event)
         if !isDragging, hypot(current.x - dragStart.x, current.y - dragStart.y) < Self.dragThreshold {
             return
         }
@@ -196,7 +196,7 @@ final class OverlayView: NSView {
         guard let dragStart else { return }
         if isDragging {
             delegate?.overlayDragged(
-                appKitRect: Self.rect(from: dragStart, to: Desktop.pointer),
+                appKitRect: Self.rect(from: dragStart, to: Self.screenPoint(of: event)),
                 finished: true
             )
         } else {
@@ -293,6 +293,11 @@ final class OverlayView: NSView {
         var result = color.cgColor
         effectiveAppearance.performAsCurrentDrawingAppearance { result = color.cgColor }
         return result
+    }
+
+    /// Where the event happened. The pointer may have moved on since.
+    private static func screenPoint(of event: NSEvent) -> CGPoint {
+        event.window?.convertPoint(toScreen: event.locationInWindow) ?? Desktop.pointer
     }
 
     private static func rect(from start: CGPoint, to end: CGPoint) -> CGRect {
