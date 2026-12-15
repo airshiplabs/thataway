@@ -1562,6 +1562,88 @@ def act_accessibility_first(run):
     close_panel(run)
 
 
+def title_text(run):
+    return run.fixture_now()["title"]["text"]
+
+
+def act_type_after_press(run):
+    name = "act_type_after_press"
+    if not acting_possible(run, name):
+        return
+    press_then_type = actions('{"action": "press", "control": {control:Open Notes}}', '{"action": "type", "text": "one\\ntwo"}')
+
+    def waiting(state):
+        return runs_of(state)[0].get("waiting") if runs_of(state) else "no card"
+
+    # A type with a line break after a press asks about the field the press opened, and Approve types there.
+    run.click(*center(fixture_frame(run, "title")))
+    write_script(run, [{"reply": press_then_type}, {"reply": "Done."}])
+    text_before, title_before = scroll_text(run), title_text(run)
+    pick_frame(run, name, fixture_frame(run, "openNotes"))
+    run.ask(name, "Open the notes and type two lines.")
+    state = run.expect(
+        name, "the type after the press asks about the field the press opened",
+        lambda s: "Wield asks before step 2" in (waiting(s) or "") and "ends a line" in (waiting(s) or ""),
+        'an ask before step 2 with "ends a line"', waiting, timeout=8,
+    )
+    run.click(*panel_button(state, "ask.Approve"))
+    run.expect(
+        name, "Approve types the text into the field the press opened, and the field that had focus is unchanged",
+        lambda s: "one\ntwo" in scroll_text(run) and title_text(run) == title_before
+        and runs_of(s)[0]["steps"][1].get("state") == "done",
+        "the two lines in the text view, title unchanged, step 2 done",
+        lambda s: "text view gained %r, title %r, step 2 %s" % (
+            scroll_text(run)[len(text_before):] if scroll_text(run).startswith(text_before) else scroll_text(run),
+            title_text(run), runs_of(s)[0]["steps"][1]), timeout=8,
+    )
+    close_panel(run)
+
+    # A press that opens no field: Approve on the press, and the type after it does not go into the field that had focus.
+    # The model marks the press, so it asks whatever act_approval renamed.
+    run.click(*center(fixture_frame(run, "title")))
+    marked_press = '{"action": "press", "control": {control:Fixture Button}, "consequential": true}'
+    write_script(run, [{"reply": actions(marked_press, '{"action": "type", "text": "one\\ntwo"}')}])
+    title_before, clicks_before = title_text(run), clicks(run, "button")
+    pick_frame(run, name, run.frame("button"))
+    run.ask(name, "Press this button, then type two lines.")
+    state = run.expect(
+        name, "the press the model marked asks", lambda s: "Wield asks before step 1" in (waiting(s) or ""),
+        "an ask before step 1", waiting,
+    )
+    run.click(*panel_button(state, "ask.Approve"))
+    run.expect(
+        name, "after Approve the type fails because no new field got focus, and the field that had focus is unchanged",
+        lambda s: "No new text field got focus after the click." in (runs_of(s)[0].get("summary") or "")
+        and clicks(run, "button") == clicks_before + 1 and title_text(run) == title_before,
+        "the no-new-field failure, 1 click on the button, title unchanged",
+        lambda s: '"%s", %d clicks on the button, title %r' % (
+            runs_of(s)[0].get("summary"), clicks(run, "button") - clicks_before, title_text(run)), timeout=8,
+    )
+    close_panel(run)
+
+    # Focus goes back to the old field while Wield asks. After Approve the type checks again and does not type there.
+    run.click(*center(fixture_frame(run, "title")))
+    write_script(run, [{"reply": press_then_type}])
+    text_before, title_before = scroll_text(run), title_text(run)
+    pick_frame(run, name, fixture_frame(run, "openNotes"))
+    run.ask(name, "Open the notes and type two lines.")
+    state = run.expect(
+        name, "the type after the press asks", lambda s: "Wield asks before step 2" in (waiting(s) or ""),
+        "an ask before step 2", waiting, timeout=8,
+    )
+    run.click(*center(fixture_frame(run, "title")))
+    run.click(*panel_button(run.wield.state(), "ask.Approve"))
+    run.expect(
+        name, "Approve after focus went back fails with no new field, and neither field changes",
+        lambda s: "No new text field got focus after the click." in (runs_of(s)[0].get("summary") or "")
+        and scroll_text(run) == text_before and title_text(run) == title_before,
+        "the no-new-field failure, text view and title unchanged",
+        lambda s: '"%s", text view changed=%s, title %r' % (
+            runs_of(s)[0].get("summary"), scroll_text(run) != text_before, title_text(run)), timeout=8,
+    )
+    close_panel(run)
+
+
 def act_unreadable_reply(run):
     name = "act_unreadable_reply"
     if not acting_possible(run, name):
@@ -1635,6 +1717,7 @@ SCENARIOS = [
     ("act_approval", "stub", act_approval),
     ("act_interrupt", "stub", act_interrupt),
     ("act_accessibility_first", "stub", act_accessibility_first),
+    ("act_type_after_press", "stub", act_type_after_press),
     ("act_unreadable_reply", "stub", act_unreadable_reply),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),

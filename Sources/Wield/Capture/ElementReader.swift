@@ -250,20 +250,31 @@ final class ElementReader: @unchecked Sendable {
         case fail(reason: String, check: String)
     }
 
+    /// The app's focused element right before a `press`. A `type` with no control right after
+    /// that press types only into a field that took focus since.
+    struct PressFocus: Sendable {
+        let before: AXElementBox?
+    }
+
     struct RunEnd: Sendable {
         var targets: ActionTargets?
         var halt: ActionRun.Halt?
+        /// Set when the step the chunk ended before comes right after a `press`, so a chunk
+        /// that starts at that step after an Approve checks it the same way.
+        var afterPress: PressFocus?
     }
 
     /// Does the steps from index `first` in order and stops after the first failure. Before
     /// each step it reads the step's target and asks the gate. A Stop can land during either
     /// wait, so it checks for a cancel after each one, and no await comes between the last
     /// check and the step. Each Accessibility step sends its AX calls to the reader queue as
-    /// one closure, so calls from two runs never interleave on one field.
+    /// one closure, so calls from two runs never interleave on one field. `afterPress` is the
+    /// `RunEnd.afterPress` of the chunk that ended before step `first`.
     func run(
         _ steps: [ActionStep],
         from first: Int,
         on targets: ActionTargets?,
+        afterPress: PressFocus?,
         appName: String,
         gate: @escaping @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate,
         report: @escaping @MainActor @Sendable (Int, StepTarget?, StepResult) -> Void
@@ -271,13 +282,27 @@ final class ElementReader: @unchecked Sendable {
         var end = RunEnd(targets: targets)
         var notes: [StepNote] = []
         var cancelled = false
-        var focusBeforePress: AXElementBox?
-        var previousWasPress = false
+        var afterPress = afterPress
         steps: for index in steps.indices.dropFirst(first) {
             let step = steps[index]
             guard !Task.isCancelled else {
                 cancelled = true
                 break
+            }
+            // The field a press opened is the target, so the wait for it comes before the read
+            // that the gate and an approval check.
+            if case .type(_, nil) = step, let press = afterPress, let targets = end.targets {
+                switch await waitForNewField(after: press.before, targets: targets) {
+                case .found:
+                    break
+                case .cancelled:
+                    cancelled = true
+                    break steps
+                case .timedOut:
+                    notes.append(StepNote(kind: "type", check: "no-new-field"))
+                    await report(index, nil, .failed(reason: "No new text field got focus after the click."))
+                    break steps
+                }
             }
             let read = if case .key = step { await keyboardTarget() } else {
                 await readTarget(of: step, targets: end.targets, appName: appName)
@@ -354,32 +379,11 @@ final class ElementReader: @unchecked Sendable {
                     }
                 }
                 outcome = pressed
-                focusBeforePress = outcome.focusBeforePress
             case let .type(text, id?):
                 outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
                     self.type(text, intoControl: id, targets: targets, appName: appName)
                 }
             case let .type(text, nil):
-                if previousWasPress, let targets = end.targets {
-                    switch await waitForNewField(after: focusBeforePress, targets: targets) {
-                    case .found:
-                        break
-                    case .cancelled:
-                        cancelled = true
-                        break steps
-                    case .timedOut:
-                        let note = StepNote(kind: "type", check: "no-new-field")
-                        notes.append(note)
-                        await report(index, target, .failed(reason: "No new text field got focus after the click."))
-                        break steps
-                    }
-                    // A Stop during the last poll's read comes after every check in the wait,
-                    // so the type needs its own check before its send.
-                    guard !Task.isCancelled else {
-                        cancelled = true
-                        break steps
-                    }
-                }
                 outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
                     self.typeAtFocus(text, targets: targets, appName: appName)
                 }
@@ -440,7 +444,7 @@ final class ElementReader: @unchecked Sendable {
                     outcome = StepOutcome(result: .failed(reason: error.reason), note: note)
                 }
             }
-            previousWasPress = if case .press = step { true } else { false }
+            afterPress = if case .press = step { PressFocus(before: outcome.focusBeforePress) } else { nil }
             if let moved = outcome.movedEdit { end.targets?.edit = moved }
             notes.append(outcome.note)
             await report(index, target, outcome.result)
@@ -456,6 +460,7 @@ final class ElementReader: @unchecked Sendable {
                 break steps
             }
         }
+        end.afterPress = afterPress
         let kinds = steps[first...].map(\.logName).joined(separator: ",")
         let outcome = notes.firstIndex { $0.failed }.map { "failed step \(first + $0 + 1)" }
             ?? (end.halt != nil ? "halted before step \(first + notes.count + 1)" : nil)

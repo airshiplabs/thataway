@@ -46,8 +46,8 @@ final class ChatViewModel {
     @ObservationIgnored private var lookTask: Task<Void, Never>?
     @ObservationIgnored private var loopTurns = 0
     @ObservationIgnored private var loopTurnWatch: Stopwatch?
-    /// The batch whose run waits at an ask, for Approve to run on.
-    @ObservationIgnored private var waitingBatch: Batch?
+    /// Where the chunk that waits at an ask runs again on Approve.
+    @ObservationIgnored private var waitingAt: ResumePoint?
     /// The connection the task started on, which every loop turn uses.
     @ObservationIgnored private var taskConnection: (connection: any Connection, id: UUID?, sendsPictures: Bool)?
     @ObservationIgnored private let watcher = InputWatcher()
@@ -58,6 +58,12 @@ final class ChatViewModel {
     private struct Batch {
         let messageID: UUID
         let plan: ActionPlan
+    }
+
+    /// Where Approve runs a chunk again: the batch, and the press before the step Wield asked about.
+    private struct ResumePoint {
+        let batch: Batch
+        let afterPress: ElementReader.PressFocus?
     }
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
@@ -147,7 +153,7 @@ final class ChatViewModel {
     }
 
     func stop() {
-        waitingBatch = nil
+        waitingAt = nil
         heldInput = nil
         watcher.stop()
         streamTask?.cancel()
@@ -304,18 +310,18 @@ final class ChatViewModel {
             return
         }
         actionRuns[messageID] = run
-        runChunk(Batch(messageID: messageID, plan: plan), from: 0, on: targets)
+        runChunk(Batch(messageID: messageID, plan: plan), from: 0, on: targets, afterPress: nil)
     }
 
     /// Approve on the ask row: runs the chunk again from the step Wield asked about.
     func approve(_ messageID: UUID) {
-        guard let batch = waitingBatch, batch.messageID == messageID,
+        guard let waiting = waitingAt, waiting.batch.messageID == messageID,
               case let .waiting(step, _, _) = actionRuns[messageID]?.phase else { return }
-        waitingBatch = nil
+        waitingAt = nil
         actionRuns[messageID]?.approve()
         loop?.approved()
         onReleaseKeyboard()
-        runChunk(batch, from: step, on: capture?.targets, after: Self.approveSettle)
+        runChunk(waiting.batch, from: step, on: capture?.targets, afterPress: waiting.afterPress, after: Self.approveSettle)
     }
 
     /// The wait between a click on Approve and the approved step. Without it, the step's
@@ -324,7 +330,10 @@ final class ChatViewModel {
 
     /// Runs the batch's steps from `first`, at most the steps the task has left. A cut chunk
     /// ends with the limit.
-    private func runChunk(_ batch: Batch, from first: Int, on targets: ActionTargets?, after wait: Duration = .zero) {
+    private func runChunk(
+        _ batch: Batch, from first: Int, on targets: ActionTargets?, afterPress: ElementReader.PressFocus?,
+        after wait: Duration = .zero
+    ) {
         let (messageID, plan) = (batch.messageID, batch.plan)
         let allowed = Array(plan.steps.prefix(first + (loop?.stepsLeft ?? TaskLoop.stepLimit)))
         let cut = allowed.count < plan.steps.count
@@ -333,7 +342,7 @@ final class ChatViewModel {
             // A Stop during the wait cancels the task, and run then takes no step.
             if wait > .zero { try? await Task.sleep(for: wait) }
             let end = await reader.run(
-                allowed, from: first, on: targets, appName: appName,
+                allowed, from: first, on: targets, afterPress: afterPress, appName: appName,
                 gate: { index, step, target, point in
                     self.gate(messageID, index: index, step: step, target: target, point: point)
                 },
@@ -351,16 +360,17 @@ final class ChatViewModel {
             actionRuns[messageID]?.chunkEnded(halt: end.halt ?? (cut && !failed ? .limit : nil))
             guard let ended = actionRuns[messageID] else { return }
             runChunkEnded(ended)
-            chunkEnded(ended, batch: batch, finishesTask: plan.finishesTask && !cut)
+            let resume = ResumePoint(batch: batch, afterPress: end.afterPress)
+            chunkEnded(ended, resume: resume, finishesTask: plan.finishesTask && !cut)
         }
     }
 
     /// Moves the loop on from a chunk's end: an ask waits for Approve or Stop, anything else
     /// is rule B.
-    private func chunkEnded(_ run: ActionRun, batch: Batch, finishesTask: Bool) {
+    private func chunkEnded(_ run: ActionRun, resume: ResumePoint, finishesTask: Bool) {
         switch run.phase {
         case .waiting:
-            waitingBatch = batch
+            waitingAt = resume
             loop?.asked()
             return
         case let .stopped(.paused(why)):

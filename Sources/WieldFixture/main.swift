@@ -62,7 +62,7 @@ final class NoFocusField: NSTextField {
 }
 
 @MainActor
-final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate {
+final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate, NSTextFieldDelegate {
     static let labelText = "Quarterly revenue rose 12 percent to 4.2 million dollars."
     static let labelColour = NSColor(srgbRed: 1, green: 0.9, blue: 0, alpha: 1)
     static let buttonTitle = "Fixture Button"
@@ -92,6 +92,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     private let pointerOnly = PointerOnlyButton()
     private let noFocus = NoFocusField(string: "")
     private let slider = NSSlider(value: 20, minValue: 0, maxValue: 100, target: nil, action: nil)
+    private let titleField = NSTextField(string: "")
+    /// Gives the text view keyboard focus, as a button that opens a field does.
+    private let openNotes = ImmediatePressButton(title: "Open Notes", target: nil, action: nil)
     /// A borderless window at the pop-up menu layer over Under Cover, while it shows.
     private var cover: NSWindow?
     private let coverDelete = NSButton(title: "Delete", target: nil, action: nil)
@@ -143,6 +146,13 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         slider.setAccessibilityLabel("Volume")
         slider.target = self
         slider.action = #selector(movedSlider)
+        titleField.frame = CGRect(x: 64, y: 572, width: 240, height: 24)
+        titleField.placeholderString = "Title"
+        titleField.setAccessibilityLabel("Title")
+        titleField.delegate = self
+        openNotes.frame = CGRect(x: 320, y: 568, width: 140, height: 32)
+        openNotes.target = self
+        openNotes.action = #selector(openedNotes)
         coverDelete.target = self
         coverDelete.action = #selector(clickedCoverDelete)
         scroll.frame = CGRect(x: 64, y: 172, width: 512, height: 120)
@@ -150,7 +160,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         textView.string = Self.paragraphs.joined(separator: "\n")
         textView.delegate = self
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
-        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider].forEach(content.addSubview)
+        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider, titleField, openNotes]
+            .forEach(content.addSubview)
 
         window.title = "Wield Fixture"
         window.appearance = NSAppearance(named: .aqua)
@@ -182,6 +193,20 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     func textDidChange(_ notification: Notification) {
         writeFrames()
     }
+
+    func controlTextDidChange(_ notification: Notification) {
+        writeFrames()
+    }
+
+    /// Focuses the text view after the press returns, as a web page opens a reply box on a
+    /// later turn than its click, so a check sees what Wield reads before the field opens.
+    @objc private func openedNotes() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.openNotesDelay) {
+            self.window.makeFirstResponder(self.textView)
+        }
+    }
+
+    private static let openNotesDelay = 0.3
 
     @objc private func renamedSend() {
         send.title = "Archive"
@@ -245,6 +270,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             "pointerOnly": element(screenFrame(of: pointerOnly), text: PointerOnlyButton.title),
             "noFocus": element(screenFrame(of: noFocus), text: noFocus.stringValue),
             "slider": element(screenFrame(of: slider), text: ""),
+            "title": element(screenFrame(of: titleField), text: titleField.stringValue),
+            "openNotes": element(screenFrame(of: openNotes), text: openNotes.title),
             "sliderValue": slider.doubleValue,
             "scrollText": textView.string,
             "clicks": clicks,

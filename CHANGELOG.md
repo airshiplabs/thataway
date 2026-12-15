@@ -58,7 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can click inside a rectangle you drag. Edits and clicks on a listed
   control still need you to point at one element.
 - Wield can type at the cursor of a field, such as the reply box that a click
-  opened. A click on a button after Wield typed asks first.
+  opened. When Wield asks first, Approve types into that field. A click on a
+  button after Wield typed asks first.
 
 ### Fixed
 
