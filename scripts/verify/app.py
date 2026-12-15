@@ -1256,7 +1256,8 @@ def act_approval(run):
         name, "a typeAt into the text view types all 20 characters and the loop ends done",
         lambda s: typed in scroll_text(run) and loop_of(s).get("end") == "done",
         '"%s" in the text view, panel.loop.end "done"' % typed,
-        lambda s: "%d new characters, %s" % (len(scroll_text(run)) - len(text_before), loop_of(s)), timeout=10,
+        lambda s: "%d new characters, %s, ask %s" % (len(scroll_text(run)) - len(text_before), loop_of(s), waiting(s)),
+        timeout=10,
     )
     run.e.check(
         name, "the text view gained exactly 20 characters, with no pause",

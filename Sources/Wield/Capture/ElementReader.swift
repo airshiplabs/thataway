@@ -870,22 +870,33 @@ final class ElementReader: @unchecked Sendable {
     /// Walks up from the hit element to the nearest kind Wield knows, within `editAncestorLimit`
     /// parents, and reads its label the way the scan does.
     ///
-    /// A failed read on that walk makes the target `unread`: a role, subrole, or label that
-    /// Wield could not read could hide a password field or a Delete button.
+    /// A failed read on that walk of an attribute the gate uses makes the target `unread`: a
+    /// role, subrole, or label that Wield could not read could hide a password field or a
+    /// Delete button. `NodeFields.gateUnread(asControlOf:)` names those attributes.
     private func describeTarget(_ hit: AXUIElement, pid: pid_t, appName: String) -> StepTarget {
+        beginFailedReads()
         let unread = StepTarget.unread(appPID: pid, appName: appName)
-        guard let hitFields = readFields(of: hit).fields, !hitFields.readFailed else { return unread }
+        guard let hitFields = readFields(of: hit).fields, !hitFields.kindUnread else {
+            logUnread("hit-fields")
+            return unread
+        }
         var control: (element: AXUIElement, kind: PointControl.Kind, fields: NodeFields)?
         var current = hit
         var fields = hitFields
         for _ in 0...Self.editAncestorLimit {
             if let role = fields.role, let kind = Self.kind(ofRole: role) {
+                guard !fields.gateUnread(asControlOf: kind) else {
+                    logUnread("control-fields")
+                    return unread
+                }
                 control = (current, kind, fields)
                 break
             }
             let parent: AXUIElement?
             switch read(current, kAXParentAttribute).map(Self.axElement) {
-            case .failed: return unread
+            case .failed:
+                logUnread("kind-walk-parent")
+                return unread
             case .none: parent = nil
             case let .value(found): parent = found
             }
@@ -895,7 +906,10 @@ final class ElementReader: @unchecked Sendable {
                 string(parent, kAXRoleAttribute) != kAXApplicationRole
             else { break }
             current = parent
-            guard let parentFields = readFields(of: parent).fields, !parentFields.readFailed else { return unread }
+            guard let parentFields = readFields(of: parent).fields, !parentFields.failed.contains(kAXRoleAttribute) else {
+                logUnread("kind-walk-fields")
+                return unread
+            }
             fields = parentFields
         }
         let isSecure = hitFields.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
@@ -914,13 +928,15 @@ final class ElementReader: @unchecked Sendable {
     /// Where the element sits: in a web page, outside any, or `unread` when a read on the
     /// way failed. `TargetPlace` holds the walk.
     private func place(of element: AXUIElement) -> StepTarget.Place {
-        TargetPlace.place(
+        let place = TargetPlace.place(
             of: element, limit: Self.webAreaAncestorLimit,
             role: { self.read($0, kAXRoleAttribute).map { $0 as? String } },
             parent: { self.read($0, kAXParentAttribute).map(Self.axElement) },
             children: { self.read($0, kAXChildrenAttribute).map { $0 as? [AXUIElement] } },
             page: pageAddress(of:)
         )
+        if place == .unread { logUnread("place") }
+        return place
     }
 
     /// The web area's address with no fragment. WebKit reports a URL; a string is taken too.
@@ -934,6 +950,7 @@ final class ElementReader: @unchecked Sendable {
 
     /// The scanned control, read again: a change since the scan fails the step here.
     private func controlTarget(_ id: Int, targets: ActionTargets, appName: String) -> TargetRead {
+        beginFailedReads()
         guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
             return .failed(StepFailure(Self.noSuchControl, check: "no-control-target"))
         }
@@ -1154,6 +1171,12 @@ final class ElementReader: @unchecked Sendable {
         guard error == .success, let values = raw as? [Any], values.count == Self.nodeFieldNames.count else {
             return (error, nil)
         }
+        var failed: Set<String> = []
+        for (name, value) in zip(Self.nodeFieldNames, values) {
+            guard let failure = Self.failedRead(value) else { continue }
+            noteFailedRead(name, failure)
+            failed.insert(name)
+        }
         return (error, NodeFields(
             role: values[0] as? String,
             subrole: values[1] as? String,
@@ -1163,19 +1186,19 @@ final class ElementReader: @unchecked Sendable {
             title: values[5] as? String,
             description: values[6] as? String,
             placeholder: values[7] as? String,
-            readFailed: values.contains(where: Self.isFailedRead)
+            failed: failed
         ))
     }
 
-    /// True for the error a multiple-attribute read puts in place of an attribute whose read
-    /// failed. An attribute the element does not have, or that holds no value, read fine.
-    private static func isFailedRead(_ value: Any) -> Bool {
+    /// The error a multiple-attribute read puts in place of an attribute whose read failed.
+    /// Nil for a value, and for an attribute the element does not have or that holds no value.
+    private static func failedRead(_ value: Any) -> AXError? {
         let reference = value as CFTypeRef
-        guard CFGetTypeID(reference) == AXValueGetTypeID() else { return false }
+        guard CFGetTypeID(reference) == AXValueGetTypeID() else { return nil }
         let boxed = reference as! AXValue
         var error = AXError.success
-        guard AXValueGetType(boxed) == .axError, AXValueGetValue(boxed, .axError, &error) else { return false }
-        return error != .attributeUnsupported && error != .noValue
+        guard AXValueGetType(boxed) == .axError, AXValueGetValue(boxed, .axError, &error) else { return nil }
+        return error != .attributeUnsupported && error != .noValue ? error : nil
     }
 
     private static func kind(ofRole role: String) -> PointControl.Kind? {
@@ -1343,7 +1366,7 @@ final class ElementReader: @unchecked Sendable {
         let changed = { (part: String) in
             StepFailure("The \(name) in \(appName) changed since you pointed at it, so Wield did not use it.", check: part)
         }
-        guard let fields = read, !fields.readFailed else {
+        guard let fields = read, !fields.gateUnread(asControlOf: kind) else {
             throw StepFailure("Wield could not read the \(name) in \(appName), so Wield did not use it.", check: "unread-control")
         }
         guard fields.role == control.role else { throw changed("role") }
@@ -1378,10 +1401,13 @@ final class ElementReader: @unchecked Sendable {
     /// A field whose subrole Wield could not read is not editable here, since it could be a
     /// password field.
     private func isEditable(_ element: AXUIElement) -> Bool {
-        let notSecure = switch read(element, kAXSubroleAttribute) {
-        case let .value(subrole): (subrole as? String) != kAXSecureTextFieldSubrole
-        case .none: true
-        case .failed: false
+        let notSecure: Bool
+        switch read(element, kAXSubroleAttribute) {
+        case let .value(subrole): notSecure = (subrole as? String) != kAXSecureTextFieldSubrole
+        case .none: notSecure = true
+        case .failed:
+            logUnread("editable-subrole")
+            notSecure = false
         }
         return notSecure && (isSettable(element, kAXValueAttribute) || isSettable(element, kAXSelectedTextAttribute))
     }
@@ -1882,11 +1908,42 @@ final class ElementReader: @unchecked Sendable {
     /// value. Only a read that failed is `failed`.
     private func read(_ element: AXUIElement, _ attribute: String) -> AttributeRead<CFTypeRef> {
         var value: CFTypeRef?
-        switch AXUIElementCopyAttributeValue(element, attribute as CFString, &value) {
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        switch error {
         case .success: return value.map { .value($0) } ?? .none
         case .attributeUnsupported, .noValue: return .none
-        default: return .failed
+        default:
+            noteFailedRead(attribute, error)
+            return .failed
         }
+    }
+
+    #if WIELD_TEST_HOOKS
+    /// The failed attribute reads of the target read in progress on the reader queue, so the
+    /// log can name the reads that made a target `unread`.
+    private var failedReads: [String] = []
+    #endif
+
+    private func noteFailedRead(_ attribute: String, _ error: AXError) {
+        #if WIELD_TEST_HOOKS
+        failedReads.append("\(attribute):\(error.rawValue)")
+        #endif
+    }
+
+    /// Starts a target read's list of failed reads, in the hooked build only.
+    private func beginFailedReads() {
+        #if WIELD_TEST_HOOKS
+        failedReads = []
+        #endif
+    }
+
+    /// Logs, in the hooked build only, which step of a target read gave `unread`, and every
+    /// failed read of that target read so far.
+    private func logUnread(_ step: String) {
+        #if WIELD_TEST_HOOKS
+        let reads = failedReads.isEmpty ? "none" : failedReads.joined(separator: ",")
+        Log.app.notice("target-unread at=\(step, privacy: .public) failed=\(reads, privacy: .public)")
+        #endif
     }
 
     private static func axElement(_ value: CFTypeRef) -> AXUIElement? {
@@ -1927,8 +1984,22 @@ private struct NodeFields {
     let title: String?
     let description: String?
     let placeholder: String?
-    /// True when the read of any of these attributes failed, so a nil here may hide a value.
-    var readFailed = false
+    /// The attributes whose read failed, so a nil for one of them may hide a value.
+    var failed: Set<String> = []
+
+    /// True when Wield could not read the role, or the subrole that marks a password field.
+    var kindUnread: Bool {
+        failed.contains(kAXRoleAttribute) || failed.contains(kAXSubroleAttribute)
+    }
+
+    /// True when Wield could not read an attribute the gate uses at a control of `kind`: its
+    /// role or subrole, and for a kind that takes no text, the value, title, or description its
+    /// label comes from, because a list word there decides an ask. A text control's label
+    /// decides no ask, so its failed reads, and the enabled flag and children, which the gate
+    /// never reads here, leave the control read.
+    func gateUnread(asControlOf kind: PointControl.Kind) -> Bool {
+        kindUnread || (!kind.takesText && !failed.isDisjoint(with: [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]))
+    }
 }
 
 private enum TextWrite {
