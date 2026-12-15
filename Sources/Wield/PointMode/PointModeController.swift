@@ -188,6 +188,9 @@ extension PointModeController {
     var probe: [String: Any] {
         var result: [String: Any] = ["active": isActive, "widenedLevels": widened.count]
         result["role"] = displayed?.role
+        if let moved = overlays.lazy.compactMap(\.overlayView.lastMove).first {
+            result["lastMove"] = ["x": Double(moved.x), "y": Double(moved.y)]
+        }
         let drawn = overlays.map(\.overlayView.probe).first { $0["outline"] != nil } ?? [:]
         return result.merging(drawn) { current, _ in current }
     }

@@ -63,6 +63,12 @@ final class OverlayView: NSView {
     private let chipLabel = NSTextField(labelWithString: "")
     private var dragStart: CGPoint?
     private var isDragging = false
+    #if WIELD_TEST_HOOKS
+    /// Where the last mouse-moved event this view got happened, in top-left screen points. A
+    /// check waits for it before a click or a drag, so it knows the window server sends pointer
+    /// events at that point to the overlay and not to the window under it.
+    private(set) var lastMove: CGPoint?
+    #endif
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -107,6 +113,9 @@ final class OverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseMoved(with event: NSEvent) {
+        #if WIELD_TEST_HOOKS
+        lastMove = event.cgEvent?.location
+        #endif
         showThemedPointer()
         delegate?.overlayPointerMoved()
     }

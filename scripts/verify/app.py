@@ -824,15 +824,29 @@ def acting_possible(run, scenario):
     return True
 
 
+def overlay_moved_to(x, y):
+    def moved(state):
+        last = state["pointMode"].get("lastMove")
+        return bool(last) and abs(last["x"] - x) <= 1 and abs(last["y"] - y) <= 1
+    return moved
+
+
 def hover_until_outlined(run, x, y):
-    """Moves beside x, y until the overlay outlines what is there, as a person waits for the
-    outline before clicking. A hover read that times out leaves no target, so a click then
-    picks nothing, until the pointer moves again."""
+    """Moves beside x, y until the overlay itself got that move and outlines what is there, as a
+    person waits for the outline before clicking. Point mode outlines the element under the
+    pointer as it starts, before the window server sends any input to the overlay, so the
+    outline alone does not show that a press would reach it. A hover read that times out
+    leaves no target, so a click then picks nothing, until the pointer moves again. Raises
+    when no try gets both."""
     for nudge in (1, 2, 1):
         run.move(x + nudge, y)
-        outlined, _ = run.wield.wait(lambda s: s["pointMode"].get("outline"), 2.0)
-        if outlined:
+        ready, state = run.wield.wait(lambda s: overlay_moved_to(x + nudge, y)(s) and s["pointMode"].get("outline"), 2.0)
+        if ready:
             return
+    raise harness.Failure(
+        "the overlay did not get a pointer move at %g, %g with an outline after three tries; last pointMode %s"
+        % (x + 1, y, state["pointMode"])
+    )
 
 
 def pick_frame(run, scenario, frame):
