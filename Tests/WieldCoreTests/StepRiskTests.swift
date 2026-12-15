@@ -806,6 +806,8 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         let noAddress = target(nil, takesText: false, place: .web(page: nil))
         #expect(!noAddress.typeAtMayType(into: target(.textField, takesText: true, place: .web(page: nil)), sameElement: false,
                                          at: Self.point))
+        let unplaced = target(nil, takesText: false, place: .unread)
+        #expect(!unplaced.typeAtMayType(into: target(.textField, takesText: true, place: .unread), sameElement: false, at: Self.point))
         let label = target(nil, takesText: false, place: .native)
         #expect(label.typeAtMayType(into: target(.textField, takesText: true, place: .native), sameElement: false, at: Self.point))
     }
