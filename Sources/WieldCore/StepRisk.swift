@@ -59,7 +59,7 @@ public enum StepRisk {
 
     /// The first rule that matches decides.
     public static func verdict(
-        for step: ActionStep, target: StepTarget?, markedByModel: Bool, typedSinceButton: Bool,
+        for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>
     ) -> Verdict {
         if case .look = step { return .run }

@@ -62,6 +62,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 @Suite struct StepRiskTests {
     static let point = CGPoint(x: 412, y: 300)
     static let spot = CGRect(x: 400, y: 290, width: 80, height: 24)
+    static let ownPID: Int32 = 77
 
     static func control(_ kind: PointControl.Kind?, _ label: String?, takesText: Bool = false, isSecure: Bool = false) -> StepTarget {
         StepTarget(appPID: 501, appName: "Mail", kind: kind, label: label, isSecure: isSecure, takesText: takesText, frame: spot)
@@ -214,7 +215,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     func theFirstMatchingRuleDecidesEachStep(_ row: RiskRow) {
         let loop = row.loopAfterTheStepsBefore()
         let verdict = StepRisk.verdict(
-            for: row.step, target: row.target, markedByModel: row.marked,
+            for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked,
             typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
@@ -250,7 +251,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     @Test(arguments: controlCharacterRows)
     func typedTextThatCanActAsAKeyAsks(_ row: RiskRow) {
         let verdict = StepRisk.verdict(
-            for: row.step, target: row.target, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held
+            for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }
@@ -268,7 +269,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         #expect(commandKeys.count > 10, "found only \(commandKeys.count) bound keys in \(url.path)")
         for key in commandKeys {
             let verdict = StepRisk.verdict(
-                for: .typeAt(text: "hi\(key)", at: Self.point), target: Self.textArea, markedByModel: false,
+                for: .typeAt(text: "hi\(key)", at: Self.point), target: Self.textArea, ownPID: Self.ownPID, markedByModel: false,
                 typedSinceButton: false, heldShortcuts: []
             )
             let scalars = key.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
