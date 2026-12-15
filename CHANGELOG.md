@@ -71,3 +71,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A dragged area starts where you pressed, also when Wield is busy as the
   drag begins. It could start partway along the drag, which cut the
   screenshot short and put clicks inside the area in the wrong place.
+- Pointing at Wield's Settings window no longer quits Wield.
+- Wield never acts on its own windows. You can point at Settings and ask
+  about it, but Wield refuses an edit, typing, or a press there before it
+  runs, so a step can no longer change a connection's command or URL. A
+  click or scroll there still pauses the task.

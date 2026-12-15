@@ -57,12 +57,14 @@ public enum StepRisk {
     static let typedSinceButtonReason = "It clicks a button after Wield typed, which can submit a form."
     static let unknownEffect = "Wield cannot tell what this does."
 
-    /// The first rule that matches decides.
+    /// The first rule that matches decides. A step whose target is in Wield's own process is
+    /// refused whatever the model marked and whatever the user approved.
     public static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>
     ) -> Verdict {
         if case .look = step { return .run }
+        if target?.appPID == ownPID { return .refuse(reason: "\(OwnWindows.refusal).", check: "own-window") }
         if case let .key(key, modifiers) = step, heldShortcuts.contains(KeyChord(keyCode: key.keyCode, modifiers: modifiers)) {
             return .refuse(reason: "That key is a Wield shortcut, so Wield did not press it.", check: "wield-hotkey")
         }

@@ -163,6 +163,12 @@ final class ElementReader: @unchecked Sendable {
                 documentURL: window.flatMap { self.string($0, kAXDocumentAttribute) },
                 role: self.string(element, kAXRoleDescriptionAttribute) ?? target.role
             )
+            // Wield never acts on its own windows, so the model gets no edit target or controls.
+            guard target.pid != self.ownPID else {
+                context.text = target.paragraph ?? self.readableText(of: element)
+                context.actions = .ownWindow
+                return PointCapture(context: context, targets: nil)
+            }
             var targets = ActionTargets(pid: target.pid, window: window.map(AXElementBox.init), edit: nil)
             let editable: EditableText
             switch self.findEdit(for: target) {
@@ -601,7 +607,8 @@ final class ElementReader: @unchecked Sendable {
             defer { watch.stop() }
             switch step {
             case .replace:
-                return .target(nil)
+                // The edit field's app, so the gate can refuse a write into Wield's own window.
+                return .target(targets.map { Self.noElement(pid: $0.pid, appName: appName) })
             case let .press(id), let .type(_, id?):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return self.controlTarget(id, targets: targets, appName: appName)

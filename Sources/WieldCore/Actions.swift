@@ -61,6 +61,8 @@ public enum ActionScope: Sendable, Equatable {
     case element(text: EditableText, controls: [PointControl], listCut: Bool)
 
     public static let nothingToActOn = ActionScope.unavailable(reason: "Wield found nothing here that it can act on")
+    /// The user pointed at a Wield window, such as Settings. It gets no edit target and no controls.
+    public static let ownWindow = ActionScope.unavailable(reason: OwnWindows.refusal)
 
     /// True when a step may use the control: the scan did not cut the list, the control has a
     /// label, and no other control in its group has the same label. Each kind has its own noun
