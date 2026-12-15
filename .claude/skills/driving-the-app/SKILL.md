@@ -77,6 +77,7 @@ display.
 | `frontmostApp` | The app that has focus. Wield must never be it while the panel is open |
 | `pointMode.active`, `.outline`, `.chip`, `.role`, `.widenedLevels` | The overlay: on or off, the outlined frame, the label above it |
 | `panel.open`, `.frame`, `.chipTitle`, `.chipSnippet` | The chat panel and its header |
+| `panel.key`, `.inputFocused` | Whether the panel gets key presses, and whether its text field has the cursor |
 | `panel.draft`, `.messages`, `.streaming`, `.error`, `.inputMode` | What the panel shows |
 | `connections`, `selectedConnection` | The profile's connections |
 | `pointShortcut`, `askShortcut`, `shortcutError` | Registered shortcuts |

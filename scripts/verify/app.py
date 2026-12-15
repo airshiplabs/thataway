@@ -222,12 +222,15 @@ class Run:
         before = self.wield.state()["panel"]["messages"]
         requests_before = len(self.requests())
         self.wield.type(question)
-        self.expect(
+        typed = self.expect(
             scenario, 'typing "%s" fills the panel while %s keeps focus' % (question, FIXTURE),
             lambda s: s["panel"]["draft"] == question and self.in_front(s),
             'draft "%s", %s frontmost and active the whole time' % (question, FIXTURE),
-            lambda s: 'draft "%s", %s' % (s["panel"]["draft"], self.front(s)),
+            lambda s: 'draft "%s", panel key=%s, input focused=%s, %s' % (
+                s["panel"]["draft"], s["panel"]["key"], s["panel"]["inputFocused"], self.front(s)),
         )
+        if typed["panel"].get("draft") != question:
+            self.shot("typing-lost")
         self.wield.key("return")
         lengths = set()
         deadline = time.monotonic() + 8

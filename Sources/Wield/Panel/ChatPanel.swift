@@ -184,6 +184,8 @@ extension ChatPanelController {
         var result: [String: Any] = [
             "open": true,
             "visible": panel.isVisible,
+            "key": panel.isKeyWindow,
+            "inputFocused": panel.firstResponder is NSTextView,
             "frame": Probe.topLeft(appKitRect: panel.frame),
             "messages": model.messages.map { ["role": $0.role.rawValue, "text": $0.text] },
             "draft": model.draft,
