@@ -82,3 +82,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   there before it runs, so a step can no longer change a connection's
   command or URL. A click, typing at a point, or a scroll there pauses the
   task instead.
+- The screenshot sent to the model no longer shows the outline Wield draws
+  around what you pointed at.
