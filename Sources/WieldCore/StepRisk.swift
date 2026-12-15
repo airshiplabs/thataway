@@ -76,6 +76,9 @@ public enum StepRisk {
         case let .type(text, _) where text.contains(where: \.isNewline),
              let .typeAt(text, _) where text.contains(where: \.isNewline):
             return .ask(reason: lineBreakReason)
+        case let .type(text, _) where holdsKeyCharacter(text),
+             let .typeAt(text, _) where holdsKeyCharacter(text):
+            return .ask(reason: keyCharacterReason)
         case let .typeAt(_, point):
             guard let target, target.takesText else {
                 return .ask(reason: "Wield cannot tell that \(spot(point))\(target.map { " in \($0.appName)" } ?? "") is a text field.")
@@ -100,6 +103,19 @@ public enum StepRisk {
     }
 
     static let lineBreakReason = "The text ends a line, which can send or submit."
+    static let keyCharacterReason = "The text holds a control character, which can act as a key such as Return or Delete."
+
+    /// AppKit's private-use range for function keys, such as U+F728 forward delete.
+    private static let functionKeyCharacters: ClosedRange<UInt32> = 0xF700...0xF8FF
+
+    /// A typed character reaches the app as a key event, and AppKit's key bindings turn control
+    /// characters such as U+0003 into Return and U+0008 into Delete, and function-key characters
+    /// into their keys.
+    private static func holdsKeyCharacter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            scalar.properties.generalCategory == .control || functionKeyCharacters.contains(scalar.value)
+        }
+    }
 
     /// Rules 3 and 4: a typeAt that cannot reach a text field is refused before its click.
     private static func typeAtRefusal(at point: CGPoint, target: StepTarget?) -> Verdict? {

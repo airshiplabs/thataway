@@ -47,7 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pointer. The card says so.
 - Wield can type at a point: it clicks there, then types with the keyboard
   once the field there has the keyboard. It types into filled web fields in
-  Safari and Chrome, and never into a password field or a button.
+  Safari and Chrome, and never into a password field or a button. It asks
+  first before text that holds a line break or another control character,
+  which the field can take as Return or Delete.
 - Wield can press named keys, such as Tab, Return, or the arrows, in the app
   in front, and scroll at a point. It asks first before a key that can send,
   submit, or delete, and never presses its own shortcuts.

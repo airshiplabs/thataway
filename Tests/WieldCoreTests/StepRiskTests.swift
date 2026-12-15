@@ -219,4 +219,60 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }
+
+    static let controlCharacterAsk = StepRisk.Verdict.ask(
+        reason: "The text holds a control character, which can act as a key such as Return or Delete."
+    )
+
+    static let controlCharacterRows: [RiskRow] = [
+        RiskRow("a typeAt whose text has U+0003, which AppKit maps to insertNewline:, asks",
+                .typeAt(text: "hi\u{3}", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has U+0008, which AppKit maps to deleteBackward:, asks",
+                .typeAt(text: "hi\u{8}", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has U+007F, which AppKit maps to deleteBackward:, asks",
+                .typeAt(text: "hi\u{7F}", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has U+001B, which AppKit maps to cancelOperation:, asks",
+                .typeAt(text: "\u{1B}", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has a tab, which moves the keyboard to another field, asks",
+                .typeAt(text: "a\tb", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has U+F728, the forward delete function key, asks",
+                .typeAt(text: "hi\u{F728}", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has U+F739, which AppKit maps to delete:, asks",
+                .typeAt(text: "\u{F739}", at: point), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a type into a control whose text has U+0003 asks",
+                .type(text: "hi\u{3}", control: 1), at: textField, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a type at the focused field whose text has U+0008 asks",
+                .type(text: "hi\u{8}", control: nil), at: textArea, gives: .verdict(controlCharacterAsk)),
+        RiskRow("a typeAt whose text has a joined emoji runs, because U+200D is no key",
+                .typeAt(text: "👩\u{200D}💻", at: point), at: textArea, gives: .verdict(.run)),
+    ]
+
+    @Test(arguments: controlCharacterRows)
+    func typedTextThatCanActAsAKeyAsks(_ row: RiskRow) {
+        let verdict = StepRisk.verdict(
+            for: row.step, target: row.target, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held
+        )
+        #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
+    }
+
+    /// Reads the bindings macOS itself ships, so a character AppKit maps to a command that this
+    /// file does not list still fails the test.
+    @Test func everyCharacterThatAppKitBindsToACommandAsksWhenTyped() throws {
+        let url = URL(fileURLWithPath: "/System/Library/Frameworks/AppKit.framework/Resources/StandardKeyBinding.dict")
+        let bindings = try #require(NSDictionary(contentsOf: url) as? [String: Any])
+        let modifierPrefixes: Set<Character> = ["^", "~", "@", "$", "#"]
+        let commandKeys = bindings.compactMap { key, command -> String? in
+            guard let first = key.first, !modifierPrefixes.contains(first), command as? String != "noop:" else { return nil }
+            return key
+        }
+        #expect(commandKeys.count > 10, "found only \(commandKeys.count) bound keys in \(url.path)")
+        for key in commandKeys {
+            let verdict = StepRisk.verdict(
+                for: .typeAt(text: "hi\(key)", at: Self.point), target: Self.textArea, markedByModel: false,
+                typedSinceButton: false, heldShortcuts: []
+            )
+            let scalars = key.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
+            #expect(verdict != .run, "typing \(scalars), bound to \(bindings[key] ?? ""), runs with no ask")
+        }
+    }
 }
