@@ -204,7 +204,7 @@ final class ChatViewModel {
         loopTurnWatch?.stop()
         loopTurnWatch = nil
         if !ended, let index = messages.lastIndex(where: { $0.id == reply.id }), !messages[index].text.isEmpty {
-            messages[index].cutShort = true
+            messages[index].notRun = .cutShort
         }
         messages.removeAll { $0.id == reply.id && $0.text.isEmpty }
         isStreaming = false
@@ -213,11 +213,12 @@ final class ChatViewModel {
     /// Parses the reply's steps and runs them at once. `picture` is the screenshot the request
     /// carried, which a click's pixels refer to. A reply with no steps ends the loop done.
     private func replyEnded(_ messageID: UUID, context: PointContext?, picture: ScreenPicture?) {
-        guard let reply = messages.last(where: { $0.id == messageID }) else { return }
+        guard let index = messages.lastIndex(where: { $0.id == messageID }) else { return }
         let plan: ActionPlan
         do {
-            plan = try ActionReply.plan(in: reply.text, scope: context?.actions, picture: picture)
+            plan = try ActionReply.plan(in: messages[index].text, scope: context?.actions, picture: picture)
         } catch {
+            messages[index].notRun = .unreadable(reason: error.localizedDescription)
             errorText = error.localizedDescription
             loop?.fail(error.localizedDescription)
             dropHeldInput()

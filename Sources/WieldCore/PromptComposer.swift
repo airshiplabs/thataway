@@ -74,15 +74,19 @@ public enum PromptComposer {
     /// The note after a reply cut off before it ended, which has no run.
     static let cutShortNote = "(Wield stopped this reply before it ended, so none of its steps ran.)"
 
-    /// The messages for a request. Each run's note, or the cut-short note, follows its reply,
+    /// The note after a reply that proposes steps and has no run, when nothing says why.
+    static let notRunNote = "(Wield ran none of the steps in this reply.)"
+
+    /// The messages for a request. A note follows each reply that ran steps or proposed them,
     /// so the model never reads a step as done when it did not run. A look note follows every
     /// reply that no user message follows, because Wield looked and asked again after it.
     public static func history(_ messages: [ChatMessage], runs: [UUID: ActionRun]) -> [ChatMessage] {
         var result: [ChatMessage] = []
         for (index, message) in messages.enumerated() {
             var noted = message
-            if message.role == .assistant, let run = runs[message.id] { noted.text += "\n" + run.historyNote }
-            if message.role == .assistant, message.cutShort { noted.text += "\n" + cutShortNote }
+            if message.role == .assistant, let note = note(after: message, run: runs[message.id]) {
+                noted.text += "\n" + note
+            }
             result.append(noted)
             let next = messages.indices.contains(index + 1) ? messages[index + 1] : nil
             if message.role == .assistant, next?.role != .user {
@@ -90,6 +94,17 @@ public enum PromptComposer {
             }
         }
         return result
+    }
+
+    /// The run's note, else why none of the reply's steps ran. Any reply with a block of steps
+    /// and no run gets a note, also on a path that set no reason.
+    private static func note(after reply: ChatMessage, run: ActionRun?) -> String? {
+        if let run { return run.historyNote }
+        switch reply.notRun {
+        case .cutShort: return cutShortNote
+        case let .unreadable(reason): return "(Wield ran none of the steps in this reply. \(reason))"
+        case nil: return ActionReply.proposesSteps(reply.text) ? notRunNote : nil
+        }
     }
 
     public static func describe(_ context: PointContext, image: ImageLocation) -> String {

@@ -324,6 +324,14 @@ public enum ActionReply {
         return ActionPlan(steps: steps, markedByModel: marked, finishesTask: finishesTask)
     }
 
+    /// True when the reply holds a block, readable or not, that is more than an empty list or
+    /// a lone done.
+    static func proposesSteps(_ reply: String) -> Bool {
+        guard reply.contains(openTagStart) else { return false }
+        guard let body = try? blockBody(in: reply), let entries = try? decode(body) else { return true }
+        return entries.contains { $0["action"] as? String != "done" }
+    }
+
     private static let finished = ActionPlan(steps: [], markedByModel: [], finishesTask: true)
     private static let scrollLines = 1...25
 

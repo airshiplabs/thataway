@@ -1562,6 +1562,37 @@ def act_accessibility_first(run):
     close_panel(run)
 
 
+def act_unreadable_reply(run):
+    name = "act_unreadable_reply"
+    if not acting_possible(run, name):
+        return
+    unreadable = 'Clicking again.\n<wield_actions>[{"action": "click"</wield_actions>'
+    error = "Wield cannot read the actions in this reply: the list is not valid JSON."
+    write_script(run, [{"reply": actions(CLICK_CENTER)}, {"reply": unreadable}, {"reply": "It was clicked once."}])
+    clicks_before, requests_before = clicks(run, "button"), len(run.requests())
+    pick_frame(run, name, run.frame("button"))
+    run.ask(name, "Click this button.")
+    run.expect(
+        name, "a turn-2 reply Wield cannot read ends the loop failed, shows the error, and clicks once",
+        lambda s: str(loop_of(s).get("end")).startswith("failed") and s["panel"].get("error") == error
+        and clicks(run, "button") == clicks_before + 1,
+        'panel.loop.end "failed", error "%s", 1 click' % error,
+        lambda s: "end %s, error %s, %d clicks" % (loop_of(s).get("end"), s["panel"].get("error"), clicks(run, "button") - clicks_before),
+        timeout=10,
+    )
+    request, _, _ = run.ask(name, "Did it work?")
+    if not run.e.check(name, "the follow-up question sent a third request", request is not None and len(run.requests()) - requests_before == 3, 3, len(run.requests()) - requests_before):
+        return
+    unread = request["body"]["messages"][-2]
+    note = "(Wield ran none of the steps in this reply. %s)" % error
+    run.e.check(
+        name, "the next request says none of the unreadable reply's steps ran, and why",
+        unread["role"] == "assistant" and user_text(unread) == unreadable + "\n" + note,
+        "the reply followed by %s" % note, unread,
+    )
+    close_panel(run)
+
+
 def shipped_build(evidence):
     name = "shipped_build"
     app = harness.ROOT / "build" / "Wield.app"
@@ -1604,6 +1635,7 @@ SCENARIOS = [
     ("act_approval", "stub", act_approval),
     ("act_interrupt", "stub", act_interrupt),
     ("act_accessibility_first", "stub", act_accessibility_first),
+    ("act_unreadable_reply", "stub", act_unreadable_reply),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),
 ]

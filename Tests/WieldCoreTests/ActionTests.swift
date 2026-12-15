@@ -481,7 +481,7 @@ import Testing
     @Test func aReplyCutShortSaysNoneOfItsStepsRanBeforeTheLookNote() {
         let partial = #"Clicking it. <wield_actions>[{"action": "click", "x": 4"#
         var cut = ChatMessage(role: .assistant, text: partial)
-        cut.cutShort = true
+        cut.notRun = .cutShort
         let history = PromptComposer.history([ChatMessage(role: .user, text: "Click it."), cut], runs: [:])
         #expect(history.map(\.text) == [
             "Click it.",

@@ -32,6 +32,14 @@ public struct PointContext: Sendable, Equatable {
     }
 }
 
+/// Why Wield ran none of a reply's steps.
+public enum StepsNotRun: Sendable, Equatable {
+    /// A pause, a Stop, Esc, or a connection error ended the stream before the reply ended.
+    case cutShort
+    /// Wield could not read the reply's block. `reason` is the error the panel showed.
+    case unreadable(reason: String)
+}
+
 public struct ChatMessage: Sendable, Equatable, Identifiable {
     public enum Role: String, Sendable {
         case user
@@ -41,9 +49,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public let id: UUID
     public var role: Role
     public var text: String
-    /// True for a reply whose stream a pause, a Stop, or an error cut off. Wield ran none of
-    /// its steps.
-    public var cutShort = false
+    /// Why Wield ran none of this reply's steps, for a reply that got no run.
+    public var notRun: StepsNotRun?
 
     public init(id: UUID = UUID(), role: Role, text: String) {
         self.id = id
