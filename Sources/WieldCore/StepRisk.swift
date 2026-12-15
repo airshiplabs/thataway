@@ -293,8 +293,15 @@ public enum StepRisk {
             return Ask(reason: "Wield cannot read this web page's address, and \(pageSees) \(onlyThisStep)")
         }
         if approvedPages.contains(page) { return nil }
-        let named = URL(string: page)?.host().map { "The web page at \(TextFlattening.snippet($0, limit: PointControl.labelLimit))" }
+        let named = URL(string: page)?.host().map { "The web page at \(shownHost($0))" }
         return Ask(reason: "\(named ?? "This web page") can see each click, scroll, and key.", grant: .page(page))
+    }
+
+    /// A host cut to `PointControl.labelLimit` characters from its start, because its end names
+    /// the site that owns it: "accounts.google.com.example" belongs to example.
+    static func shownHost(_ host: String) -> String {
+        guard host.count > PointControl.labelLimit else { return host }
+        return "\u{2026}" + host.suffix(PointControl.labelLimit - 1)
     }
 
     private static let pageSees = "the page can see each click, scroll, and key."

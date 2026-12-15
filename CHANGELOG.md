@@ -88,7 +88,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   task, because the page sees each one. The ask names the page, and Approve
   lets Wield click, scroll, and press keys on that page until the task ends.
   Another page asks again. The ask before typing into a web field now says
-  that Approve also covers later text into that field.
+  that Approve also covers later text into that field. A host too long for
+  the ask is cut from its start, so the end that names the site shows.
 
 ### Fixed
 

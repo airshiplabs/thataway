@@ -690,8 +690,14 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.ask(
                     reason: "This web page can see each click, scroll, and key. \(pageGrant)", grants: .page("file:///Users/ana/page.html")
                 ))),
-        RiskRow("the ask cuts a long host to 48 characters", click, at: webKey("https://\(longHost)/"),
-                gives: pageAsk(TextFlattening.snippet(longHost, limit: PointControl.labelLimit), grants: "https://\(longHost)/")),
+        RiskRow("the ask cuts a long host to 48 characters from its start, so its end shows", click, at: webKey("https://\(longHost)/"),
+                gives: pageAsk("\u{2026}t-a-page-could-pick-to-fill-the-ask.example.com", grants: "https://\(longHost)/")),
+        RiskRow("the ask shows the site a long host belongs to, not the name it starts with", click,
+                at: webKey("https://accounts.google.com.session-verify-login-secure.example/"),
+                gives: pageAsk(
+                    "\u{2026}.google.com.session-verify-login-secure.example",
+                    grants: "https://accounts.google.com.session-verify-login-secure.example/"
+                )),
         RiskRow("on an approved page, a scroll where Accessibility found no element still asks", scroll,
                 at: unreadableOnPage, approvedPages: [pageOne],
                 gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
