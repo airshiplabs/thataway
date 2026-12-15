@@ -112,6 +112,9 @@ public struct TaskLoop: Sendable, Equatable {
             case .radioButton, .popUpButton, .comboBox: typedSinceButton = true
             case .button, .link, .checkBox, .menuButton, .textField, .textArea, nil: break
             }
+        case let .key(key, _) where [.space, .delete, .forwardDelete].contains(key):
+            // Space ticks a checkbox or types a space, and a delete key removes text.
+            typedSinceButton = true
         case .look, .key, .scroll:
             break
         }
