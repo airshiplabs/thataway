@@ -65,24 +65,30 @@ Screen Recording, because it has no text.
    and how each step went.
 7. To click something, point at it or at an area that holds it and say what
    to click, such as "click Reply". A dragged rectangle works too, as long as
-   Screen Recording is on. Wield clicks at a point in the screenshot
-   it sent, and the card names what it read there. Before a step that sends,
-   deletes, buys, or submits, or a step at something Wield cannot read, the
-   card asks first. Approve runs that one step, and Stop drops it. When what
-   Wield asked about changed before you approved, Wield does not run the step.
-   After each batch of steps, Wield takes a new screenshot of the screen that
-   shows only the app you pointed at, and asks the model again, until the
-   model replies with no steps. When that app has no window on the screen, the
-   task ends. Before any step in another app, such as a click on a window the
-   model was not shown, the card asks first. Before the first click, scroll,
-   or key on each web page in a task, the card also asks, because the page
-   sees each one. Approve on that ask lets Wield click, scroll, and press keys
-   on that page until the task ends. Another page, or the same tab at another
-   address, asks again. A page whose address Wield cannot read asks before
-   every step. Without
-   Screen Recording, or on a connection that sends no pictures, Wield stops
-   after the first batch. A line under the chat says what Wield is doing and
-   how many steps it took. Esc in any app stops the task.
+   Screen Recording is on. Wield clicks at a point in the screenshot it sent,
+   and the card names what it read there.
+   - The card asks first before a step that sends, deletes, buys, or
+     submits, or a step at something Wield cannot read. Approve runs that one
+     step, and Stop drops it. When what Wield asked about changed before you
+     approved, Wield does not run the step.
+   - A control with no label, a label with a letter outside English, and a
+     label with no letter or digit also ask, because Wield cannot tell what
+     they do. The full word list is in `StepRisk`.
+   - The card asks first before any step in another app, such as a click on
+     a window the model was not shown.
+   - The card asks before the first click, scroll, or key on each web page in
+     a task, because the page sees each one. Approve on that ask lets Wield
+     click, scroll, and press keys on that page until the task ends. Another
+     page, or the same tab at another address, asks again.
+   - A page whose address Wield cannot read asks before every step.
+   - After each batch of steps, Wield takes a new screenshot that shows only
+     the app you pointed at, and asks the model again. The task ends when the
+     model replies with no steps, or when that app has no window on the
+     screen.
+   - Without Screen Recording, or on a connection that sends no pictures,
+     Wield stops after the first batch.
+   - A line under the chat says what Wield is doing and how many steps it
+     took. Esc in any app stops the task.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. Once Wield takes a step
    in a task that can change a form, every later click on a button or a link
