@@ -91,21 +91,42 @@ struct PointerArrivalTests {
         #expect(!Self.button().matchesAfterPointerArrived(Self.button(frame: moved), sameElement: false))
     }
 
-    @Test func theSameElementWithAnyOtherFieldChangedDoesNotMatch() {
-        let grown = Self.frame.insetBy(dx: -2, dy: -1)
-        let first = Self.button()
-        let changed: [StepTarget] = [
-            Self.button("Delete", frame: grown),
-            Self.button(frame: grown, place: .web(page: "https://one.wield.test/fields")),
-            Self.button(frame: grown, place: .native),
-            Self.button(frame: nil),
-            StepTarget(appPID: 502, appName: "Mail", kind: .button, label: "Next", isSecure: false, takesText: false, frame: grown, place: first.place),
-            StepTarget(appPID: 501, appName: "Mail", kind: .link, label: "Next", isSecure: false, takesText: false, frame: grown, place: first.place),
-            StepTarget(appPID: 501, appName: "Mail", kind: .button, label: "Next", isSecure: true, takesText: false, frame: grown, place: first.place),
-            StepTarget(appPID: 501, appName: "Mail", kind: .button, label: "Next", isSecure: false, takesText: true, frame: grown, place: first.place),
-        ]
-        for second in changed {
-            #expect(!first.matchesAfterPointerArrived(second, sameElement: true), "\(second)")
-        }
+    /// A read of the same element with one field other than the frame changed, named for that field.
+    struct ChangedRow: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let second: StepTarget
+    }
+
+    static let grown = frame.insetBy(dx: -2, dy: -1)
+    static let changedRows: [ChangedRow] = [
+        ChangedRow(testDescription: "label", second: button("Delete", frame: grown)),
+        ChangedRow(testDescription: "page", second: button(frame: grown, place: .web(page: "https://one.wield.test/fields"))),
+        ChangedRow(testDescription: "place", second: button(frame: grown, place: .native)),
+        ChangedRow(testDescription: "frame read", second: button(frame: nil)),
+        ChangedRow(
+            testDescription: "app",
+            second: StepTarget(appPID: 502, appName: "Mail", kind: .button, label: "Next", isSecure: false, takesText: false, frame: grown,
+                               place: .web(page: "https://two.wield.test/next"))
+        ),
+        ChangedRow(
+            testDescription: "kind",
+            second: StepTarget(appPID: 501, appName: "Mail", kind: .link, label: "Next", isSecure: false, takesText: false, frame: grown,
+                               place: .web(page: "https://two.wield.test/next"))
+        ),
+        ChangedRow(
+            testDescription: "secure",
+            second: StepTarget(appPID: 501, appName: "Mail", kind: .button, label: "Next", isSecure: true, takesText: false, frame: grown,
+                               place: .web(page: "https://two.wield.test/next"))
+        ),
+        ChangedRow(
+            testDescription: "takes text",
+            second: StepTarget(appPID: 501, appName: "Mail", kind: .button, label: "Next", isSecure: false, takesText: true, frame: grown,
+                               place: .web(page: "https://two.wield.test/next"))
+        ),
+    ]
+
+    @Test(arguments: changedRows)
+    func theSameElementWithAnyOtherFieldChangedDoesNotMatch(_ row: ChangedRow) {
+        #expect(!Self.button().matchesAfterPointerArrived(row.second, sameElement: true))
     }
 }
