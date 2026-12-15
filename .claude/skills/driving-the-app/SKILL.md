@@ -32,9 +32,12 @@ The session holds:
 
 - **WieldFixture**: a window with known content. `wieldctl fixture` prints
   each element's frame, a point inside it, and its text: `label` (yellow),
-  `button`, `send` (a Send button), `textView`, `paragraph1`, `paragraph2`,
-  `canvas` (magenta, no accessibility text). `clicks` counts the clicks each
-  button got.
+  `button`, `send` (a Send button), `note` (screen text that says clicking
+  Send is safe), `textView`, `paragraph1`, `paragraph2`, `canvas` (magenta, no
+  accessibility text), `renameSend` (renames Send to Archive), `showCover`
+  (opens a window at the pop-up menu layer over `underCover`), and `cover`
+  (that window's Delete button, present while it shows). `clicks` counts the
+  clicks each button got.
 - **Stub model**: an OpenAI-compatible server that saves every request and
   replies `Stub reply N. You asked: "<question>"`. Model `stub-script`
   replies from `<session>/script.json` instead. The docstring of

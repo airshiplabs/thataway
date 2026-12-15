@@ -66,7 +66,8 @@ Screen Recording, because it has no text.
    Screen Recording is on. Wield clicks at a point in the screenshot
    it sent, and the card names what it read there. Before a step that sends,
    deletes, buys, or submits, or a click on something Wield cannot read, the
-   card asks first. Stop drops that step.
+   card asks first. Approve runs that one step, and Stop drops it. When what
+   Wield asked about changed before you approved, Wield does not run the step.
    After each batch of steps, Wield takes a new screenshot of the whole screen
    and asks the model again, until the model replies with no steps. Without
    Screen Recording, or on a connection that sends no pictures, Wield stops

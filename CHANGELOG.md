@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the model for the next steps, until the task is done. A status line shows
   what Wield is doing, Esc in any app stops the task, and a task stops at
   20 steps.
+- Approve on the card runs the one step Wield asked about. When its target
+  changed while Wield waited, the step does not run.
 - Wield can click inside a rectangle you drag. Edits and clicks on a listed
   control still need you to point at one element.
 - Wield can type at the cursor of a field, such as the reply box that a click

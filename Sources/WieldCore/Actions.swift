@@ -521,7 +521,7 @@ public struct ActionRun: Sendable, Equatable {
         case limit
     }
 
-    // Placeholder so the acceptance tests build. Not implemented: nothing sets `approval`.
+    /// The user's yes to one step and the target Wield showed in the ask.
     public struct Approval: Sendable, Equatable {
         public let step: Int
         public let target: StepTarget?
@@ -544,6 +544,7 @@ public struct ActionRun: Sendable, Equatable {
     /// What Wield read at each step right before it, or nil before that read.
     public private(set) var targets: [StepTarget?]
     public private(set) var phase: Phase
+    /// Set by `approve()`, cleared when that step records a result or the run stops.
     public private(set) var approval: Approval?
 
     public init(plan: ActionPlan, replacing: String?) {
@@ -555,8 +556,12 @@ public struct ActionRun: Sendable, Equatable {
         phase = .running
     }
 
-    // Placeholder so the acceptance tests build. Not implemented: changes nothing.
-    public mutating func approve() {}
+    /// From waiting only: runs again and binds the approval to the step and target it asked about.
+    public mutating func approve() {
+        guard case let .waiting(step, _, target) = phase else { return }
+        approval = Approval(step: step, target: target)
+        phase = .running
+    }
 
     public mutating func setTarget(_ target: StepTarget?, at index: Int) {
         guard targets.indices.contains(index) else { return }
@@ -566,6 +571,7 @@ public struct ActionRun: Sendable, Equatable {
     /// Sets the first pending step to the result. A failure skips every later pending step.
     public mutating func record(_ result: StepResult) {
         guard isActing, let index = states.firstIndex(of: .pending) else { return }
+        if approval?.step == index { approval = nil }
         switch result {
         case let .done(via):
             states[index] = .done(via)
@@ -599,6 +605,7 @@ public struct ActionRun: Sendable, Equatable {
     }
 
     public mutating func stop(_ reason: StopReason) {
+        approval = nil
         switch phase {
         case .running: phase = .stopping(reason)
         case .waiting: phase = .stopped(reason)

@@ -45,6 +45,15 @@ final class ChatViewModel {
     @ObservationIgnored private var lookTask: Task<Void, Never>?
     @ObservationIgnored private var loopTurns = 0
     @ObservationIgnored private var loopTurnWatch: Stopwatch?
+    /// The batch whose run waits at an ask, for Approve to run on.
+    @ObservationIgnored private var waitingBatch: Batch?
+
+    private struct Batch {
+        let messageID: UUID
+        let plan: ActionPlan
+        /// Starts the look after the batch, through the connection the task uses.
+        let look: @MainActor () -> Void
+    }
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
     @ObservationIgnored private var lastDictated = ""
@@ -126,6 +135,7 @@ final class ChatViewModel {
     }
 
     func stop() {
+        waitingBatch = nil
         streamTask?.cancel()
         lookTask?.cancel()
         runTask?.cancel()
@@ -223,13 +233,35 @@ final class ChatViewModel {
             return
         }
         actionRuns[messageID] = run
-        // A batch runs at most the steps the task has left. A cut batch ends with the limit.
-        let allowed = Array(plan.steps.prefix(loop?.stepsLeft ?? TaskLoop.stepLimit))
+        runChunk(Batch(messageID: messageID, plan: plan, look: look), from: 0, on: targets)
+    }
+
+    /// Approve on the ask row: runs the chunk again from the step Wield asked about.
+    func approve(_ messageID: UUID) {
+        guard let batch = waitingBatch, batch.messageID == messageID,
+              case let .waiting(step, _, _) = actionRuns[messageID]?.phase else { return }
+        waitingBatch = nil
+        actionRuns[messageID]?.approve()
+        loop?.approved()
+        runChunk(batch, from: step, on: capture?.targets, after: Self.approveSettle)
+    }
+
+    /// The wait between a click on Approve and the approved step. Without it, the step's
+    /// pointer move lands while the user's hand is still on the click that approved it.
+    private static let approveSettle: Duration = .milliseconds(300)
+
+    /// Runs the batch's steps from `first`, at most the steps the task has left. A cut chunk
+    /// ends with the limit.
+    private func runChunk(_ batch: Batch, from first: Int, on targets: ActionTargets?, after wait: Duration = .zero) {
+        let (messageID, plan) = (batch.messageID, batch.plan)
+        let allowed = Array(plan.steps.prefix(first + (loop?.stepsLeft ?? TaskLoop.stepLimit)))
         let cut = allowed.count < plan.steps.count
         let appName = actionAppName
         runTask = Task {
+            // A Stop during the wait cancels the task, and run then takes no step.
+            if wait > .zero { try? await Task.sleep(for: wait) }
             let end = await reader.run(
-                allowed, from: 0, on: targets, appName: appName,
+                allowed, from: first, on: targets, appName: appName,
                 gate: { [weak self] index, step, target, _ in
                     self?.gate(messageID, index: index, step: step, target: target) ?? .halt(.ask(reason: "", target: nil))
                 },
@@ -247,19 +279,21 @@ final class ChatViewModel {
             actionRuns[messageID]?.chunkEnded(halt: end.halt ?? (cut && !failed ? .limit : nil))
             guard let ended = actionRuns[messageID] else { return }
             runChunkEnded(ended)
-            batchEnded(ended, finishesTask: plan.finishesTask && !cut, look: look)
+            chunkEnded(ended, batch: batch, finishesTask: plan.finishesTask && !cut)
         }
     }
 
-    /// Moves the loop on from a chunk's end: an ask waits, anything else is rule B.
-    private func batchEnded(_ run: ActionRun, finishesTask: Bool, look: @escaping @MainActor () -> Void) {
+    /// Moves the loop on from a chunk's end: an ask waits for Approve or Stop, anything else
+    /// is rule B.
+    private func chunkEnded(_ run: ActionRun, batch: Batch, finishesTask: Bool) {
         if case .waiting = run.phase {
+            waitingBatch = batch
             loop?.asked()
             return
         }
         let failure = run.states.lazy.compactMap { if case let .failed(reason) = $0 { reason } else { nil } }.first
         loop?.batchEnded(finishesTask: finishesTask, failure: failure, lookBlocker: lookBlocker)
-        if loop?.phase == .looking { look() }
+        if loop?.phase == .looking { batch.look() }
     }
 
     /// Why Wield cannot look after a batch, or nil when it can.
@@ -371,12 +405,20 @@ final class ChatViewModel {
     /// Wield's own reading of the target decides whether the step runs, asks, or is refused.
     private func gate(_ messageID: UUID, index: Int, step: ActionStep, target: StepTarget?) -> ElementReader.Gate {
         guard let run = actionRuns[messageID] else { return .halt(.ask(reason: "", target: target)) }
+        let approved = run.approval?.step == index
+        if approved, run.approval?.target != target {
+            return .fail(
+                reason: "What Wield asked about changed while it waited for you, so Wield did not do step \(index + 1).",
+                check: "changed-after-approval"
+            )
+        }
         let verdict = StepRisk.verdict(
             for: step, target: target, markedByModel: run.markedByModel.contains(index),
             typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: []
         )
         switch verdict {
         case .run: return .go
+        case .ask where approved: return .go
         case let .ask(reason): return .halt(.ask(reason: reason, target: target))
         case let .refuse(reason, check): return .fail(reason: reason, check: check)
         }

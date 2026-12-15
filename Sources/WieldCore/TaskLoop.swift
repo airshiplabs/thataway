@@ -88,8 +88,10 @@ public struct TaskLoop: Sendable, Equatable {
         if phase == .acting { phase = .asking }
     }
 
-    // Placeholder so the acceptance tests build. Not implemented: changes nothing.
-    public mutating func approved() {}
+    /// Asking to acting: the user approved the step Wield asked about.
+    public mutating func approved() {
+        if phase == .asking { phase = .acting }
+    }
 
     /// Rule B, from acting. The first match wins. `finishesTask` is true only when the plan
     /// finishes the task and the limit cut no step from the batch.

@@ -164,6 +164,7 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   from it. A tree's shape cannot be told from how the content looks: inline
   formatting, list markers, and wrapped text each change it.
 - Wield acts without a Run click. It asks before a step that sends, deletes,
-  buys, or submits, or a step whose target it cannot read.
+  buys, or submits, or a step whose target it cannot read. An approval covers
+  one step and the target Wield showed.
 - Only what Wield reads itself decides an ask. The model can add an ask and
   cannot remove one.

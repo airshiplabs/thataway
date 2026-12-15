@@ -97,6 +97,7 @@ struct ChatView: View {
                         ActionCard(
                             run: run,
                             model: model,
+                            onApprove: { model.approve(message.id) },
                             onStop: { model.stop() }
                         )
                         #if WIELD_TEST_HOOKS
@@ -242,6 +243,7 @@ private struct MessageBubble: View {
 private struct ActionCard: View {
     let run: ActionRun
     let model: ChatViewModel
+    let onApprove: () -> Void
     let onStop: () -> Void
     #if WIELD_TEST_HOOKS
     @Environment(\.buttonFrameRecorder) private var recorder
@@ -264,6 +266,12 @@ private struct ActionCard: View {
                     Button("Stop", action: onStop)
                     #if WIELD_TEST_HOOKS
                         .recordsFrame(as: "ask.Stop", in: recorder)
+                    #endif
+                    // No keyboard shortcut: a key press from the user must never approve a step.
+                    Button("Approve", action: onApprove)
+                        .buttonStyle(.borderedProminent)
+                    #if WIELD_TEST_HOOKS
+                        .recordsFrame(as: "ask.Approve", in: recorder)
                     #endif
                 }
                 .controlSize(.small)
