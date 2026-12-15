@@ -6,8 +6,9 @@ and keyboard events, and writes the evidence to
 build/verify/evidence/<time>-<commit>-app/. With no arguments it runs every
 scenario. An unknown name prints the list of scenarios.
 
-Build first with scripts/verify/build.sh. Keep your hands off the pointer and
-keyboard while it runs: it takes both for about a minute.
+Build first with scripts/verify/build.sh. It takes the pointer and keyboard
+for about a minute, so it runs on a GitHub Mac, and only with
+WIELD_TAKE_DESKTOP=1. See .github/workflows/desktop-checks.yml.
 
 Exit status: 0 when every check passed, 1 when any failed, 2 when none failed
 but some could not run."""
@@ -773,8 +774,8 @@ def timings(evidence, log):
 def with_session(evidence, profile, scenarios):
     try:
         session, desktop = harness.up(empty_profile=profile == "empty")
-    except harness.DesktopBusy as busy:
-        evidence.blocked("setup", "the %s session started" % profile, str(busy))
+    except harness.DesktopUnavailable as unavailable:
+        evidence.blocked("setup", "the %s session started" % profile, str(unavailable))
         return
     except harness.Failure as failure:
         evidence.check("setup", "the %s session started" % profile, False, "stub model, fixture, and Wield running", failure)
@@ -844,7 +845,6 @@ def main(names):
         sys.exit("error: unknown scenario %s\nscenarios: %s" % (", ".join(unknown), ", ".join(known)))
     selected = [scenario for scenario in SCENARIOS if not names or scenario[0] in names]
 
-    print("Hands off the pointer and keyboard until this finishes.", flush=True)
     evidence = harness.Evidence("app", NOT_COVERED)
     if harness.WIELD_APP.exists():
         evidence.facts.append(("Hooked app CDHash", cdhash(harness.WIELD_APP)))

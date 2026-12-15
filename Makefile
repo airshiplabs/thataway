@@ -16,7 +16,7 @@ test:
 e2e:
 	scripts/e2e.sh
 
-verify: test verify-scripts verify-site verify-app
+verify: test verify-scripts verify-site
 
 verify-app:
 	scripts/verify/build.sh

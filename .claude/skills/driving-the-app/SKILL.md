@@ -5,6 +5,12 @@ description: Drives the real Wield app the way a user does, with real pointer an
 
 # Driving the app
 
+Driving the app takes the pointer, keyboard, and front window, so it does not
+run on the user's Mac. To check behaviour, add a scenario below and run it
+through the Desktop checks workflow, as `verifying-changes` describes. The
+session and `wieldctl` commands need `WIELD_TAKE_DESKTOP=1`. Set it only when
+the user asked, in this conversation, for a run on this Mac.
+
 The hooked build is the normal app compiled with `-DWIELD_TEST_HOOKS`. It
 listens on a Unix socket and posts real system input events to itself, so the
 shortcut, the overlay, and the panel take the same path as hardware input. It
@@ -90,8 +96,8 @@ Copy `cancel` for a short one. Inside a scenario:
   saved request.
 - `run.shot(name)` saves a picture of the fixture and the panel.
 
-Write the check name as the behaviour a user would see. Run one scenario with
-`scripts/verify/app.py <name>`.
+Write the check name as the behaviour a user would see. The workflow runs every
+scenario. Where the desktop is allowed, `scripts/verify/app.py <name>` runs one.
 
 ## Add a test hook
 
@@ -110,6 +116,7 @@ extension at the bottom of the file that owns the state, inside
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
+| BLOCKED "… does not run here" | This is the user's Mac | Run the Desktop checks workflow. Do not set `WIELD_TAKE_DESKTOP` yourself |
 | "Accessibility is off" | The dev-signed build has no grant | The user turns Wield on in System Settings, Privacy & Security, Accessibility |
 | Image checks BLOCKED | Screen Recording is off | The user turns Wield on under Screen & System Audio Recording, then rerun |
 | "the pointer is at … a person or another program moved it" | The user or another session moved the pointer during the run | Rerun when the machine is idle |

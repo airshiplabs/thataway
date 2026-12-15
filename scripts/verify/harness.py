@@ -35,6 +35,7 @@ STUB_API_ID = "A0000000-0000-4000-8000-000000000001"
 DESKTOP_LOCK = Path("/tmp/wield-desktop.lock")
 DESKTOP_WAIT = 900
 DESKTOP_HOLDER = "stub-model.py"
+DESKTOP_PERMIT = "WIELD_TAKE_DESKTOP"
 STUB_API_KEY = "wield-verify-key"
 
 CARBON_MODIFIERS = {"command": 256, "shift": 512, "option": 2048, "control": 4096}
@@ -59,7 +60,7 @@ class Failure(Exception):
     pass
 
 
-class DesktopBusy(Failure):
+class DesktopUnavailable(Failure):
     pass
 
 
@@ -221,9 +222,19 @@ def keychain_has_stub_key(service):
 def take_desktop(what=None, wait=DESKTOP_WAIT, lock_file=DESKTOP_LOCK):
     """Takes the lock on this Mac's pointer, keyboard, and frontmost app.
     Every checkout shares it, so runs that drive the desktop go one at a
-    time. Waits up to `wait` seconds for the holder, then raises DesktopBusy.
+    time. Waits up to `wait` seconds for the holder, then raises
+    DesktopUnavailable.
     Returns the open lock file. The lock is held until every process that
-    has that file open closes it or exits, however it exits."""
+    has that file open closes it or exits, however it exits.
+
+    Refuses the real desktop unless WIELD_TAKE_DESKTOP=1 is set, so a check
+    never takes the pointer and keyboard from the person using this Mac."""
+    if lock_file == DESKTOP_LOCK and os.environ.get(DESKTOP_PERMIT) != "1":
+        raise DesktopUnavailable(
+            "this takes the Mac's pointer and keyboard, so it does not run here. The Desktop checks "
+            "workflow runs it on a GitHub Mac: gh workflow run desktop-checks.yml --ref <pushed branch>. "
+            "Only the person using this Mac may allow it here, with %s=1." % DESKTOP_PERMIT
+        )
     lock = open(lock_file, "a+")
     deadline = time.monotonic() + wait
     waiting = False
@@ -236,7 +247,7 @@ def take_desktop(what=None, wait=DESKTOP_WAIT, lock_file=DESKTOP_LOCK):
             holder = lock.read().strip() or "another run"
             if time.monotonic() >= deadline:
                 lock.close()
-                raise DesktopBusy(
+                raise DesktopUnavailable(
                     "the desktop is still in use by %s after a wait of %d s. If that run is over, "
                     "run scripts/verify/session.py down in its checkout." % (holder, wait)
                 )

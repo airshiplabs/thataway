@@ -3,7 +3,7 @@
 
 Checks the release scripts against a throwaway git repository in a temporary
 directory, checks that every script parses, and checks the desktop lock
-against a lock file of its own. Writes an evidence folder under
+against a lock file of its own and that the real one is refused by default. Writes an evidence folder under
 build/verify/evidence/. Nothing is fetched, tagged, or pushed in this
 repository, and the pointer is not touched.
 
@@ -234,6 +234,22 @@ def release(evidence, directory):
     evidence.check(name, "the tag points at the newest commit on origin/main", points_at[0] == points_at[1], points_at[1], points_at[0])
 
 
+def desktop_permit(evidence, directory):
+    directory.mkdir(parents=True)
+    marker = directory / "ran"
+    environment = {key: value for key, value in os.environ.items() if key != harness.DESKTOP_PERMIT}
+    result = subprocess.run(
+        [SCRIPTS / "verify/with-desktop", "--wait", "0", "touch", marker],
+        env=environment, capture_output=True, text=True,
+    )
+    evidence.check(
+        "desktop-permit", "without WIELD_TAKE_DESKTOP=1 nothing drives this Mac's desktop",
+        result.returncode == 2 and not marker.exists() and "does not run here" in result.stderr,
+        "exit 2, the command not run, and the reason on stderr",
+        "exit %d, command ran=%s: %s" % (result.returncode, marker.exists(), result.stderr.strip()),
+    )
+
+
 def desktop_lock(evidence, directory):
     name = "desktop-lock"
     directory.mkdir(parents=True)
@@ -297,6 +313,7 @@ def main():
         directory = pathlib.Path(temporary)
         attempt(evidence, "cut-changelog", lambda: cut_changelog(evidence, directory / "cut"))
         attempt(evidence, "release", lambda: release(evidence, directory / "release"))
+        attempt(evidence, "desktop-permit", lambda: desktop_permit(evidence, directory / "desktop-permit"))
         attempt(evidence, "desktop-lock", lambda: desktop_lock(evidence, directory / "desktop-lock"))
     return evidence.write()
 

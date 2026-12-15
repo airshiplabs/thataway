@@ -1,0 +1,49 @@
+name: Desktop checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-checks.yml
+      - Makefile
+      - Package.swift
+      - Resources/**
+      - Sources/**
+      - Tests/EndToEnd/**
+      - scripts/bundle.sh
+      - scripts/e2e.sh
+      - scripts/verify/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      WIELD_TAKE_DESKTOP: '1'
+      WIELD_SIGN_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Let Wield read and record this runner's screen
+        run: |
+          for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do
+            sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \
+              "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('${service}', 'com.airshiplabs.wield', 0, 2, 4, 1, 'UNUSED', 0);"
+          done
+          sudo killall tccd
+      - run: make verify-app
+      - run: make e2e
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-evidence
+          path: |
+            build/verify/evidence
+            build/e2e
