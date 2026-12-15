@@ -17,6 +17,8 @@ public enum AttributeRead<Value> {
     }
 }
 
+extension AttributeRead: Equatable where Value: Equatable {}
+
 /// Where a step's target sits, from a walk up its Accessibility parents. The walk is generic
 /// over the element type, so the tests run it on a made-up tree.
 public enum TargetPlace {

@@ -952,7 +952,8 @@ final class ElementReader: @unchecked Sendable {
     ///
     /// A failed read on that walk of an attribute the gate uses makes the target `unread`: a
     /// role, subrole, or label that Wield could not read could hide a password field or a
-    /// Delete button. `NodeFields.gateUnread(asControlOf:)` names those attributes.
+    /// Delete button. `NodeFields.gateUnread(asControlOf:)` names those attributes, and
+    /// `controlLabels` fails on a failed read of the control's child text.
     private func describeTarget(_ hit: AXUIElement, pid: pid_t, appName: String) -> (target: StepTarget, control: AXUIElement?) {
         beginFailedReads()
         let unread = (target: StepTarget.unread(appPID: pid, appName: appName), control: AXUIElement?.none)
@@ -993,7 +994,14 @@ final class ElementReader: @unchecked Sendable {
             fields = parentFields
         }
         let isSecure = hitFields.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
-        let labels = control.map { controlLabels(of: $0.element, kind: $0.kind, fields: $0.fields) } ?? []
+        var labels: [String] = []
+        if let control {
+            guard let read = controlLabels(of: control.element, kind: control.kind, fields: control.fields) else {
+                logUnread("child-text")
+                return unread
+            }
+            labels = read
+        }
         let target = StepTarget(
             appPID: pid,
             appName: appName,
@@ -1037,9 +1045,9 @@ final class ElementReader: @unchecked Sendable {
         guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
             return .failed(StepFailure(Self.noSuchControl, check: "no-control-target"))
         }
-        let fields: NodeFields
+        let labels: [String]
         do throws(StepFailure) {
-            fields = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
+            labels = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName).labels
         } catch {
             return .failed(error)
         }
@@ -1049,7 +1057,7 @@ final class ElementReader: @unchecked Sendable {
             appName: appName,
             kind: kind,
             label: control.fullLabel,
-            labels: controlLabels(of: element, kind: kind, fields: fields),
+            labels: labels,
             isSecure: false,
             takesText: takesText(element),
             frame: frame(of: element),
@@ -1244,23 +1252,35 @@ final class ElementReader: @unchecked Sendable {
 
     /// Every label source of a control, in the order `controlLabel` takes its label from, none
     /// blank, so the first is that label. The gate judges each, because a control can show one
-    /// word and name its effect in another source, such as an arrow titled "Send".
-    private func controlLabels(of element: AXUIElement, kind: PointControl.Kind, fields: NodeFields) -> [String] {
-        let sources = kind.takesText
+    /// word and name its effect in another source, such as an arrow titled "Send". Nil when the
+    /// read of the child text failed, since that text could name a Delete.
+    private func controlLabels(of element: AXUIElement, kind: PointControl.Kind, fields: NodeFields) -> [String]? {
+        var sources = kind.takesText
             ? [fields.title, fields.description, fields.placeholder]
-            : [fields.value, fields.title, fields.description, firstChildText(of: element)]
+            : [fields.value, fields.title, fields.description]
+        if !kind.takesText {
+            switch firstChildText(of: element) {
+            case .failed: return nil
+            case let .value(text): sources.append(text)
+            case .none: break
+            }
+        }
         return sources.compactMap { $0 }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     /// The one label rule for the scan and for the check before a control step. A control that
     /// takes text never gets a label from its value or child text, because a type changes both.
+    /// A failed read of the child text gives no label.
     private func controlLabel(of element: AXUIElement, kind: PointControl.Kind, fields: NodeFields) -> String? {
         let own = (kind.takesText
             ? [fields.title, fields.description, fields.placeholder]
             : [fields.value, fields.title, fields.description])
             .compactMap { $0 }
             .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return kind.takesText ? own : own ?? firstChildText(of: element)
+        if kind.takesText { return own }
+        if let own { return own }
+        guard case let .value(text) = firstChildText(of: element) else { return nil }
+        return text
     }
 
     private func readFields(of element: AXUIElement) -> (error: AXError, fields: NodeFields?) {
@@ -1331,7 +1351,7 @@ final class ElementReader: @unchecked Sendable {
         do throws(StepFailure) {
             // The fields come first, so a control that changed or turned disabled never gets
             // the pointer fallback that a missing press action leads to.
-            let fields = try checkedFields(of: control, kind: kind, name: name, appName: appName)
+            let fields = try checkedFields(of: control, kind: kind, name: name, appName: appName).fields
             guard fields.enabled != false else {
                 throw StepFailure("The \(name) is disabled in \(appName), so Wield did not click it.", check: "enabled")
             }
@@ -1457,25 +1477,26 @@ final class ElementReader: @unchecked Sendable {
 
     /// Reads the control again and throws when its role, subrole, or label differs from the
     /// scan, so a step never uses a control that became another one since the user pointed.
+    /// Returns its fields and every label source the gate judges.
     private func checkedFields(
         of control: ControlTarget,
         kind: PointControl.Kind,
         name: String,
         appName: String
-    ) throws(StepFailure) -> NodeFields {
+    ) throws(StepFailure) -> (fields: NodeFields, labels: [String]) {
         let element = control.element.element
         let (error, read) = readFields(of: element)
         try stopOnFatal(error, appName: appName)
         let changed = { (part: String) in
             StepFailure("The \(name) in \(appName) changed since you pointed at it, so Wield did not use it.", check: part)
         }
-        guard let fields = read, !fields.gateUnread(asControlOf: kind) else {
-            throw StepFailure("Wield could not read the \(name) in \(appName), so Wield did not use it.", check: "unread-control")
-        }
+        let unread = StepFailure("Wield could not read the \(name) in \(appName), so Wield did not use it.", check: "unread-control")
+        guard let fields = read, !fields.gateUnread(asControlOf: kind) else { throw unread }
+        guard let labels = controlLabels(of: element, kind: kind, fields: fields) else { throw unread }
         guard fields.role == control.role else { throw changed("role") }
         guard fields.subrole != kAXSecureTextFieldSubrole else { throw changed("subrole") }
         guard controlLabel(of: element, kind: kind, fields: fields) == control.fullLabel else { throw changed("label") }
-        return fields
+        return (fields, labels)
     }
 
     // Chrome answers AXPress with success on a web control that lists no press action, and
@@ -1926,25 +1947,15 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    /// The text of the first child that has some. Nil when a read on the way failed, because
-    /// a later child's text would then stand in for a label Wield could not read.
-    private func firstChildText(of element: AXUIElement) -> String? {
-        guard case let .value(found) = read(element, kAXChildrenAttribute), let children = found as? [AXUIElement] else {
-            return nil
-        }
-        for child in children.prefix(Self.labelChildLimit) {
-            for attribute in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
-                switch read(child, attribute) {
-                case .failed:
-                    return nil
-                case let .value(value):
-                    if let text = value as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
-                case .none:
-                    break
-                }
-            }
-        }
-        return nil
+    /// The text of the first child that has some, `failed` when a read on the way failed.
+    /// `ChildText.first` holds the walk.
+    private func firstChildText(of element: AXUIElement) -> AttributeRead<String> {
+        ChildText.first(
+            in: read(element, kAXChildrenAttribute).map { $0 as? [AXUIElement] },
+            limit: Self.labelChildLimit,
+            attributes: [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute],
+            read: { self.read($0, $1).map { $0 as? String } }
+        )
     }
 
     private func readableText(of element: AXUIElement) -> String? {
@@ -2103,11 +2114,12 @@ private struct NodeFields {
         failed.contains(kAXRoleAttribute) || failed.contains(kAXSubroleAttribute)
     }
 
-    /// True when Wield could not read an attribute the gate uses at a control of `kind`: its
-    /// role or subrole, and for a kind that takes no text, the value, title, or description its
-    /// label comes from, because a list word there decides an ask. A text control's label
-    /// decides no ask, so its failed reads, and the enabled flag and children, which the gate
-    /// never reads here, leave the control read.
+    /// True when Wield could not read an attribute here that the gate uses at a control of
+    /// `kind`: its role or subrole, and for a kind that takes no text, the value, title, or
+    /// description its label comes from, because a list word there decides an ask. A text
+    /// control's label decides no ask, so its failed reads leave the control read, as do the
+    /// enabled flag, which the gate never reads, and the children list. The gate's child text
+    /// comes from a read of its own, and `controlLabels` reports that read's failure.
     func gateUnread(asControlOf kind: PointControl.Kind) -> Bool {
         kindUnread || (!kind.takesText && !failed.isDisjoint(with: [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]))
     }
