@@ -35,6 +35,7 @@ STUB_API_ID = "A0000000-0000-4000-8000-000000000001"
 DESKTOP_LOCK = Path("/tmp/wield-desktop.lock")
 DESKTOP_WAIT = 900
 DESKTOP_HOLDER = "stub-model.py"
+DESKTOP_PERMIT = "WIELD_TAKE_DESKTOP"
 STUB_API_KEY = "wield-verify-key"
 
 CARBON_MODIFIERS = {"command": 256, "shift": 512, "option": 2048, "control": 4096}
@@ -59,7 +60,7 @@ class Failure(Exception):
     pass
 
 
-class DesktopBusy(Failure):
+class DesktopUnavailable(Failure):
     pass
 
 
@@ -218,10 +219,26 @@ def keychain_has_stub_key(service):
     return found.returncode == 0
 
 
+def headless():
+    """Whether checks must leave this Mac's pointer, keyboard, and screen alone.
+    True unless WIELD_TAKE_DESKTOP=1 is set."""
+    return os.environ.get(DESKTOP_PERMIT) != "1"
+
+
+def require_desktop_permit():
+    if headless():
+        raise DesktopUnavailable(
+            "this takes the Mac's pointer, keyboard, and screen, so it does not run here. The Desktop "
+            "checks workflow runs it on a GitHub Mac. make verify-app runs here without taking them. "
+            "Only the person using this Mac may allow it here, with %s=1." % DESKTOP_PERMIT
+        )
+
+
 def take_desktop(what=None, wait=DESKTOP_WAIT, lock_file=DESKTOP_LOCK):
     """Takes the lock on this Mac's pointer, keyboard, and frontmost app.
     Every checkout shares it, so runs that drive the desktop go one at a
-    time. Waits up to `wait` seconds for the holder, then raises DesktopBusy.
+    time. Waits up to `wait` seconds for the holder, then raises
+    DesktopUnavailable.
     Returns the open lock file. The lock is held until every process that
     has that file open closes it or exits, however it exits."""
     lock = open(lock_file, "a+")
@@ -236,7 +253,7 @@ def take_desktop(what=None, wait=DESKTOP_WAIT, lock_file=DESKTOP_LOCK):
             holder = lock.read().strip() or "another run"
             if time.monotonic() >= deadline:
                 lock.close()
-                raise DesktopBusy(
+                raise DesktopUnavailable(
                     "the desktop is still in use by %s after a wait of %d s. If that run is over, "
                     "run scripts/verify/session.py down in its checkout." % (holder, wait)
                 )
@@ -273,7 +290,10 @@ def up(empty_profile=False):
     Wield runs from a copy at SHARED_APP, the same path in every checkout.
     macOS asks before an app records the screen from a path it has not
     recorded from in the last 30 days, so a path per checkout would mean a
-    dialog per checkout."""
+    dialog per checkout.
+
+    A headless session keeps both windows beneath the wallpaper. It takes the
+    lock too, because the app copy and the profile are shared."""
     for app in (WIELD_APP, FIXTURE_APP):
         if not app.exists():
             raise Failure("%s is missing; run scripts/verify/build.sh" % app.relative_to(ROOT))
@@ -289,6 +309,7 @@ def up(empty_profile=False):
         "socket": str(directory / "control.sock"),
         "started": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "pids": {},
+        "headless": headless(),
     }
     save_session(session)
     try:
@@ -312,13 +333,17 @@ def up(empty_profile=False):
         run("ditto", WIELD_APP, SHARED_APP)
 
         fixture_file = directory / "fixture.json"
-        run("open", "-n", FIXTURE_APP, "--args", fixture_file)
+        if session["headless"]:
+            run("open", "-n", "-g", FIXTURE_APP, "--args", fixture_file, "--headless")
+        else:
+            run("open", "-n", FIXTURE_APP, "--args", fixture_file)
         session["pids"]["WieldFixture"] = wait_for("the fixture window", lambda: read_json(fixture_file))["pid"]
         save_session(session)
 
+        mode = ["--env", "WIELD_VERIFY_HEADLESS=%d" % session["pids"]["WieldFixture"]] if session["headless"] else []
         run(
             "open", "-n", "-g", SHARED_APP,
-            "--env", "WIELD_VERIFY_DIR=%s" % directory,
+            "--env", "WIELD_VERIFY_DIR=%s" % directory, *mode,
             "--stdout", directory / "wield.out", "--stderr", directory / "wield.err",
         )
         wield = Wield(session["socket"])
@@ -333,7 +358,8 @@ def up(empty_profile=False):
         save_session(session)
         if not empty_profile:
             wield.write_api_key(STUB_API, STUB_API_KEY)
-            run("open", FIXTURE_APP)
+            if not session["headless"]:
+                run("open", FIXTURE_APP)
     except Exception:
         down()
         desktop.close()

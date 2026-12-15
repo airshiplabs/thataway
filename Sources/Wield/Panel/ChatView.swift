@@ -22,7 +22,6 @@ struct ChatView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .frame(maxHeight: .infinity, alignment: .top)
-        .onAppear { inputFocused = true }
         .onChange(of: model.focusRequests) { inputFocused = true }
     }
 

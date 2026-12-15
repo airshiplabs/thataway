@@ -31,3 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instead of only the bullet.
 - Pointing at text that wraps around inline code or a link now selects the
   whole paragraph or list item, so the outline matches what is sent.
+- The chat panel now takes what you type right away. Sometimes, after dragging
+  to pick a rectangle, its text field had no cursor and typing was lost.
+- A dragged rectangle now starts where you pressed. On a slow or busy Mac it
+  started a little way into the drag.

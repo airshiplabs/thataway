@@ -6,6 +6,9 @@ enum Screenshotter {
     private static let longestSidePixels: CGFloat = 1568
 
     static func capturePNG(ofTopLeftRect rect: CGRect) async -> Data? {
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return nil }
+        #endif
         guard CGPreflightScreenCaptureAccess() else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(

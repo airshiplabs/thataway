@@ -13,7 +13,8 @@ shortcuts and profile, so a Wield you already have running is left alone.
 A session holds the lock on this Mac's pointer and keyboard from up to down.
 up waits while a run in any checkout has it, and every other checkout's
 make verify-app and make e2e wait while this session is up. Run down as soon
-as you are done."""
+as you are done. The session is headless. With WIELD_TAKE_DESKTOP=1, which only
+the person using this Mac may set, it uses the real pointer and keyboard."""
 
 import json
 import sys

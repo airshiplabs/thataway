@@ -2,6 +2,7 @@
 import CoreGraphics
 import Foundation
 
+@MainActor
 enum InputSynthesizer {
     private static let gap: Duration = .milliseconds(12)
     private static let dragSteps = 12
@@ -89,7 +90,11 @@ enum InputSynthesizer {
 
     private static func post(_ event: CGEvent?) throws {
         guard let event else { throw ControlError("macOS did not create the input event") }
-        event.post(tap: .cghidEventTap)
+        if Headless.isOn {
+            try Headless.deliver(event)
+        } else {
+            event.post(tap: .cghidEventTap)
+        }
     }
 }
 #endif

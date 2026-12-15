@@ -15,6 +15,14 @@ final class Canvas: NSView {
     override func isAccessibilityElement() -> Bool { false }
 }
 
+/// macOS finds no element in a window beneath the wallpaper, so answer from the window's frame.
+final class HeadlessApplication: NSApplication {
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        let window = MainActor.assumeIsolated { windows.first { $0.isVisible && $0.frame.contains(point) } }
+        return window?.accessibilityHitTest(point)
+    }
+}
+
 @MainActor
 final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static let labelText = "Quarterly revenue rose 12 percent to 4.2 million dollars."
@@ -25,7 +33,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         "The second paragraph is about bridges. A suspension bridge hangs its deck from cables.",
     ]
 
+    static let levelBeneathWallpaper = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 2)
+
     private let framesURL: URL
+    private let headless: Bool
     private static let contentSize = CGSize(width: 640, height: 760)
 
     private let window = NSWindow(
@@ -40,8 +51,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let canvas = Canvas()
     private var timesResignedActive = 0
 
-    init(framesURL: URL) {
+    init(framesURL: URL, headless: Bool) {
         self.framesURL = framesURL
+        self.headless = headless
     }
 
     private var textView: NSTextView { scroll.documentView as! NSTextView }
@@ -65,8 +77,15 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         let screen = NSScreen.screens[0].visibleFrame
         window.setFrameTopLeftPoint(CGPoint(x: screen.minX + 80, y: screen.maxY - 40))
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if headless {
+            window.level = Self.levelBeneathWallpaper
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            window.ignoresMouseEvents = true
+            window.orderFrontRegardless()
+        } else {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         DispatchQueue.main.async { self.writeFrames() }
     }
 
@@ -179,15 +198,18 @@ case "pixel" where arguments.count == 2:
         FileHandle.standardError.write(Data("error: \(arguments[1]): \(error.localizedDescription)\n".utf8))
         exit(1)
     }
-case let framesPath? where arguments.count == 1:
-    let fixture = Fixture(framesURL: URL(fileURLWithPath: framesPath))
-    let application = NSApplication.shared
-    application.setActivationPolicy(.regular)
+case let framesPath? where arguments.count == 1 || arguments.dropFirst() == ["--headless"]:
+    let headless = arguments.count == 2
+    let application = headless ? HeadlessApplication.shared : NSApplication.shared
+    let fixture = Fixture(framesURL: URL(fileURLWithPath: framesPath), headless: headless)
+    application.setActivationPolicy(headless ? .accessory : .regular)
     application.delegate = fixture
     application.run()
 default:
     FileHandle.standardError.write(Data("""
-        usage: WieldFixture <frames.json>     show the fixture window and write its element frames
+        usage: WieldFixture <frames.json> [--headless]
+                                              show the fixture window and write its element frames;
+                                              --headless keeps it beneath the wallpaper
                WieldFixture pixel <file.png>  print the size and sample colours of a PNG
 
         """.utf8))

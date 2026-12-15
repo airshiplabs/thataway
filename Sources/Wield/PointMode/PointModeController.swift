@@ -46,7 +46,7 @@ final class PointModeController: OverlayViewDelegate {
         overlays = NSScreen.screens.map { screen in
             let overlay = OverlayWindow(screen: screen)
             overlay.overlayView.delegate = self
-            overlay.orderFrontRegardless()
+            Desktop.show(overlay)
             return overlay
         }
         escapeToken = try? HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
@@ -59,7 +59,7 @@ final class PointModeController: OverlayViewDelegate {
         Trace.write("pointStarted", preselected.map { ["preselected": Trace.frame($0.topLeftFrame)] } ?? [:])
         if let preselected {
             hovered = preselected
-            preselectedAt = NSEvent.mouseLocation
+            preselectedAt = Desktop.pointer
             render()
         } else {
             overlayPointerMoved()
@@ -80,9 +80,9 @@ final class PointModeController: OverlayViewDelegate {
     }
 
     func overlayPointerMoved() {
-        let point = ScreenGeometry.flipped(NSEvent.mouseLocation, primaryScreenHeight: primaryScreenHeight)
+        let point = ScreenGeometry.flipped(Desktop.pointer, primaryScreenHeight: primaryScreenHeight)
         if let start = preselectedAt, let preselected = hovered {
-            let pointer = NSEvent.mouseLocation
+            let pointer = Desktop.pointer
             let nearStart = hypot(pointer.x - start.x, pointer.y - start.y) <= Self.preselectionSlop
             if nearStart || preselected.topLeftFrame.contains(point) { return }
             preselectedAt = nil

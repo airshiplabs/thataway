@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func askWithoutPointing() {
         pointMode.stop()
-        let pointer = NSEvent.mouseLocation
+        let pointer = Desktop.pointer
         chatPanel.show(
             anchorAppKitFrame: CGRect(x: pointer.x, y: pointer.y, width: 1, height: 1),
             highlightsAnchor: false,
@@ -170,6 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installStatusItem() {
+        #if WIELD_TEST_HOOKS
+        if Headless.isOn { return }
+        #endif
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(
             systemSymbolName: "cursorarrow.rays",
@@ -304,8 +307,10 @@ extension AppDelegate {
                 origin: try point("x", "y"),
                 size: CGSize(width: try number("width"), height: try number("height"))
             )
-            try await ScreenSnapshot.mainDisplayPNG(croppedTo: crop)
-                .write(to: URL(fileURLWithPath: try text("path")))
+            let picture = Headless.isOn
+                ? try Headless.picture(of: crop)
+                : try await ScreenSnapshot.mainDisplayPNG(croppedTo: crop)
+            try picture.write(to: URL(fileURLWithPath: try text("path")))
         case "select-connection":
             appState.settings.selectedID = try connection(named: try text("name")).id
         case "write-api-key":
@@ -324,12 +329,14 @@ extension AppDelegate {
     }
 
     private var state: [String: Any] {
-        let pointer = ScreenGeometry.flipped(NSEvent.mouseLocation, primaryScreenHeight: Probe.primaryScreenHeight)
+        let pointer = ScreenGeometry.flipped(Desktop.pointer, primaryScreenHeight: Probe.primaryScreenHeight)
         var result: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "accessibility": Permissions.accessibilityGranted,
             "screenRecording": Permissions.screenRecordingGranted,
             "pointer": ["x": Double(pointer.x), "y": Double(pointer.y)],
+            "active": NSApp.isActive,
+            "windowsInView": Headless.windowsInView,
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,
             "connections": appState.settings.connections.map(\.name),

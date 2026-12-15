@@ -21,8 +21,10 @@ final class SettingsWindowController {
             created.center()
             window = created
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        guard let window else { return }
+        Desktop.activateApp()
+        Desktop.show(window)
+        Desktop.giveKeys(to: window)
     }
 }
 

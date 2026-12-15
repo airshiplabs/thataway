@@ -5,7 +5,8 @@ Runs the command while holding the lock on this Mac's pointer, keyboard, and
 frontmost app. make verify-app, make verify-up, and make e2e take the same
 lock in every checkout, so they go one at a time. Waits for the holder to
 finish, for 15 minutes unless --wait gives another time. Exits with the
-command's status, or 2 when the wait runs out.
+command's status, or 2 when the wait runs out or WIELD_TAKE_DESKTOP=1 is not
+set.
 
 --lock names another lock file. The checks of this script use it."""
 
@@ -26,9 +27,10 @@ def main():
     if not arguments.command:
         sys.exit(__doc__)
     try:
+        harness.require_desktop_permit()
         desktop = harness.take_desktop(Path(arguments.command[0]).name, arguments.wait, arguments.lock)
-    except harness.DesktopBusy as busy:
-        print("error: %s" % busy, file=sys.stderr)
+    except harness.DesktopUnavailable as unavailable:
+        print("error: %s" % unavailable, file=sys.stderr)
         sys.exit(2)
     with desktop:
         status = subprocess.call(arguments.command)

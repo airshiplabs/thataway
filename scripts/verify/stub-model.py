@@ -13,8 +13,9 @@ import json
 import os
 import sys
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 
 DIRECTORY = Path(sys.argv[1])
 REQUESTS = DIRECTORY / "requests"
@@ -70,8 +71,16 @@ class Handler(BaseHTTPRequestHandler):
         print(format % arguments, flush=True)
 
 
+class Server(ThreadingTCPServer):
+    """Not http.server's HTTPServer: that one looks up this Mac's host name
+    when it starts, which can take over 15 s and makes macOS ask whether
+    Python may find devices on the local network."""
+
+    daemon_threads = True
+
+
 if __name__ == "__main__":
     REQUESTS.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Server(("127.0.0.1", 0), Handler)
     write_atomically(DIRECTORY / "stub.json", json.dumps({"port": server.server_address[1], "pid": os.getpid()}))
     server.serve_forever()

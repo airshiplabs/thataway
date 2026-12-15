@@ -97,11 +97,7 @@ final class ElementReader: @unchecked Sendable {
 
     func focusedSelection() async -> HoverTarget? {
         await onQueue {
-            let systemWide = AXUIElementCreateSystemWide()
-            AXUIElementSetMessagingTimeout(systemWide, Self.messagingTimeout)
-            guard let app = self.element(systemWide, kAXFocusedApplicationAttribute) else { return nil }
-            var pid: pid_t = 0
-            guard AXUIElementGetPid(app, &pid) == .success, pid != self.ownPID else { return nil }
+            guard let pid = self.focusedAppPID(), pid != self.ownPID else { return nil }
             guard
                 let focused = self.element(self.appElement(for: pid), kAXFocusedUIElementAttribute),
                 let selected = self.selectedText(of: focused),
@@ -118,6 +114,17 @@ final class ElementReader: @unchecked Sendable {
                 paragraph: text
             )
         }
+    }
+
+    private func focusedAppPID() -> pid_t? {
+        #if WIELD_TEST_HOOKS
+        if let fixture = Headless.fixturePID { return fixture }
+        #endif
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, Self.messagingTimeout)
+        guard let app = element(systemWide, kAXFocusedApplicationAttribute) else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(app, &pid) == .success ? pid : nil
     }
 
     // Safari's web area has no AXSelectedText; its selection is only a text-marker range.
@@ -267,6 +274,9 @@ final class ElementReader: @unchecked Sendable {
     }
 
     private func readWindows() -> [WindowInfo] {
+        #if WIELD_TEST_HOOKS
+        if let fixture = Headless.fixturePID { return windowsBeneathWallpaper(of: fixture) }
+        #endif
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return []
@@ -444,3 +454,19 @@ final class ElementReader: @unchecked Sendable {
         return (reference as! AXValue)
     }
 }
+
+#if WIELD_TEST_HOOKS
+extension ElementReader {
+    private func windowsBeneathWallpaper(of fixture: pid_t) -> [WindowInfo] {
+        let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { info in
+            guard
+                info[kCGWindowOwnerPID as String] as? pid_t == fixture,
+                let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary)
+            else { return nil }
+            return WindowInfo(pid: fixture, bounds: bounds)
+        }
+    }
+}
+#endif
