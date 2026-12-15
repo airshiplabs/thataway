@@ -1080,6 +1080,53 @@ def act_click_loop(run):
     )
 
 
+KEYS_HIDDEN = "Another app turned on secure keyboard entry, so Wield cannot see your key presses."
+
+
+def act_secure_input(run):
+    """While another process holds secure keyboard entry, macOS sends Wield's input monitor no
+    key presses, so a key press cannot pause a task. The status line says so while the task
+    watches input, and drops it once secure keyboard entry is off. The helper is the fixture
+    binary, which holds secure keyboard entry for 3 seconds and then turns it off."""
+    name = "act_secure_input"
+    if not acting_possible(run, name):
+        return
+    write_script(run, [{"reply": actions(CLICK_CENTER)}, {"reply": "Done.", "delay": 10}])
+    pick_frame(run, name, run.frame("button"))
+    run.ask(name, "Click this button.")
+    run.expect(
+        name, "the loop thinks on turn 2 and says nothing about key presses",
+        lambda s: loop_of(s).get("phase") == "thinking" and KEYS_HIDDEN not in (loop_of(s).get("status") or ""),
+        'panel.loop.phase "thinking", a status without "%s"' % KEYS_HIDDEN,
+        lambda s: "phase %s, status %s" % (loop_of(s).get("phase"), loop_of(s).get("status")), timeout=6,
+    )
+    helper = subprocess.Popen([str(harness.FIXTURE_BINARY), "secure-input", "3"], stdout=subprocess.DEVNULL)
+    try:
+        run.expect(
+            name, "while another process holds secure keyboard entry, the status says Wield cannot see key presses",
+            lambda s: loop_of(s).get("phase") == "thinking" and KEYS_HIDDEN in (loop_of(s).get("status") or ""),
+            'panel.loop.phase "thinking", a status with "%s"' % KEYS_HIDDEN,
+            lambda s: "phase %s, status %s" % (loop_of(s).get("phase"), loop_of(s).get("status")), timeout=2,
+        )
+        run.shot("secure-input-status")
+        run.e.check(name, "the helper held secure keyboard entry and turned it off", helper.wait(10) == 0, 0, helper.returncode)
+    finally:
+        if helper.poll() is None:
+            helper.terminate()
+            helper.wait(5)
+    run.expect(
+        name, "once secure keyboard entry is off, the status no longer says so",
+        lambda s: loop_of(s).get("phase") == "thinking" and KEYS_HIDDEN not in (loop_of(s).get("status") or ""),
+        'panel.loop.phase "thinking", a status without "%s"' % KEYS_HIDDEN,
+        lambda s: "phase %s, status %s" % (loop_of(s).get("phase"), loop_of(s).get("status")), timeout=2,
+    )
+    run.expect(
+        name, "the task still ends done", lambda s: loop_of(s).get("end") == "done", 'panel.loop.end "done"', loop_of,
+        timeout=10,
+    )
+    close_panel(run)
+
+
 def act_step_limit(run):
     name = "act_step_limit"
     if not acting_possible(run, name):
@@ -2460,6 +2507,7 @@ SCENARIOS = [
     ("ask_without_pointing", "stub", ask_without_pointing),
     ("cancel", "stub", cancel),
     ("act_click_loop", "stub", act_click_loop),
+    ("act_secure_input", "stub", act_secure_input),
     ("act_step_limit", "stub", act_step_limit),
     ("act_region_click", "stub", act_region_click),
     ("act_approval", "stub", act_approval),

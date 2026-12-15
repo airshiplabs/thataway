@@ -84,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- While another app has secure keyboard entry on, a key press cannot pause a
+  task, because macOS sends Wield no key presses. The status line now says
+  so, and says that moving the pointer pauses and Esc stops.
 - A click, a scroll, or typing at a point no longer lands on something a page
   put under the pointer as the pointer arrived. Wield reads the point again
   with the pointer there, and when the element changed, the step fails and

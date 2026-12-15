@@ -138,11 +138,12 @@ final class ChatViewModel {
         let turn = beginReply()
         // Weak, so a monitor left running never keeps a closed panel's model alive.
         let onInput: @MainActor (TaskLoop.Pause) -> Void = { [weak self] in self?.userInput($0) }
+        let onKeysHidden: @MainActor (Bool) -> Void = { [weak self] in self?.keysHiddenChanged($0) }
         streamTask = Task {
             let context = await loadCapture()?.context
             // With a pointed context the reply can hold steps, so input from now on counts.
             // It is held until the reply ends, because a plain answer must not be cut off.
-            if context?.pointedArea != nil, !Task.isCancelled { watcher.start(onInput: onInput) }
+            if context?.pointedArea != nil, !Task.isCancelled { watcher.start(onInput: onInput, onKeysHidden: onKeysHidden) }
             await streamReply(turn, context: context, turnNumber: turnNumber)
         }
     }
@@ -277,6 +278,10 @@ final class ChatViewModel {
     private func dropHeldInput() {
         heldInput = nil
         if loop == nil { watcher.stop() }
+    }
+
+    private func keysHiddenChanged(_ hidden: Bool) {
+        if let loop, loop.keysHidden != hidden { self.loop?.keysHidden = hidden }
     }
 
     /// The watcher's callback: held while the first reply streams, a pause once a loop runs.
@@ -462,7 +467,13 @@ final class ChatViewModel {
     private func loopChanged(from old: TaskLoop?) {
         if loop?.holdsEsc == true { takeRunEscape() } else { releaseRunEscape() }
         if let loop {
-            if loop.watchesInput { watcher.start { [weak self] in self?.userInput($0) } } else { watcher.stop() }
+            if loop.watchesInput {
+                watcher.start { [weak self] in self?.userInput($0) } onKeysHidden: { [weak self] in self?.keysHiddenChanged($0) }
+                // The watcher reports only changes, so a new loop takes the state it already holds.
+                keysHiddenChanged(watcher.keysHidden)
+            } else {
+                watcher.stop()
+            }
         } else {
             watcher.stop()
         }

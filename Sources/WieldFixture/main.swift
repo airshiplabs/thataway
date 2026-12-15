@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import WebKit
 
 final class FlippedView: NSView {
@@ -621,6 +622,23 @@ func pixelPoints(_ values: ArraySlice<String>) -> [(x: Int, y: Int)]? {
     return stride(from: 0, to: numbers.count, by: 2).map { (numbers[$0], numbers[$0 + 1]) }
 }
 
+/// Holds secure keyboard entry, then turns it off and exits. A signal that ends the hold
+/// early turns it off too, and macOS turns it off when a process that holds it exits.
+func holdSecureInput(seconds: Double) -> Never {
+    for name in [SIGINT, SIGTERM, SIGHUP] {
+        signal(name) { _ in
+            DisableSecureEventInput()
+            _exit(0)
+        }
+    }
+    let status = EnableSecureEventInput()
+    print("secure-input status \(status) on \(IsSecureEventInputEnabled())")
+    fflush(stdout)
+    Thread.sleep(forTimeInterval: seconds)
+    DisableSecureEventInput()
+    exit(status == noErr ? 0 : 1)
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "pixel" where arguments.count >= 2 && pixelPoints(arguments.dropFirst(2)) != nil:
@@ -640,6 +658,8 @@ case "decoy" where arguments.count == 4:
     application.setActivationPolicy(.accessory)
     application.delegate = decoy
     application.run()
+case "secure-input" where arguments.count == 2 && Double(arguments[1]) != nil:
+    holdSecureInput(seconds: Double(arguments[1]) ?? 0)
 case let framesPath? where arguments.count == 1:
     let fixture = Fixture(framesURL: URL(fileURLWithPath: framesPath))
     let application = NSApplication.shared
@@ -655,6 +675,9 @@ default:
                WieldFixture decoy <frames.json> <x> <y>
                                               show a green window of a second app, its top-left
                                               corner at screen point x, y, and write its frames
+               WieldFixture secure-input <seconds>
+                                              hold secure keyboard entry for that long, as a
+                                              password field or a terminal does, then exit
 
         """.utf8))
     exit(2)

@@ -30,6 +30,11 @@ public struct TaskLoop: Sendable, Equatable {
     /// keys on them run with no page ask.
     public private(set) var approvedPages: Set<String> = []
 
+    /// True while another app holds secure keyboard entry. macOS then sends no key press to
+    /// Wield's input monitor, so a key press cannot pause the task. Esc still stops it, and a
+    /// pointer move still pauses it.
+    public var keysHidden = false
+
     /// Starts acting, or paused when the user's input came while the first reply streamed.
     public init(heldInput: Pause? = nil) {
         if let heldInput { phase = .paused(heldInput) }
@@ -53,8 +58,17 @@ public struct TaskLoop: Sendable, Equatable {
         }
     }
 
-    /// The line under the transcript.
+    /// The line under the transcript. While the task watches input and Wield cannot see key
+    /// presses, it says so, and names the two ways to halt the task that still work.
     public var status: String {
+        guard watchesInput, keysHidden else { return phaseStatus }
+        return phaseStatus + " " + Self.keysHiddenNotice
+    }
+
+    static let keysHiddenNotice =
+        "Another app turned on secure keyboard entry, so Wield cannot see your key presses. Move the pointer to pause, or press Esc to stop."
+
+    private var phaseStatus: String {
         let took = "Wield took \(stepsTaken) \(stepsTaken == 1 ? "step" : "steps")"
         switch phase {
         case .acting: return "Working. \(took)."

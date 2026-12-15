@@ -354,6 +354,32 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
         #expect(loop.holdsEsc == row.holdsEsc)
     }
 
+    static let keysHiddenNotice =
+        " Another app turned on secure keyboard entry, so Wield cannot see your key presses. Move the pointer to pause, or press Esc to stop."
+
+    /// Each status row's loop, while another app holds secure keyboard entry.
+    static let keysHiddenStatusRows: [StatusRow] = (liveAndEndedStatusRows + pausedStatusRows).map { row in
+        StatusRow(
+            "\(row.testDescription), keys hidden", status: row.status + (row.watchesInput ? keysHiddenNotice : ""),
+            watchesInput: row.watchesInput, holdsEsc: row.holdsEsc
+        ) {
+            var loop = row.act(); loop.keysHidden = true; return loop
+        }
+    }
+
+    /// Only a loop that watches input says so: a key press pauses no other phase.
+    @Test(arguments: keysHiddenStatusRows)
+    func whileKeysAreHiddenALoopThatWatchesInputSaysSo(_ row: StatusRow) {
+        let loop = row.act()
+        #expect(loop.status == row.status)
+        #expect(loop.watchesInput == row.watchesInput)
+        #expect(loop.holdsEsc == row.holdsEsc)
+    }
+
+    @Test func aNewTaskAssumesWieldSeesKeyPresses() {
+        #expect(!TaskLoop().keysHidden)
+    }
+
     static func field(_ label: String, inWebArea: Bool) -> StepTarget {
         StepTarget(
             appPID: 501, appName: "Safari", kind: .textField, label: label, isSecure: false, takesText: true,

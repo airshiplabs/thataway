@@ -290,6 +290,11 @@ has not been measured yet.
 - Wield reads a point again 50 ms after the pointer arrives there, right
   before it clicks or scrolls. A page that swaps the element under the
   pointer after that read still gets the click.
+- While another app has secure keyboard entry on, as a password field or a
+  terminal's Secure Keyboard Entry does, macOS sends Wield no key presses, so
+  a key press does not pause a task. The status line under the transcript
+  says so while it lasts. Moving the pointer still pauses the task, and Esc
+  still stops it.
 - A task takes at most 20 steps. Wield then stops and says so.
 - Wield decides when to ask from English labels. A button labeled in another
   language gets no ask from its label.
