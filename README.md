@@ -172,9 +172,10 @@ graph TD
   reads itself decides an ask. The model can add an ask and cannot remove one.
 - Wield also asks before it types into a web page field for the first time in
   a task, and before it types into an app other than the one you pointed at.
-  A web page can read a field as it is typed, with no button click. Approving
-  that first step also lets later steps type into the same field until the
-  task ends.
+  A web page can read a field as it is typed, with no button click. Approve on
+  that field ask also lets later steps type into the same field until the
+  task ends. A step that ran, or Approve on another ask, approves no field. A
+  field on a page whose address Wield cannot read is never approved.
 - Wield asks before the first click, scroll, or key on each web page in a
   task. `StepRisk` names a page by the address of the nearest `AXWebArea`,
   without the fragment, and only Approve on that ask adds the page to the

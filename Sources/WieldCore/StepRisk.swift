@@ -61,9 +61,21 @@ public struct StepTarget: Sendable, Equatable {
         StepTarget(appPID: appPID, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
     }
 
-    var inWebArea: Bool {
-        if case .web = place { true } else { false }
+    /// The field an approval of text into it names: a web target on a page whose address can
+    /// name the page. A `replace`, a `type`, and a `typeAt` into one field give the same field.
+    public var webField: WebField? {
+        guard case let .web(page) = place, let page = StepRisk.approvable(page), let frame else { return nil }
+        return WebField(appPID: appPID, page: page, frame: frame, kind: kind, label: label)
     }
+}
+
+/// A web field the user approved text into in a task: its app, page, frame, kind, and label.
+public struct WebField: Sendable, Equatable {
+    public let appPID: Int32
+    public let page: String
+    public let frame: CGRect
+    public let kind: PointControl.Kind?
+    public let label: String?
 }
 
 /// Decides from Wield's own reading of a step's target, and the model's mark, whether the step
@@ -72,8 +84,30 @@ public struct StepTarget: Sendable, Equatable {
 public enum StepRisk {
     public enum Verdict: Sendable, Equatable {
         case run
-        case ask(reason: String, grantsPage: String? = nil)
+        /// `grants` is what Approve on this ask lets later steps in the task do with no ask.
+        case ask(reason: String, grants: Grant? = nil)
         case refuse(reason: String, check: String)
+    }
+
+    /// What Approve on an ask covers for the rest of the task.
+    public enum Grant: Sendable, Equatable {
+        /// Clicks, scrolls, and keys on the page at this address.
+        case page(String)
+        /// Text into this web field.
+        case field(WebField)
+
+        var sentence: String {
+            switch self {
+            case .page: StepRisk.pageGrant
+            case .field: StepRisk.fieldGrant
+            }
+        }
+    }
+
+    /// One of Wield's own reasons to ask, before it is shown.
+    private struct Ask {
+        let reason: String
+        var grant: Grant?
     }
 
     private static let outcomes: [(outcome: String, words: [String])] = [
@@ -100,21 +134,8 @@ public enum StepRisk {
     /// user approved in this task.
     public static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
-        heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget],
+        heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [WebField],
         approvedPages: Set<String>
-    ) -> Verdict {
-        let verdict = verdict(
-            for: step, target: target, ownPID: ownPID, markedByModel: markedByModel, typedSinceButton: typedSinceButton,
-            heldShortcuts: heldShortcuts, pointedPID: pointedPID, approvedWebFields: approvedWebFields
-        )
-        guard verdict == .run, let ask = pageAsk(for: step, target: target, approvedPages: approvedPages) else { return verdict }
-        return ask
-    }
-
-    /// Rules 1 to 6, then the positive rule.
-    private static func verdict(
-        for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
-        heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget]
     ) -> Verdict {
         if case .look = step { return .run }
         if target?.appPID == ownPID { return .refuse(reason: "\(OwnWindows.refusal).", check: "own-window") }
@@ -123,34 +144,45 @@ public enum StepRisk {
         }
         if case let .typeAt(_, point) = step, let refusal = typeAtRefusal(at: point, target: target) { return refusal }
         if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
-        if let ask = destinationAsk(for: step, target: target, pointedPID: pointedPID, approvedWebFields: approvedWebFields) {
-            return ask
-        }
-        if let ask = notShownAsk(for: step, target: target, pointedPID: pointedPID) { return ask }
-        if let ask = stepAsk(for: step, target: target, typedSinceButton: typedSinceButton) { return ask }
-        guard let target, target.place != .unread else { return .ask(reason: unreadReason(for: step, target: target)) }
-        return .run
+        let asks = [
+            otherAppTextAsk(for: step, target: target, pointedPID: pointedPID),
+            notShownAsk(for: step, target: target, pointedPID: pointedPID),
+            stepAsk(for: step, target: target, typedSinceButton: typedSinceButton),
+            placeAsk(for: step, target: target, approvedWebFields: approvedWebFields, approvedPages: approvedPages),
+        ].compactMap { $0 }
+        // Only the last rule's asks grant, so an ask that grants is Wield's one reason, and
+        // Approve never covers a reason the card did not show.
+        guard let first = asks.first else { return .run }
+        return shown(first)
     }
+
+    /// The ask as the card shows it: with the sentence that says what Approve covers.
+    private static func shown(_ ask: Ask) -> Verdict {
+        guard let grant = ask.grant else { return .ask(reason: ask.reason) }
+        return .ask(reason: "\(ask.reason) \(grant.sentence)", grants: grant)
+    }
+
+    static let onlyThisStep = "Approve covers only this step."
 
     /// Rule 6 and the asks that depend on the step's kind. Nil when the step itself gives
     /// Wield no reason to ask.
-    private static func stepAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Verdict? {
+    private static func stepAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Ask? {
         switch step {
         case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
-            return .ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
+            return Ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
         case let .type(text, _) where text.contains(where: \.isNewline),
              let .typeAt(text, _) where text.contains(where: \.isNewline):
-            return .ask(reason: lineBreakReason)
+            return Ask(reason: lineBreakReason)
         case let .type(text, _) where holdsKeyCharacter(text),
              let .typeAt(text, _) where holdsKeyCharacter(text):
-            return .ask(reason: keyCharacterReason)
+            return Ask(reason: keyCharacterReason)
         case let .typeAt(_, point):
             guard let target, target.takesText, target.place != .unread else {
-                return .ask(reason: "Wield cannot tell that \(spot(point))\(target.map { " in \($0.appName)" } ?? "") is a text field.")
+                return Ask(reason: "Wield cannot tell that \(spot(point))\(target.map { " in \($0.appName)" } ?? "") is a text field.")
             }
             return nil
         case .replace(text: ""):
-            return .ask(reason: "It deletes the text.")
+            return Ask(reason: "It deletes the text.")
         case .click, .press:
             return pointerAsk(for: step, target: target, typedSinceButton: typedSinceButton)
         case .key, .replace, .type, .scroll, .look:
@@ -176,44 +208,54 @@ public enum StepRisk {
     }
 
     /// Rule 5a: text Wield enters can leave the Mac with no button click. An app the user did
-    /// not point at can send it, and a web page reads a field on every input event. So a
-    /// step that enters text asks in another app every time, and in a web field until the user
-    /// approved one step into that field in this task.
-    private static func destinationAsk(
-        for step: ActionStep, target: StepTarget?, pointedPID: Int32?, approvedWebFields: [StepTarget]
-    ) -> Verdict? {
-        guard let text = step.enteredText, let target else { return nil }
-        let shown = TextFlattening.snippet(text, limit: PointControl.labelLimit)
-        if target.appPID != pointedPID {
-            return .ask(reason: "\(target.appName) is not the app you pointed at, and it can read \"\(shown)\" as soon as Wield enters it.")
-        }
-        if target.inWebArea, !approvedWebFields.contains(target) {
-            return .ask(reason: """
-                The field is in a web page, and the page can read "\(shown)" as soon as Wield enters it. \
-                Approve also covers later text into this field until the task ends.
-                """)
-        }
-        return nil
+    /// not point at can send it, so a step that enters text there asks every time.
+    private static func otherAppTextAsk(for step: ActionStep, target: StepTarget?, pointedPID: Int32?) -> Ask? {
+        guard let text = step.enteredText, let target, target.appPID != pointedPID else { return nil }
+        return Ask(reason: "\(target.appName) is not the app you pointed at, and it can read \"\(shown(text))\" as soon as Wield enters it.")
     }
 
-    /// Rule 7, after every other rule: a web page sees each click, scroll, and key on it, and
-    /// can learn from them what the model sees. So in a task, the first such step on each page
-    /// asks, and only Approve on this ask lets later ones on the page run. A page whose address
-    /// Wield cannot read is never approved, so each step there asks.
-    private static func pageAsk(for step: ActionStep, target: StepTarget?, approvedPages: Set<String>) -> Verdict? {
+    /// The positive rule, after every other rule: a step that acts runs only at a target Wield
+    /// read and placed, outside any web area or on a page or in a field the user approved.
+    private static func placeAsk(
+        for step: ActionStep, target: StepTarget?, approvedWebFields: [WebField], approvedPages: Set<String>
+    ) -> Ask? {
+        guard let target, target.place != .unread else { return Ask(reason: unreadReason(for: step, target: target)) }
+        guard case let .web(page) = target.place else { return nil }
         switch step {
-        case .click, .press, .scroll, .key: break
-        case .look, .replace, .type, .typeAt: return nil
+        case .look: return nil
+        case .click, .press, .scroll, .key: return pageAsk(page: page, approvedPages: approvedPages)
+        case let .replace(text), let .type(text, _), let .typeAt(text, _): return fieldAsk(text: text, target: target, approvedWebFields: approvedWebFields)
         }
-        guard let target, case let .web(webPage) = target.place else { return nil }
-        guard let page = approvable(webPage) else {
-            return .ask(reason: "Wield cannot read this web page's address, and \(pageSees) Approve covers only this step.")
+    }
+
+    /// Rule 5a for web fields: a web page reads a field on every input event, so the first
+    /// step in a task that enters text into a web field asks. Only Approve on this ask lets
+    /// later text into that field run. A field on a page whose address Wield cannot name is
+    /// never approved.
+    private static func fieldAsk(text: String, target: StepTarget, approvedWebFields: [WebField]) -> Ask? {
+        let reason = "The field is in a web page, and the page can read \"\(shown(text))\" as soon as Wield enters it."
+        guard let field = target.webField else { return Ask(reason: "\(reason) \(onlyThisStep)") }
+        if approvedWebFields.contains(field) { return nil }
+        return Ask(reason: reason, grant: .field(field))
+    }
+
+    static let fieldGrant = "Approve also covers later text into this field until the task ends."
+
+    private static func shown(_ text: String) -> String {
+        TextFlattening.snippet(text, limit: PointControl.labelLimit)
+    }
+
+    /// Rule 7: a web page sees each click, scroll, and key on it, and can learn from them what
+    /// the model sees. So in a task, the first such step on each page asks, and only Approve
+    /// on this ask lets later ones on the page run. A page whose address Wield cannot read is
+    /// never approved, so each step there asks.
+    private static func pageAsk(page: String?, approvedPages: Set<String>) -> Ask? {
+        guard let page = approvable(page) else {
+            return Ask(reason: "Wield cannot read this web page's address, and \(pageSees) \(onlyThisStep)")
         }
         if approvedPages.contains(page) { return nil }
         let named = URL(string: page)?.host().map { "The web page at \(TextFlattening.snippet($0, limit: PointControl.labelLimit))" }
-        return .ask(
-            reason: "\(named ?? "This web page") can see each click, scroll, and key. \(pageGrant)", grantsPage: page
-        )
+        return Ask(reason: "\(named ?? "This web page") can see each click, scroll, and key.", grant: .page(page))
     }
 
     private static let pageSees = "the page can see each click, scroll, and key."
@@ -221,7 +263,7 @@ public enum StepRisk {
 
     /// The page an approval can name: an address with a scheme other than `about`. Every
     /// `about:blank` and `about:srcdoc` frame has the same address, whatever page holds it.
-    private static func approvable(_ page: String?) -> String? {
+    static func approvable(_ page: String?) -> String? {
         guard let page, let scheme = URL(string: page)?.scheme, scheme.lowercased() != "about" else { return nil }
         return page
     }
@@ -231,15 +273,15 @@ public enum StepRisk {
     /// there can read each one with no list word on screen. So any step in another app asks,
     /// every time. A step that enters text there already asked under rule 5a. A step with no
     /// target is left to the rules below.
-    private static func notShownAsk(for step: ActionStep, target: StepTarget?, pointedPID: Int32?) -> Verdict? {
+    private static func notShownAsk(for step: ActionStep, target: StepTarget?, pointedPID: Int32?) -> Ask? {
         guard let target, target.appPID != pointedPID else { return nil }
         switch step {
         case .look:
             return nil
         case .key:
-            return .ask(reason: "\(target.appName) has the keyboard, and it is not the app you pointed at. \(notShownReason)")
+            return Ask(reason: "\(target.appName) has the keyboard, and it is not the app you pointed at. \(notShownReason)")
         case .click, .typeAt, .scroll, .press, .replace, .type:
-            return .ask(reason: "\(target.appName) is not the app you pointed at. \(notShownReason)")
+            return Ask(reason: "\(target.appName) is not the app you pointed at. \(notShownReason)")
         }
     }
 
@@ -286,16 +328,16 @@ public enum StepRisk {
         "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
     }
 
-    private static func pointerAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Verdict? {
-        guard let target, target.place != .unread else { return .ask(reason: unreadReason(for: step, target: target)) }
+    private static func pointerAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Ask? {
+        guard let target, target.place != .unread else { return Ask(reason: unreadReason(for: step, target: target)) }
         if target.kind?.takesText == true || (target.kind == nil && target.takesText) { return nil }
         guard let kind = target.kind, let label = target.label, !label.trimmingCharacters(in: .whitespaces).isEmpty else {
-            return .ask(reason: unknownEffect)
+            return Ask(reason: unknownEffect)
         }
         if let outcome = outcome(of: label) {
-            return .ask(reason: "The \(kind.noun) \"\(label)\" can \(outcome).")
+            return Ask(reason: "The \(kind.noun) \"\(label)\" can \(outcome).")
         }
-        if kind == .button && typedSinceButton { return .ask(reason: typedSinceButtonReason) }
+        if kind == .button && typedSinceButton { return Ask(reason: typedSinceButtonReason) }
         return nil
     }
 

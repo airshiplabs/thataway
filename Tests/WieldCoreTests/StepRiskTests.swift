@@ -42,12 +42,14 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     let pointed: Int32?
     /// The web pages the user approved earlier in the task.
     let approvedPages: Set<String>
+    /// The web fields whose field ask the user approved earlier in the task.
+    let approvedFields: [StepTarget]
     let expected: Expected
 
     init(
         _ testDescription: String, _ step: ActionStep, at target: StepTarget?, marked: Bool = false,
         after before: [Taken] = [], held: Set<KeyChord> = [], pointed: Int32? = StepRiskTests.mailPID,
-        approvedPages: Set<String> = [], gives expected: Expected
+        approvedPages: Set<String> = [], approvedFields: [StepTarget] = [], gives expected: Expected
     ) {
         self.testDescription = testDescription
         self.step = step
@@ -57,6 +59,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         self.held = held
         self.pointed = pointed
         self.approvedPages = approvedPages
+        self.approvedFields = approvedFields
         self.expected = expected
     }
 
@@ -282,12 +285,29 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         .verdict(.ask(reason: "Messages is not the app you pointed at, and it can read \"\(text)\" as soon as Wield enters it."))
     }
 
-    static func webAsk(_ text: String) -> RiskRow.Expected {
+    static func webAsk(_ text: String, into field: StepTarget = webSearch) -> RiskRow.Expected {
+        .verdict(.ask(
+            reason: """
+                The field is in a web page, and the page can read "\(text)" as soon as Wield enters it. \
+                Approve also covers later text into this field until the task ends.
+                """,
+            grants: field.webField.map { .field($0) }
+        ))
+    }
+
+    /// The field ask on a page whose address cannot name the page: it promises nothing more.
+    static func webAskForThisStep(_ text: String) -> RiskRow.Expected {
         .verdict(.ask(reason: """
             The field is in a web page, and the page can read "\(text)" as soon as Wield enters it. \
-            Approve also covers later text into this field until the task ends.
+            Approve covers only this step.
             """))
     }
+
+    /// The same Search field as a `replace` reads it: an edit target that holds no selection.
+    static let webSearchAsEdited = StepTarget(
+        appPID: mailPID, appName: "Mail", kind: .textField, label: "Search", isSecure: false, takesText: false, frame: spot,
+        place: .web(page: pageOne)
+    )
 
     static let longText = "The code is 481 516 and the account email is ana@example.com, sent from Mail."
 
@@ -314,20 +334,37 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("the first replace of a task in a web field asks", .replace(text: "Hello"), at: webSearch, gives: webAsk("Hello")),
         RiskRow("the ask shows the typed text cut to 48 characters on one line", .typeAt(text: "  " + longText, at: point),
                 at: webSearch, gives: webAsk("The code is 481 516 and the account email is an…")),
-        RiskRow("after a typeAt into a web field, a second typeAt into the same field runs", typeAt, at: webSearch,
-                after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: .verdict(.run)),
-        RiskRow("after a typeAt into a web field, a type at the same field focused runs", .type(text: "more", control: nil),
-                at: webSearch, after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: .verdict(.run)),
-        RiskRow("after a typeAt into a web field, a typeAt into a different web field asks", typeAt, at: webComment,
-                after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
-        RiskRow("after a typeAt into a web field, a typeAt into the same field moved by a point asks", typeAt,
+        RiskRow("after Approve on a field ask, a second typeAt into the same field runs", typeAt, at: webSearch,
+                approvedFields: [webSearch], gives: .verdict(.run)),
+        RiskRow("after Approve on a field ask, a type at the same field focused runs", .type(text: "more", control: nil),
+                at: webSearch, approvedFields: [webSearch], gives: .verdict(.run)),
+        RiskRow("after Approve on a field ask, a typeAt into a different web field asks", typeAt, at: webComment,
+                approvedFields: [webSearch], gives: webAsk("Q3 plan", into: webComment)),
+        RiskRow("after Approve on a field ask, a typeAt into the same field moved by a point asks", typeAt,
                 at: web("Search", frame: spot.offsetBy(dx: 0, dy: 1)),
-                after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
-        RiskRow("after a typeAt into a web field, a typeAt into the same field on another page asks", typeAt,
-                at: web("Search", page: pageTwo), after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
-        RiskRow("after a typeAt into a web field, a line break into the same field still asks", .typeAt(text: "Hi\n", at: point),
-                at: webSearch, after: [RiskRow.Taken(step: typeAt, target: webSearch)],
+                approvedFields: [webSearch], gives: webAsk("Q3 plan", into: web("Search", frame: spot.offsetBy(dx: 0, dy: 1)))),
+        RiskRow("after Approve on a field ask, a typeAt into the same field on another page asks", typeAt,
+                at: web("Search", page: pageTwo), approvedFields: [webSearch], gives: webAsk("Q3 plan", into: web("Search", page: pageTwo))),
+        RiskRow("after Approve on a field ask, a line break into the same field still asks", .typeAt(text: "Hi\n", at: point),
+                at: webSearch, approvedFields: [webSearch],
                 gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
+        RiskRow("a typeAt that ran into a web field with no Approve on its field ask does not cover a later one", typeAt,
+                at: webSearch, after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
+        RiskRow("a typeAt into a field on a page whose address Wield cannot read asks for this step only", typeAt,
+                at: web("Search", page: nil), approvedFields: [web("Search", page: nil)], gives: webAskForThisStep("Q3 plan")),
+        RiskRow("a typeAt into a field on an empty address asks for this step only", typeAt,
+                at: web("Search", page: ""), approvedFields: [web("Search", page: "")], gives: webAskForThisStep("Q3 plan")),
+        RiskRow("a typeAt into a field in an about:srcdoc frame asks for this step only, after the same field was approved", typeAt,
+                at: web("Search", page: "about:srcdoc"), approvedFields: [web("Search", page: "about:srcdoc")],
+                gives: webAskForThisStep("Q3 plan")),
+        RiskRow("a type into a field on about:blank asks for this step only", .type(text: "Thanks!", control: nil),
+                at: web("Search", page: "about:blank"), gives: webAskForThisStep("Thanks!")),
+        RiskRow("after Approve on a replace in a web field, a typeAt into the same field runs", typeAt, at: webSearch,
+                approvedFields: [webSearchAsEdited], gives: .verdict(.run)),
+        RiskRow("after Approve on a typeAt into a web field, a replace in the same field runs", .replace(text: "Hello"),
+                at: webSearchAsEdited, approvedFields: [webSearch], gives: .verdict(.run)),
+        RiskRow("a line break into an unapproved web field asks for the line break and grants no field", .typeAt(text: "Hi\n", at: point),
+                at: webSearch, gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
         RiskRow("a typeAt into a field in the pointed app outside a web area runs", typeAt, at: textField, gives: .verdict(.run)),
         RiskRow("a type at a focused field in the pointed app outside a web area runs", .type(text: "Thanks!", control: nil),
                 at: textField, gives: .verdict(.run)),
@@ -469,7 +506,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     static let pageGrant = "Approve lets Wield click, scroll, and press keys on this page until the task ends."
 
     static func pageAsk(_ host: String, grants page: String) -> RiskRow.Expected {
-        .verdict(.ask(reason: "The web page at \(host) can see each click, scroll, and key. \(pageGrant)", grantsPage: page))
+        .verdict(.ask(reason: "The web page at \(host) can see each click, scroll, and key. \(pageGrant)", grants: .page(page)))
     }
 
     static let unnamedPageAsk = RiskRow.Expected.verdict(.ask(
@@ -531,7 +568,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 approvedPages: [pageOne], gives: webAsk("Q3 plan")),
         RiskRow("a click on a page with no host asks and grants that page", click, at: webKey("file:///Users/ana/page.html"),
                 gives: .verdict(.ask(
-                    reason: "This web page can see each click, scroll, and key. \(pageGrant)", grantsPage: "file:///Users/ana/page.html"
+                    reason: "This web page can see each click, scroll, and key. \(pageGrant)", grants: .page("file:///Users/ana/page.html")
                 ))),
         RiskRow("the ask cuts a long host to 48 characters", click, at: webKey("https://\(longHost)/"),
                 gives: pageAsk(TextFlattening.snippet(longHost, limit: PointControl.labelLimit), grants: "https://\(longHost)/")),
@@ -570,7 +607,8 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         let verdict = StepRisk.verdict(
             for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked,
             typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held,
-            pointedPID: row.pointed, approvedWebFields: loop.approvedWebFields, approvedPages: row.approvedPages
+            pointedPID: row.pointed, approvedWebFields: loop.approvedWebFields + row.approvedFields.compactMap(\.webField),
+            approvedPages: row.approvedPages
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }

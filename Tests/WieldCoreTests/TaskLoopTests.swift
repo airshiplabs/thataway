@@ -368,28 +368,67 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
         #expect(TaskLoop().approvedWebFields.isEmpty)
     }
 
-    @Test func eachTextStepIntoAWebFieldKeepsThatField() {
+    /// The verdict Wield gives a text step at the target in the pointed app, given the loop's approvals.
+    static func verdict(_ loop: TaskLoop, entering step: ActionStep, at target: StepTarget, marked: Bool = false) -> StepRisk.Verdict {
+        StepRisk.verdict(
+            for: step, target: target, ownPID: 77, markedByModel: marked, typedSinceButton: loop.typedSinceButton,
+            heldShortcuts: [], pointedPID: 501, approvedWebFields: loop.approvedWebFields, approvedPages: loop.approvedPages
+        )
+    }
+
+    @Test func aTextStepThatRanIntoAWebFieldApprovesNoField() {
         var loop = TaskLoop()
         loop.stepTaken(.typeAt(text: "a", at: Self.point), target: Self.search)
         loop.stepTaken(.type(text: "b", control: nil), target: Self.field("Comment", inWebArea: true))
         loop.stepTaken(.replace(text: "c"), target: Self.field("Body", inWebArea: true))
-        #expect(loop.approvedWebFields == [Self.search, Self.field("Comment", inWebArea: true), Self.field("Body", inWebArea: true)])
-    }
-
-    @Test func aFieldIsKeptOnce() {
-        var loop = TaskLoop()
-        loop.stepTaken(.typeAt(text: "a", at: Self.point), target: Self.search)
-        loop.stepTaken(.typeAt(text: "b", at: Self.point), target: Self.search)
-        #expect(loop.approvedWebFields == [Self.search])
-    }
-
-    @Test func aFieldOutsideAWebAreaOrAStepThatTypesNothingKeepsNoField() {
-        var loop = TaskLoop()
-        loop.stepTaken(.typeAt(text: "a", at: Self.point), target: Self.field("Title", inWebArea: false))
-        loop.stepTaken(.click(at: Self.point), target: Self.search)
-        loop.stepTaken(.key(.tab, modifiers: []), target: Self.search)
-        loop.stepTaken(.type(text: "b", control: nil), target: nil)
         #expect(loop.approvedWebFields.isEmpty)
+        #expect(Self.verdict(loop, entering: .typeAt(text: "d", at: Self.point), at: Self.search) != .run)
+    }
+
+    @Test func approvingAFieldAskApprovesThatFieldForLaterText() throws {
+        var loop = TaskLoop()
+        let asked = Self.verdict(loop, entering: .typeAt(text: "a", at: Self.point), at: Self.search)
+        loop.approvedAsk(asked)
+        #expect(loop.approvedWebFields == [try #require(Self.search.webField)])
+        #expect(Self.verdict(loop, entering: .type(text: "b", control: nil), at: Self.search) == .run)
+    }
+
+    @Test func aFieldIsKeptOnce() throws {
+        var loop = TaskLoop()
+        let asked = Self.verdict(loop, entering: .typeAt(text: "a", at: Self.point), at: Self.search)
+        loop.approvedAsk(asked)
+        loop.approvedAsk(asked)
+        #expect(loop.approvedWebFields == [try #require(Self.search.webField)])
+    }
+
+    @Test func approvingAnotherAskOnAWebFieldApprovesNoField() {
+        var loop = TaskLoop()
+        let asked = Self.verdict(loop, entering: .typeAt(text: "a\n", at: Self.point), at: Self.search)
+        #expect(asked == .ask(reason: "The text ends a line, which can send or submit."))
+        loop.approvedAsk(asked)
+        #expect(loop.approvedWebFields.isEmpty)
+    }
+
+    @Test func approvingAMarkedTextStepApprovesNoField() {
+        var loop = TaskLoop()
+        loop.approvedAsk(Self.verdict(loop, entering: .typeAt(text: "a", at: Self.point), at: Self.search, marked: true))
+        #expect(loop.approvedWebFields.isEmpty)
+    }
+
+    @Test func approvingAFieldAskOnAPageWithNoAddressApprovesNothing() {
+        var loop = TaskLoop()
+        let onNoPage = StepTarget(
+            appPID: 501, appName: "Safari", kind: .textField, label: "Search", isSecure: false, takesText: true,
+            frame: CGRect(x: 10, y: 10, width: 200, height: 24), place: .web(page: nil)
+        )
+        loop.approvedAsk(Self.verdict(loop, entering: .typeAt(text: "a", at: Self.point), at: onNoPage))
+        #expect(loop.approvedWebFields.isEmpty)
+        #expect(Self.verdict(loop, entering: .typeAt(text: "a", at: Self.point), at: onNoPage) != .run)
+    }
+
+    @Test func aFieldOutsideAWebAreaNeedsNoApproval() {
+        let loop = TaskLoop()
+        #expect(Self.verdict(loop, entering: .typeAt(text: "a", at: Self.point), at: Self.field("Title", inWebArea: false)) == .run)
     }
 
     static let page = "https://shop.example.com/cart"

@@ -22,9 +22,9 @@ public struct TaskLoop: Sendable, Equatable {
     /// True after Wield put text into a field, until a button click. The next button click
     /// then asks, because that is how a form gets submitted.
     public private(set) var typedSinceButton = false
-    /// The web fields Wield entered text into in this task. The first step into a web field
-    /// asks, so each one here holds an approval, and later steps into it run.
-    public private(set) var approvedWebFields: [StepTarget] = []
+    /// The web fields whose field ask the user approved in this task. Later text into them
+    /// runs with no field ask.
+    public private(set) var approvedWebFields: [WebField] = []
     /// The web pages whose page ask the user approved in this task. Later clicks, scrolls, and
     /// keys on them run with no page ask.
     public private(set) var approvedPages: Set<String> = []
@@ -78,12 +78,9 @@ public struct TaskLoop: Sendable, Equatable {
         }
     }
 
-    /// Counts a step that started, and keeps the typed-then-button flag and the approved web fields.
+    /// Counts a step that started, and keeps the typed-then-button flag.
     public mutating func stepTaken(_ step: ActionStep, target: StepTarget?) {
         stepsTaken += 1
-        if step.enteredText != nil, let target, target.inWebArea, !approvedWebFields.contains(target) {
-            approvedWebFields.append(target)
-        }
         switch step {
         case .replace, .type, .typeAt:
             typedSinceButton = true
@@ -107,9 +104,17 @@ public struct TaskLoop: Sendable, Equatable {
     }
 
     /// The user approved a step that asked with `verdict`. Only Approve on a page ask approves
-    /// its page, for the rest of the task. Any other ask covers its own step only.
+    /// its page, and only Approve on a field ask approves its field, for the rest of the task.
+    /// Any other ask covers its own step only.
     public mutating func approvedAsk(_ verdict: StepRisk.Verdict) {
-        if case let .ask(_, page?) = verdict { approvedPages.insert(page) }
+        switch verdict {
+        case let .ask(_, .page(page)?):
+            approvedPages.insert(page)
+        case let .ask(_, .field(field)?) where !approvedWebFields.contains(field):
+            approvedWebFields.append(field)
+        case .ask, .run, .refuse:
+            break
+        }
     }
 
     /// Rule B, from acting. The first match wins. `finishesTask` is true only when the plan
