@@ -68,6 +68,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Approve covers that one field for the rest of the task. Wield also asks
   before it types into an app other than the one you pointed at. The ask
   shows the text and the field.
+- Wield asks before the first click, scroll, or key on each web page in a
+  task, because the page sees each one. The ask names the page, and Approve
+  lets Wield click, scroll, and press keys on that page until the task ends.
+  Another page asks again. The ask before typing into a web field now says
+  that Approve also covers later text into that field.
 
 ### Fixed
 

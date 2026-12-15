@@ -74,7 +74,12 @@ Screen Recording, because it has no text.
    shows only the app you pointed at, and asks the model again, until the
    model replies with no steps. When that app has no window on the screen, the
    task ends. Before any step in another app, such as a click on a window the
-   model was not shown, the card asks first. Without
+   model was not shown, the card asks first. Before the first click, scroll,
+   or key on each web page in a task, the card also asks, because the page
+   sees each one. Approve on that ask lets Wield click, scroll, and press keys
+   on that page until the task ends. Another page, or the same tab at another
+   address, asks again. A page whose address Wield cannot read asks before
+   every step. Without
    Screen Recording, or on a connection that sends no pictures, Wield stops
    after the first batch. A line under the chat says what Wield is doing and
    how many steps it took. Esc in any app stops the task.
@@ -89,7 +94,8 @@ Screen Recording, because it has no text.
    Wield typed asks first, because that is how a form gets submitted. Wield
    also asks before it types into a web page field for the first time in a
    task, because the page can read the text as it is typed. Approve covers
-   that field for the rest of the task. It asks before typing into an app
+   that field for the rest of the task. Approving a page's clicks does not
+   cover typing into its fields. It asks before typing into an app
    other than the one you pointed at, every time.
 
 ## Connections
@@ -169,6 +175,12 @@ graph TD
   A web page can read a field as it is typed, with no button click. Approving
   that first step also lets later steps type into the same field until the
   task ends.
+- Wield asks before the first click, scroll, or key on each web page in a
+  task. `StepRisk` names a page by the address of the nearest `AXWebArea`,
+  without the fragment, and only Approve on that ask adds the page to the
+  task's approved pages. An approved page still gets every other ask, such
+  as Send or a click after typing. A page whose address Wield cannot read is
+  never approved.
 - Every picture Wield sends shows only the windows of the app you pointed at.
   `Screenshotter` lists that app's windows and captures only those, so the
   model never sees a notification or another app's window. Because the model
@@ -270,9 +282,11 @@ has not been measured yet.
 - The model sees every window of the app you pointed at, not only the window
   you pointed at. Text in another window of that app, such as another tab or
   window of the same browser, reaches the model.
-- A page in the app you pointed at can still steer the model. Text on the page
-  can tell it to click buttons on that page that have no word such as Send or
-  Delete, and those clicks run with no ask.
+- After you approve a web page, that page can still steer clicks, scrolls,
+  and keys on it that need no other ask, such as a button with no word like
+  Send or Delete. The page sees each one, so it can learn from them what the
+  model sees in the windows of the app you pointed at, including other tabs
+  and windows of the same browser.
 
 ## Status
 

@@ -15,8 +15,17 @@ public struct StepTarget: Sendable, Equatable {
     /// The control's frame when `kind` is set, else the hit element's. Nil with no element.
     public let frame: CGRect?
     /// The element or one of its parents is a web area (`AXWebArea`): a page in a browser, a web
-    /// view, or an Electron window. The page can read a field there on every input event.
+    /// view, or an Electron window. The page can read a field there on every input event. True
+    /// also when Wield could not read far enough up to tell.
     public let inWebArea: Bool
+    /// The address of the nearest web area's page, from `page(from:)`. A frame with its own web
+    /// area is its own page. Nil outside a web area, or when Wield could not read the address.
+    public let webPage: String?
+
+    /// A page's address with no fragment, so a jump to an anchor stays on the same page.
+    public static func page(from url: URL) -> String {
+        String(url.absoluteString.prefix { $0 != "#" })
+    }
 
     public init(
         appPID: Int32,
@@ -26,7 +35,8 @@ public struct StepTarget: Sendable, Equatable {
         isSecure: Bool,
         takesText: Bool,
         frame: CGRect?,
-        inWebArea: Bool = false
+        inWebArea: Bool = false,
+        webPage: String? = nil
     ) {
         self.appPID = appPID
         self.appName = appName
@@ -36,6 +46,7 @@ public struct StepTarget: Sendable, Equatable {
         self.takesText = takesText
         self.frame = frame
         self.inWebArea = inWebArea
+        self.webPage = webPage
     }
 }
 
@@ -45,7 +56,7 @@ public struct StepTarget: Sendable, Equatable {
 public enum StepRisk {
     public enum Verdict: Sendable, Equatable {
         case run
-        case ask(reason: String)
+        case ask(reason: String, grantsPage: String? = nil)
         case refuse(reason: String, check: String)
     }
 
@@ -66,9 +77,24 @@ public enum StepRisk {
     /// refused whatever the model marked and whatever the user approved. In the app this is a
     /// second guard: capture gives Wield's own windows no targets, and a step at a point there
     /// pauses before the gate. `pointedPID` is the app the user pointed at, the only app whose
-    /// windows the model's screenshot shows, and `approvedWebFields` the web fields the user
-    /// approved typing into in this task.
+    /// windows the model's screenshot shows, `approvedWebFields` the web fields the user
+    /// approved typing into in this task, and `approvedPages` the web pages whose page ask the
+    /// user approved in this task.
     public static func verdict(
+        for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
+        heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget],
+        approvedPages: Set<String>
+    ) -> Verdict {
+        let verdict = verdict(
+            for: step, target: target, ownPID: ownPID, markedByModel: markedByModel, typedSinceButton: typedSinceButton,
+            heldShortcuts: heldShortcuts, pointedPID: pointedPID, approvedWebFields: approvedWebFields
+        )
+        guard verdict == .run, let ask = pageAsk(for: step, target: target, approvedPages: approvedPages) else { return verdict }
+        return ask
+    }
+
+    /// Rules 1 to 6.
+    private static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [StepTarget]
     ) -> Verdict {
@@ -125,9 +151,42 @@ public enum StepRisk {
             return .ask(reason: "\(target.appName) is not the app you pointed at, and it can read \"\(shown)\" as soon as Wield enters it.")
         }
         if target.inWebArea, !approvedWebFields.contains(target) {
-            return .ask(reason: "The field is in a web page, and the page can read \"\(shown)\" as soon as Wield enters it.")
+            return .ask(reason: """
+                The field is in a web page, and the page can read "\(shown)" as soon as Wield enters it. \
+                Approve also covers later text into this field until the task ends.
+                """)
         }
         return nil
+    }
+
+    /// Rule 7, after every other rule: a web page sees each click, scroll, and key on it, and
+    /// can learn from them what the model sees. So in a task, the first such step on each page
+    /// asks, and only Approve on this ask lets later ones on the page run. A page whose address
+    /// Wield cannot read is never approved, so each step there asks.
+    private static func pageAsk(for step: ActionStep, target: StepTarget?, approvedPages: Set<String>) -> Verdict? {
+        switch step {
+        case .click, .press, .scroll, .key: break
+        case .look, .replace, .type, .typeAt: return nil
+        }
+        guard let target, target.inWebArea else { return nil }
+        guard let page = approvable(target.webPage) else {
+            return .ask(reason: "Wield cannot read this web page's address, and \(pageSees) Approve covers only this step.")
+        }
+        if approvedPages.contains(page) { return nil }
+        let named = URL(string: page)?.host().map { "The web page at \(TextFlattening.snippet($0, limit: PointControl.labelLimit))" }
+        return .ask(
+            reason: "\(named ?? "This web page") can see each click, scroll, and key. \(pageGrant)", grantsPage: page
+        )
+    }
+
+    private static let pageSees = "the page can see each click, scroll, and key."
+    static let pageGrant = "Approve lets Wield click, scroll, and press keys on this page until the task ends."
+
+    /// The page an approval can name: an address with a scheme other than `about`. Every
+    /// `about:blank` and `about:srcdoc` frame has the same address, whatever page holds it.
+    private static func approvable(_ page: String?) -> String? {
+        guard let page, let scheme = URL(string: page)?.scheme, scheme.lowercased() != "about" else { return nil }
+        return page
     }
 
     /// Rule 5b: the model's screenshot shows only the windows of the app the user pointed at.

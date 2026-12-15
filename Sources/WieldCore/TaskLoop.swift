@@ -25,6 +25,9 @@ public struct TaskLoop: Sendable, Equatable {
     /// The web fields Wield entered text into in this task. The first step into a web field
     /// asks, so each one here holds an approval, and later steps into it run.
     public private(set) var approvedWebFields: [StepTarget] = []
+    /// The web pages whose page ask the user approved in this task. Later clicks, scrolls, and
+    /// keys on them run with no page ask.
+    public private(set) var approvedPages: Set<String> = []
 
     /// Starts acting, or paused when the user's input came while the first reply streamed.
     public init(heldInput: Pause? = nil) {
@@ -101,6 +104,12 @@ public struct TaskLoop: Sendable, Equatable {
     /// Asking to acting: the user approved the step Wield asked about.
     public mutating func approved() {
         if phase == .asking { phase = .acting }
+    }
+
+    /// The user approved a step that asked with `verdict`. Only Approve on a page ask approves
+    /// its page, for the rest of the task. Any other ask covers its own step only.
+    public mutating func approvedAsk(_ verdict: StepRisk.Verdict) {
+        if case let .ask(_, page?) = verdict { approvedPages.insert(page) }
     }
 
     /// Rule B, from acting. The first match wins. `finishesTask` is true only when the plan

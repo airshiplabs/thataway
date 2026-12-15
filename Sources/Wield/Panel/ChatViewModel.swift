@@ -553,12 +553,16 @@ final class ChatViewModel {
             for: step, target: target, ownPID: ProcessInfo.processInfo.processIdentifier,
             markedByModel: run.markedByModel.contains(index),
             typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: HotKeyCenter.shared.heldChords,
-            pointedPID: capture?.pointedPID, approvedWebFields: loop?.approvedWebFields ?? []
+            pointedPID: capture?.pointedPID, approvedWebFields: loop?.approvedWebFields ?? [],
+            approvedPages: loop?.approvedPages ?? []
         )
         switch verdict {
         case .run: return .go
-        case .ask where approved: return .go
-        case let .ask(reason): return .halt(.ask(reason: reason, target: target))
+        case .ask where approved:
+            // The grant comes from the ask the user approved, never from the step having run.
+            loop?.approvedAsk(verdict)
+            return .go
+        case let .ask(reason, _): return .halt(.ask(reason: reason, target: target))
         case let .refuse(reason, check): return .fail(reason: reason, check: check)
         }
     }

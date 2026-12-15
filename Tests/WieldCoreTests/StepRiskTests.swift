@@ -19,7 +19,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
             case let .verdict(expected):
                 return verdict == expected
             case let .asks(suffix):
-                guard case let .ask(reason) = verdict else { return false }
+                guard case let .ask(reason, _) = verdict else { return false }
                 return reason.hasSuffix(suffix)
             }
         }
@@ -40,11 +40,14 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     let held: Set<KeyChord>
     /// The app the user pointed at when the task started, nil for none.
     let pointed: Int32?
+    /// The web pages the user approved earlier in the task.
+    let approvedPages: Set<String>
     let expected: Expected
 
     init(
         _ testDescription: String, _ step: ActionStep, at target: StepTarget?, marked: Bool = false,
-        after before: [Taken] = [], held: Set<KeyChord> = [], pointed: Int32? = StepRiskTests.mailPID, gives expected: Expected
+        after before: [Taken] = [], held: Set<KeyChord> = [], pointed: Int32? = StepRiskTests.mailPID,
+        approvedPages: Set<String> = [], gives expected: Expected
     ) {
         self.testDescription = testDescription
         self.step = step
@@ -53,6 +56,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         self.before = before
         self.held = held
         self.pointed = pointed
+        self.approvedPages = approvedPages
         self.expected = expected
     }
 
@@ -248,10 +252,12 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     ]
 
     /// A field in a web page, which the page can read on every input event, with no button click.
-    static func web(_ label: String, appPID: Int32 = mailPID, appName: String = "Mail", frame: CGRect = spot) -> StepTarget {
+    static func web(
+        _ label: String, appPID: Int32 = mailPID, appName: String = "Mail", frame: CGRect = spot, page: String? = pageOne
+    ) -> StepTarget {
         StepTarget(
             appPID: appPID, appName: appName, kind: .textField, label: label, isSecure: false, takesText: true, frame: frame,
-            inWebArea: true
+            inWebArea: true, webPage: page
         )
     }
 
@@ -270,7 +276,10 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     }
 
     static func webAsk(_ text: String) -> RiskRow.Expected {
-        .verdict(.ask(reason: "The field is in a web page, and the page can read \"\(text)\" as soon as Wield enters it."))
+        .verdict(.ask(reason: """
+            The field is in a web page, and the page can read "\(text)" as soon as Wield enters it. \
+            Approve also covers later text into this field until the task ends.
+            """))
     }
 
     static let longText = "The code is 481 516 and the account email is ana@example.com, sent from Mail."
@@ -307,13 +316,16 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("after a typeAt into a web field, a typeAt into the same field moved by a point asks", typeAt,
                 at: web("Search", frame: spot.offsetBy(dx: 0, dy: 1)),
                 after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
+        RiskRow("after a typeAt into a web field, a typeAt into the same field on another page asks", typeAt,
+                at: web("Search", page: pageTwo), after: [RiskRow.Taken(step: typeAt, target: webSearch)], gives: webAsk("Q3 plan")),
         RiskRow("after a typeAt into a web field, a line break into the same field still asks", .typeAt(text: "Hi\n", at: point),
                 at: webSearch, after: [RiskRow.Taken(step: typeAt, target: webSearch)],
                 gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
         RiskRow("a typeAt into a field in the pointed app outside a web area runs", typeAt, at: textField, gives: .verdict(.run)),
         RiskRow("a type at a focused field in the pointed app outside a web area runs", .type(text: "Thanks!", control: nil),
                 at: textField, gives: .verdict(.run)),
-        RiskRow("a click on a web field runs, because it types nothing", click, at: webSearch, gives: .verdict(.run)),
+        RiskRow("on an approved page, a click on a web field runs, because it types nothing", click, at: webSearch,
+                approvedPages: [pageOne], gives: .verdict(.run)),
         RiskRow("a click on the button Next in another app asks, though its label has no list word", click,
                 at: control(.button, "Next"), pointed: 502, gives: .verdict(.ask(reason: notShownAsk("Mail")))),
         RiskRow("a typeAt at a password field in a web page is refused, not asked", typeAt,
@@ -360,10 +372,8 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("with no app pointed at, a scroll asks", .scroll(at: point, lines: 5), at: textArea, pointed: nil,
                 gives: .verdict(.ask(reason: notShownAsk("Mail")))),
         RiskRow("a click on the button Next in the pointed app runs", click, at: next, gives: .verdict(.run)),
-        RiskRow("a click on a web digit key in the pointed app runs", click,
-                at: StepTarget(appPID: mailPID, appName: "Mail", kind: .button, label: "4", isSecure: false, takesText: false,
-                               frame: spot, inWebArea: true),
-                gives: .verdict(.run)),
+        RiskRow("on an approved page, a click on a web digit key in the pointed app runs", click,
+                at: webKey(pageOne), approvedPages: [pageOne], gives: .verdict(.run)),
         RiskRow("a scroll in the pointed app runs", .scroll(at: point, lines: 5), at: textArea, gives: .verdict(.run)),
         RiskRow("a typeAt into a text field in the pointed app runs", typeAt, at: textArea, gives: .verdict(.run)),
         RiskRow("a tab while the pointed app has the keyboard runs", .key(.tab, modifiers: []), at: textArea, gives: .verdict(.run)),
@@ -378,13 +388,121 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         theFirstMatchingRuleDecidesEachStep(row)
     }
 
+    static let pageOne = "https://mail.example.com/inbox"
+    static let pageTwo = "https://keypad.example.net/pay"
+
+    /// A digit key on a web page: a click there has no list word, and the page sees it.
+    static func webKey(_ page: String?) -> StepTarget {
+        StepTarget(
+            appPID: mailPID, appName: "Mail", kind: .button, label: "4", isSecure: false, takesText: false, frame: spot,
+            inWebArea: true, webPage: page
+        )
+    }
+
+    static func webButton(_ label: String, on page: String?) -> StepTarget {
+        StepTarget(
+            appPID: mailPID, appName: "Mail", kind: .button, label: label, isSecure: false, takesText: false, frame: spot,
+            inWebArea: true, webPage: page
+        )
+    }
+
+    static let pageGrant = "Approve lets Wield click, scroll, and press keys on this page until the task ends."
+
+    static func pageAsk(_ host: String, grants page: String) -> RiskRow.Expected {
+        .verdict(.ask(reason: "The web page at \(host) can see each click, scroll, and key. \(pageGrant)", grantsPage: page))
+    }
+
+    static let unnamedPageAsk = RiskRow.Expected.verdict(.ask(
+        reason: "Wield cannot read this web page's address, and the page can see each click, scroll, and key. Approve covers only this step."
+    ))
+
+    static let scroll = ActionStep.scroll(at: point, lines: 5)
+    static let tab = ActionStep.key(.tab, modifiers: [])
+    static let longHost = "a-very-long-host-name-that-a-page-could-pick-to-fill-the-ask.example.com"
+
+    /// A page sees every click, scroll, and key on it, so the first one on each page in a task
+    /// asks. Approve on that ask covers the page; no other ask, mark, or text does.
+    static let webPageRows: [RiskRow] = [
+        RiskRow("a click on an unapproved page asks and names its host", click, at: webKey(pageOne),
+                gives: pageAsk("mail.example.com", grants: pageOne)),
+        RiskRow("a press on an unapproved page asks", .press(control: 1), at: webKey(pageOne),
+                gives: pageAsk("mail.example.com", grants: pageOne)),
+        RiskRow("a scroll on an unapproved page asks", scroll, at: webKey(pageOne),
+                gives: pageAsk("mail.example.com", grants: pageOne)),
+        RiskRow("a tab while a field of an unapproved page has the keyboard asks", tab, at: webSearch,
+                gives: pageAsk("mail.example.com", grants: pageOne)),
+        RiskRow("a down arrow on an unapproved page asks", .key(.down, modifiers: []), at: webSearch,
+                gives: pageAsk("mail.example.com", grants: pageOne)),
+        RiskRow("a look on an unapproved page runs", .look, at: webKey(pageOne), gives: .verdict(.run)),
+        RiskRow("a click on an approved page runs", click, at: webKey(pageOne), approvedPages: [pageOne], gives: .verdict(.run)),
+        RiskRow("a press on an approved page runs", .press(control: 1), at: webKey(pageOne), approvedPages: [pageOne],
+                gives: .verdict(.run)),
+        RiskRow("a scroll on an approved page runs", scroll, at: webKey(pageOne), approvedPages: [pageOne], gives: .verdict(.run)),
+        RiskRow("a tab on an approved page runs", tab, at: webSearch, approvedPages: [pageOne], gives: .verdict(.run)),
+        RiskRow("a click on a second page asks though the first is approved", click, at: webKey(pageTwo),
+                approvedPages: [pageOne], gives: pageAsk("keypad.example.net", grants: pageTwo)),
+        RiskRow("a scroll on a second page asks though the first is approved", scroll, at: webKey(pageTwo),
+                approvedPages: [pageOne], gives: pageAsk("keypad.example.net", grants: pageTwo)),
+        RiskRow("a click on a page whose address Wield cannot read asks, after any approval", click, at: webKey(nil),
+                approvedPages: [pageOne, pageTwo], gives: unnamedPageAsk),
+        RiskRow("a scroll on an empty address asks, though an empty address was approved", scroll, at: webKey(""),
+                approvedPages: [""], gives: unnamedPageAsk),
+        RiskRow("a key on about:blank asks, though about:blank was approved", tab, at: web("Search", page: "about:blank"),
+                approvedPages: ["about:blank"], gives: unnamedPageAsk),
+        RiskRow("a click in an about:srcdoc frame asks, though about:srcdoc was approved", click, at: webKey("about:srcdoc"),
+                approvedPages: ["about:srcdoc"], gives: unnamedPageAsk),
+        RiskRow("on an approved page, a click on the button Send still asks as a send", click,
+                at: webButton("Send", on: pageOne), approvedPages: [pageOne],
+                gives: .verdict(.ask(reason: "The button \"Send\" can send or submit something."))),
+        RiskRow("on an unapproved page, the button Send asks as a send and grants no page", click,
+                at: webButton("Send", on: pageOne),
+                gives: .verdict(.ask(reason: "The button \"Send\" can send or submit something."))),
+        RiskRow("on an approved page, a button click after Wield typed still asks", click, at: webButton("Next", on: pageOne),
+                after: [RiskRow.Taken(step: typeAt, target: webSearch)], approvedPages: [pageOne],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("on an approved page, a return key still asks as a key that can send", .key(.return, modifiers: []),
+                at: webSearch, approvedPages: [pageOne], gives: .asks(endingWith: keyAsk)),
+        RiskRow("on an unapproved page, a click the model marked asks with the model's reason and grants no page", click,
+                at: webKey(pageOne), marked: true,
+                gives: .verdict(.ask(reason: "The model says this step sends, deletes, buys, or submits."))),
+        RiskRow("on an approved page, the first typeAt into a field still asks as a web field", typeAt, at: webSearch,
+                approvedPages: [pageOne], gives: webAsk("Q3 plan")),
+        RiskRow("a click on a page with no host asks and grants that page", click, at: webKey("file:///Users/ana/page.html"),
+                gives: .verdict(.ask(
+                    reason: "This web page can see each click, scroll, and key. \(pageGrant)", grantsPage: "file:///Users/ana/page.html"
+                ))),
+        RiskRow("the ask cuts a long host to 48 characters", click, at: webKey("https://\(longHost)/"),
+                gives: pageAsk(TextFlattening.snippet(longHost, limit: PointControl.labelLimit), grants: "https://\(longHost)/")),
+        RiskRow("a click on the button Next outside a web area runs", click, at: next, gives: .verdict(.run)),
+        RiskRow("a scroll outside a web area runs", scroll, at: textArea, gives: .verdict(.run)),
+        RiskRow("a tab outside a web area runs", tab, at: textArea, gives: .verdict(.run)),
+        RiskRow("a click on another app's page asks as another app", click,
+                at: StepTarget(appPID: 502, appName: "Messages", kind: .button, label: "4", isSecure: false, takesText: false,
+                               frame: spot, inWebArea: true, webPage: pageOne),
+                approvedPages: [pageOne], gives: .verdict(.ask(reason: notShownAsk("Messages")))),
+    ]
+
+    @Test(arguments: webPageRows)
+    func theFirstClickScrollOrKeyOnEachWebPageAsks(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
+
+    @Test func aPageIsItsAddressWithoutTheFragment() throws {
+        let url = try #require(URL(string: "https://mail.example.com/inbox?folder=2#message-7"))
+        #expect(StepTarget.page(from: url) == "https://mail.example.com/inbox?folder=2")
+    }
+
+    @Test func aTargetOnAnotherPageIsAnotherTarget() {
+        #expect(Self.web("Search", page: Self.pageOne) != Self.web("Search", page: Self.pageTwo))
+    }
+
     @Test(arguments: pointerAndAccessibilityRows + typeAtRows + keyAndScrollRows + ownWindowRows + destinationRows)
     func theFirstMatchingRuleDecidesEachStep(_ row: RiskRow) {
         let loop = row.loopAfterTheStepsBefore()
         let verdict = StepRisk.verdict(
             for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked,
             typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held,
-            pointedPID: row.pointed, approvedWebFields: loop.approvedWebFields
+            pointedPID: row.pointed, approvedWebFields: loop.approvedWebFields, approvedPages: row.approvedPages
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }
@@ -420,7 +538,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     func typedTextThatCanActAsAKeyAsks(_ row: RiskRow) {
         let verdict = StepRisk.verdict(
             for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held,
-            pointedPID: row.pointed, approvedWebFields: []
+            pointedPID: row.pointed, approvedWebFields: [], approvedPages: []
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
     }
@@ -439,7 +557,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         for key in commandKeys {
             let verdict = StepRisk.verdict(
                 for: .typeAt(text: "hi\(key)", at: Self.point), target: Self.textArea, ownPID: Self.ownPID, markedByModel: false,
-                typedSinceButton: false, heldShortcuts: [], pointedPID: Self.mailPID, approvedWebFields: []
+                typedSinceButton: false, heldShortcuts: [], pointedPID: Self.mailPID, approvedWebFields: [], approvedPages: []
             )
             let scalars = key.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
             #expect(verdict != .run, "typing \(scalars), bound to \(bindings[key] ?? ""), runs with no ask")

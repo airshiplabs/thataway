@@ -170,6 +170,11 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   in a task, and before it types into an app other than the one pointed at.
   Approving that first step also lets later steps type into the same field
   until the task ends.
+- Wield asks before the first click, scroll, or key on each web page in a
+  task, one Approve per page per task. Only Approve on that page ask approves
+  the page. Approving another ask covers only its own step. A page whose
+  address Wield cannot read is never approved. Page approval never covers
+  typing into a field or any other ask.
 - Every picture sent to the model shows only the windows of the app the user
   pointed at. Never send a picture of the whole display. Wield asks before
   any step in another app, because the model did not see that app.

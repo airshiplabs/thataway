@@ -391,4 +391,67 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
         loop.stepTaken(.type(text: "b", control: nil), target: nil)
         #expect(loop.approvedWebFields.isEmpty)
     }
+
+    static let page = "https://shop.example.com/cart"
+
+    static func onPage(_ label: String, page: String? = page) -> StepTarget {
+        StepTarget(
+            appPID: 501, appName: "Safari", kind: .button, label: label, isSecure: false, takesText: false,
+            frame: CGRect(x: 10, y: 40, width: 80, height: 24), inWebArea: true, webPage: page
+        )
+    }
+
+    /// The verdict Wield gives a click at the target in the pointed app, given the loop's approvals.
+    static func verdict(_ loop: TaskLoop, clicking target: StepTarget) -> StepRisk.Verdict {
+        StepRisk.verdict(
+            for: .click(at: point), target: target, ownPID: 77, markedByModel: false, typedSinceButton: loop.typedSinceButton,
+            heldShortcuts: [], pointedPID: 501, approvedWebFields: loop.approvedWebFields, approvedPages: loop.approvedPages
+        )
+    }
+
+    @Test func aNewTaskHasNoApprovedPages() {
+        #expect(TaskLoop().approvedPages.isEmpty)
+    }
+
+    @Test func approvingAPageAskApprovesThatPageForLaterSteps() {
+        var loop = TaskLoop()
+        let asked = Self.verdict(loop, clicking: Self.onPage("Next"))
+        #expect(asked != .run)
+        loop.approvedAsk(asked)
+        #expect(loop.approvedPages == [Self.page])
+        #expect(Self.verdict(loop, clicking: Self.onPage("4")) == .run)
+    }
+
+    @Test func approvingAnotherAskOnThePageDoesNotApproveThePage() {
+        var loop = TaskLoop()
+        let asked = Self.verdict(loop, clicking: Self.onPage("Send"))
+        #expect(asked == .ask(reason: "The button \"Send\" can send or submit something."))
+        loop.approvedAsk(asked)
+        #expect(loop.approvedPages.isEmpty)
+        #expect(Self.verdict(loop, clicking: Self.onPage("4")) != .run)
+    }
+
+    @Test func approvingAModelMarkDoesNotApproveThePage() {
+        var loop = TaskLoop()
+        let asked = StepRisk.verdict(
+            for: .click(at: Self.point), target: Self.onPage("Next"), ownPID: 77, markedByModel: true, typedSinceButton: false,
+            heldShortcuts: [], pointedPID: 501, approvedWebFields: [], approvedPages: []
+        )
+        loop.approvedAsk(asked)
+        #expect(loop.approvedPages.isEmpty)
+    }
+
+    @Test func approvingAnAskOnAPageWithNoAddressApprovesNothing() {
+        var loop = TaskLoop()
+        loop.approvedAsk(Self.verdict(loop, clicking: Self.onPage("Next", page: nil)))
+        #expect(loop.approvedPages.isEmpty)
+        #expect(Self.verdict(loop, clicking: Self.onPage("Next", page: nil)) != .run)
+    }
+
+    @Test func aStepThatRanOnAPageDoesNotApproveIt() {
+        var loop = TaskLoop()
+        loop.stepTaken(.click(at: Self.point), target: Self.onPage("Next"))
+        loop.stepTaken(.scroll(at: Self.point, lines: 3), target: Self.onPage("Next"))
+        #expect(loop.approvedPages.isEmpty)
+    }
 }

@@ -616,14 +616,15 @@ final class ElementReader: @unchecked Sendable {
             defer { watch.stop() }
             switch step {
             case .replace:
-                // The edit field's app, for the gate's own-window rule, and its frame and whether
-                // it is in a web page, so an approved web field is that one field. Capture gives
-                // Wield's own windows no edit target, so that rule is a second guard here.
+                // The edit field's app, for the gate's own-window rule, and its frame and web page,
+                // so an approved web field is that one field. Capture gives Wield's own windows no
+                // edit target, so that rule is a second guard here.
                 return .target(targets.map { targets in
                     let field = targets.edit?.element.element
+                    let web = field.map { self.webArea(of: $0) } ?? .outside
                     return StepTarget(
                         appPID: targets.pid, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false,
-                        frame: field.flatMap { self.frame(of: $0) }, inWebArea: field.map { self.isInWebArea($0) } ?? false
+                        frame: field.flatMap { self.frame(of: $0) }, inWebArea: web.inWebArea, webPage: web.page
                     )
                 })
             case let .press(id), let .type(_, id?):
@@ -720,6 +721,7 @@ final class ElementReader: @unchecked Sendable {
             fields = readFields(of: parent).fields
         }
         let isSecure = hitFields?.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
+        let web = webArea(of: hit)
         return StepTarget(
             appPID: pid,
             appName: appName,
@@ -728,23 +730,44 @@ final class ElementReader: @unchecked Sendable {
             isSecure: isSecure,
             takesText: editableElement(from: hit).map(takesText) ?? false,
             frame: control.map { frame(of: $0.element) } ?? frame(of: hit),
-            inWebArea: isInWebArea(hit)
+            inWebArea: web.inWebArea,
+            webPage: web.page
         )
     }
 
-    /// True when the element or one of its parents is a web area. A web field sits a few
-    /// parents below its `AXWebArea`, and a page can nest it deeper. A walk that reaches
-    /// `webAreaAncestorLimit` without a window counts as inside, because Wield cannot tell.
-    private func isInWebArea(_ element: AXUIElement) -> Bool {
+    /// Where an element sits: outside any web area, or in the page of its nearest web area,
+    /// with that page's address when Wield can read it.
+    private struct WebArea {
+        let inWebArea: Bool
+        let page: String?
+        static let outside = WebArea(inWebArea: false, page: nil)
+        static let unknownPage = WebArea(inWebArea: true, page: nil)
+    }
+
+    /// Walks up from the element to the nearest web area and reads that area's `AXURL`. A web
+    /// field sits a few parents below its `AXWebArea`, and a page can nest it deeper. A frame
+    /// is a nested `AXWebArea` with its own address, so it is its own page. A walk that cannot
+    /// read a parent, or reaches `webAreaAncestorLimit`, before a window counts as inside a page
+    /// with no address, because Wield cannot tell.
+    private func webArea(of element: AXUIElement) -> WebArea {
         var current = element
         for _ in 0...Self.webAreaAncestorLimit {
             let role = string(current, kAXRoleAttribute)
-            if role == Self.webAreaRole { return true }
-            if role == kAXWindowRole || role == kAXApplicationRole { return false }
-            guard let parent = self.element(current, kAXParentAttribute) else { return false }
+            if role == Self.webAreaRole { return WebArea(inWebArea: true, page: pageAddress(of: current)) }
+            if role == kAXWindowRole || role == kAXApplicationRole { return .outside }
+            guard let parent = self.element(current, kAXParentAttribute) else { return .unknownPage }
             current = parent
         }
-        return true
+        return .unknownPage
+    }
+
+    /// The web area's address with no fragment. WebKit reports a URL; a string is taken too.
+    private func pageAddress(of webArea: AXUIElement) -> String? {
+        switch copy(webArea, kAXURLAttribute) {
+        case let url as URL: StepTarget.page(from: url)
+        case let text as String: URL(string: text).map(StepTarget.page(from:))
+        default: nil
+        }
     }
 
     /// The scanned control, read again: a change since the scan fails the step here.
@@ -758,6 +781,7 @@ final class ElementReader: @unchecked Sendable {
             return .failed(error)
         }
         let element = control.element.element
+        let web = webArea(of: element)
         return .target(StepTarget(
             appPID: targets.pid,
             appName: appName,
@@ -766,7 +790,8 @@ final class ElementReader: @unchecked Sendable {
             isSecure: false,
             takesText: takesText(element),
             frame: frame(of: element),
-            inWebArea: isInWebArea(element)
+            inWebArea: web.inWebArea,
+            webPage: web.page
         ))
     }
 

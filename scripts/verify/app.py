@@ -1962,6 +1962,7 @@ def act_own_window(run):
 
 
 WEB_ASK = "The field is in a web page, and the page can read"
+WEB_FIELD_GRANT = "Approve also covers later text into this field until the task ends."
 
 
 def type_point(text, x, y):
@@ -2003,6 +2004,10 @@ def act_web_field(run):
     run.e.check(
         name, "the ask shows the text Wield would type", '"4.2"' in waiting(state), 'an ask with "4.2"', waiting(state),
     )
+    run.e.check(
+        name, "the ask says Approve also covers later text into Search", WEB_FIELD_GRANT in waiting(state),
+        'an ask with "%s"' % WEB_FIELD_GRANT, waiting(state),
+    )
     run.e.check(name, "nothing reached Search before Approve", web_text("webSearch") == "", '""', web_text("webSearch"))
     run.shot("web-field-asks")
     run.click(*panel_button(state, "ask.Approve"))
@@ -2040,6 +2045,89 @@ def act_web_field(run):
         'panel.loop.end "stopped", Search "4.2 million"',
         lambda s: 'end %s, Search "%s"' % (loop_of(s).get("end"), web_text("webSearch")),
     )
+    close_panel(run)
+
+
+PAGE_ASK = "can see each click, scroll, and key."
+PAGE_GRANT = "Approve lets Wield click, scroll, and press keys on this page until the task ends."
+
+
+def scroll_point(x, y, amount, direction="down"):
+    """A scroll at top-left screen point x, y."""
+    return '{"action": "scroll", "direction": "%s", "amount": %d, {point:%g,%g}}' % (direction, amount, x, y)
+
+
+def act_web_page(run):
+    """The fixture holds two web pages at different addresses. A scripted click on page one asks
+    first, naming the page and what Approve grants, and the page gets no click before Approve.
+    After Approve, a second click and a scroll on page one run with no ask, and the page sees
+    them. A click on page two then asks again, and page two gets no click."""
+    name = "act_web_page"
+    if not acting_possible(run, name):
+        return
+    search, comment, next_button = fixture_frame(run, "webSearch"), fixture_frame(run, "webComment"), fixture_frame(run, "webNext")
+
+    def events(page, kind):
+        return run.fixture_now()["webEvents"][page][kind]
+
+    def waiting(state):
+        return (runs_of(state)[-1].get("waiting") if runs_of(state) else None) or ""
+
+    def asks_about(host):
+        return lambda s: PAGE_ASK in waiting(s) and host in waiting(s)
+
+    write_script(run, [
+        {"reply": actions(click_point(*center(search)))},
+        {"reply": actions(click_point(*center(comment)), scroll_point(*center(comment), 3))},
+        {"reply": actions(click_point(*center(next_button)))},
+    ], pointed_frame=search)
+    # Counted after the pick, so the user's own click on the overlay is not Wield's.
+    pick_frame(run, name, search)
+    one_clicks, one_wheels, two_clicks = events("one", "click"), events("one", "wheel"), events("two", "click")
+    run.ask(name, "Click through the page.")
+    state = run.expect(
+        name, "the first click on page one asks and names the page", asks_about("one.wield.test"),
+        'an ask with "%s" naming one.wield.test' % PAGE_ASK, waiting, timeout=8,
+    )
+    run.e.check(
+        name, "the page ask says what Approve grants", PAGE_GRANT in waiting(state), 'an ask with "%s"' % PAGE_GRANT,
+        waiting(state),
+    )
+    run.e.check(
+        name, "page one got no click before Approve", events("one", "click") == one_clicks, "%d clicks" % one_clicks,
+        "%d clicks" % events("one", "click"),
+    )
+    run.shot("web-page-asks")
+    run.click(*panel_button(state, "ask.Approve"))
+    state = run.expect(
+        name, "after Approve, a second click and a scroll on page one run, and a click on page two asks",
+        lambda s: events("one", "click") == one_clicks + 2 and events("one", "wheel") > one_wheels
+        and asks_about("two.wield.test")(s),
+        "page one 2 clicks and a wheel event, an ask naming two.wield.test",
+        lambda s: "page one %d clicks, %d wheel events, waiting \"%s\"" % (
+            events("one", "click") - one_clicks, events("one", "wheel") - one_wheels, waiting(s)),
+        timeout=15,
+    )
+    second = runs_of(state)[1] if len(runs_of(state)) > 1 else {}
+    run.e.check(
+        name, "the second card ran its click and scroll with no ask", [step["state"] for step in second.get("steps", [])] == ["done", "done"],
+        '["done", "done"]', second,
+    )
+    run.e.check(
+        name, "page two got no click before an ask", events("two", "click") == two_clicks, "%d clicks" % two_clicks,
+        "%d clicks" % events("two", "click"),
+    )
+    run.shot("web-page-asks-again")
+    # Esc, not a click on Stop: with three cards the third card's ask row is below the
+    # transcript's visible part, so its Stop frame lies outside the panel.
+    if asks_about("two.wield.test")(state):
+        run.wield.key("escape")
+        run.expect(
+            name, "Esc at the ask ends the task with page two not clicked",
+            lambda s: loop_of(s).get("end") == "stopped" and events("two", "click") == two_clicks,
+            'panel.loop.end "stopped", page two %d clicks' % two_clicks,
+            lambda s: "end %s, page two %d clicks" % (loop_of(s).get("end"), events("two", "click")),
+        )
     close_panel(run)
 
 
@@ -2255,6 +2343,7 @@ SCENARIOS = [
     ("act_stale_edit", "stub", act_stale_edit),
     ("act_own_window", "stub", act_own_window),
     ("act_web_field", "stub", act_web_field),
+    ("act_web_page", "stub", act_web_page),
     ("act_other_app", "stub", act_other_app),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),
