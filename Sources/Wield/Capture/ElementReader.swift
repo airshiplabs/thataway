@@ -682,6 +682,10 @@ final class ElementReader: @unchecked Sendable {
         }
         let verb = if case .scroll = step { "scroll" } else { "click" }
         guard second == first else {
+            Log.app.notice("""
+                pointer-reread changed=\(Self.changedFields(first, second), privacy: .public) \
+                hitTestFailed=\(windowCheckPoint != nil, privacy: .public)
+                """)
             return .fail(reason: Self.changedUnderPointer(at: point, verb: verb), check: "changed-under-pointer")
         }
         guard !Task.isCancelled else { return .cancelled }
@@ -694,6 +698,27 @@ final class ElementReader: @unchecked Sendable {
             return .fail(reason: reason, check: check)
         }
         return Task.isCancelled ? .cancelled : .same
+    }
+
+    /// The names of the fields that differ between two reads, for the log. It names no label.
+    private static func changedFields(_ first: StepTarget?, _ second: StepTarget?) -> String {
+        guard let first, let second else { return "read first=\(first != nil) second=\(second != nil)" }
+        let fields: [(String, Bool)] = [
+            ("app", first.appPID == second.appPID), ("kind", first.kind == second.kind), ("label", first.label == second.label),
+            ("secure", first.isSecure == second.isSecure), ("takesText", first.takesText == second.takesText),
+            ("frame", first.frame == second.frame), ("place", first.place == second.place),
+        ]
+        let kinds = "kind \(first.kind.map { "\($0)" } ?? "none")>\(second.kind.map { "\($0)" } ?? "none")"
+        let places = "place \(placeName(first.place))>\(placeName(second.place))"
+        return fields.filter { !$0.1 }.map(\.0).joined(separator: ",") + " " + kinds + " " + places
+    }
+
+    private static func placeName(_ place: StepTarget.Place) -> String {
+        switch place {
+        case .unread: "unread"
+        case .native: "native"
+        case .web: "web"
+        }
     }
 
     private static func changedUnderPointer(at point: CGPoint, verb: String) -> String {
