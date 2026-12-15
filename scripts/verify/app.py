@@ -1415,6 +1415,11 @@ def act_label_asks(run):
             timeout=10,
         )
         run.shot(shot)
+        steps = runs_of(state)[-1].get("steps", []) if runs_of(state) else []
+        run.e.check(
+            name, "every step before the asked one ran", [step["state"] for step in steps[:-1]] == ["done"] * (len(steps) - 1),
+            "each earlier step done", [step["state"] for step in steps],
+        )
         if reason in (waiting(state) or ""):
             run.click(*panel_button(state, "ask.Stop"))
         run.expect(
@@ -1435,22 +1440,17 @@ def act_label_asks(run):
         run.ask(name, "Click this.")
         ask_then_stop(element, reason, shot)
 
-    # Typing at a point can change a form, so the click on Fixture Button in the next turn asks.
-    # That turn's screenshot shows the whole window, which the first one, of the title field
-    # alone, does not.
+    # An arrow key can change a form, so the click on Fixture Button after it asks. The title field
+    # holds the keyboard, so the key reaches a field Wield reads. Pointing at Fixture Button keeps
+    # the click inside the screenshot and the panel below the button.
     clear_title(run)
-    title, button = fixture_frame(run, "title"), fixture_frame(run, "button")
-    write_script(run, [{"reply": actions(type_center("Ann"))}, {"reply": actions(click_point(*center(button)))}], pointed_frame=title)
-    pick_frame(run, name, title)
-    run.ask(name, "Type Ann here, then click Fixture Button.")
-    run.expect(
-        name, "the typeAt into the title field runs with no ask", lambda s: title_text(run) == "Ann", 'title "Ann"',
-        lambda s: "title %r, ask %s" % (title_text(run), waiting(s)), timeout=10,
-    )
+    button = fixture_frame(run, "button")
+    write_script(run, [{"reply": actions('{"action": "key", "key": "down"}', click_point(*center(button)))}], pointed_frame=button)
+    pick_frame(run, name, button)
+    run.ask(name, "Press the down arrow, then click this.")
     ask_then_stop(
         "button", "An earlier step in this task can change a form, so clicking this button can submit it.", "ask-form-changed",
     )
-    clear_title(run)
 
 
 def act_interrupt(run):
