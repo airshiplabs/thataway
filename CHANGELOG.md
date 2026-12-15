@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   While Wield was in front, such as with Settings open, it could open with
   no text box ready, and the keys you typed were lost.
 - Wield never acts on its own windows. You can point at Settings and ask
-  about it, but Wield refuses an edit, typing, or a press there before it
-  runs, so a step can no longer change a connection's command or URL. A
-  click or scroll there still pauses the task.
+  about it, but Wield refuses an edit, a press, or typing into a control
+  there before it runs, so a step can no longer change a connection's
+  command or URL. A click, typing at a point, or a scroll there pauses the
+  task instead.

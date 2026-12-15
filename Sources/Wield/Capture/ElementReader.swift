@@ -610,7 +610,8 @@ final class ElementReader: @unchecked Sendable {
             defer { watch.stop() }
             switch step {
             case .replace:
-                // The edit field's app, so the gate can refuse a write into Wield's own window.
+                // The edit field's app, for the gate's own-window rule. Capture gives Wield's own
+                // windows no edit target, so that rule is a second guard here.
                 return .target(targets.map { Self.noElement(pid: $0.pid, appName: appName) })
             case let .press(id), let .type(_, id?):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }

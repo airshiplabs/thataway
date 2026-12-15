@@ -58,7 +58,9 @@ public enum StepRisk {
     static let unknownEffect = "Wield cannot tell what this does."
 
     /// The first rule that matches decides. A step whose target is in Wield's own process is
-    /// refused whatever the model marked and whatever the user approved.
+    /// refused whatever the model marked and whatever the user approved. In the app this is a
+    /// second guard: capture gives Wield's own windows no targets, and a step at a point there
+    /// pauses before the gate.
     public static func verdict(
         for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>
