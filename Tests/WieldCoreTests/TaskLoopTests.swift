@@ -400,7 +400,7 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
     /// The verdict Wield gives a text step at the target in the pointed app, given the loop's approvals.
     static func verdict(_ loop: TaskLoop, entering step: ActionStep, at target: StepTarget, marked: Bool = false) -> StepRisk.Verdict {
         StepRisk.verdict(
-            for: step, target: target, ownPID: 77, markedByModel: marked, typedSinceButton: loop.typedSinceButton,
+            for: step, target: target, ownPID: 77, markedByModel: marked, formChangedThisTask: loop.formChangedThisTask,
             heldShortcuts: [], pointedPID: 501, approvedWebFields: loop.approvedWebFields, approvedPages: loop.approvedPages
         )
     }
@@ -472,7 +472,7 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
     /// The verdict Wield gives a click at the target in the pointed app, given the loop's approvals.
     static func verdict(_ loop: TaskLoop, clicking target: StepTarget) -> StepRisk.Verdict {
         StepRisk.verdict(
-            for: .click(at: point), target: target, ownPID: 77, markedByModel: false, typedSinceButton: loop.typedSinceButton,
+            for: .click(at: point), target: target, ownPID: 77, markedByModel: false, formChangedThisTask: loop.formChangedThisTask,
             heldShortcuts: [], pointedPID: 501, approvedWebFields: loop.approvedWebFields, approvedPages: loop.approvedPages
         )
     }
@@ -502,7 +502,7 @@ struct ContinueRow: Sendable, CustomTestStringConvertible {
     @Test func approvingAModelMarkDoesNotApproveThePage() {
         var loop = TaskLoop()
         let asked = StepRisk.verdict(
-            for: .click(at: Self.point), target: Self.onPage("Next"), ownPID: 77, markedByModel: true, typedSinceButton: false,
+            for: .click(at: Self.point), target: Self.onPage("Next"), ownPID: 77, markedByModel: true, formChangedThisTask: false,
             heldShortcuts: [], pointedPID: 501, approvedWebFields: [], approvedPages: []
         )
         loop.approvedAsk(asked)

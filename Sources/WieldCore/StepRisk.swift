@@ -197,7 +197,7 @@ public enum StepRisk {
     /// approved typing into in this task, and `approvedPages` the web pages whose page ask the
     /// user approved in this task.
     public static func verdict(
-        for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, typedSinceButton: Bool,
+        for step: ActionStep, target: StepTarget?, ownPID: Int32, markedByModel: Bool, formChangedThisTask: Bool,
         heldShortcuts: Set<KeyChord>, pointedPID: Int32?, approvedWebFields: [WebField],
         approvedPages: Set<String>
     ) -> Verdict {
@@ -210,7 +210,7 @@ public enum StepRisk {
         let asks = [
             otherAppTextAsk(for: step, target: target, pointedPID: pointedPID),
             notShownAsk(for: step, target: target, pointedPID: pointedPID),
-            stepAsk(for: step, target: target, typedSinceButton: typedSinceButton),
+            stepAsk(for: step, target: target, formChangedThisTask: formChangedThisTask),
             placeAsk(for: step, target: target, approvedWebFields: approvedWebFields, approvedPages: approvedPages),
         ].compactMap { $0 }
         // Only the last rule's asks grant, so an ask that grants is Wield's one reason, and
@@ -233,7 +233,7 @@ public enum StepRisk {
 
     /// Rule 6 and the asks that depend on the step's kind. Nil when the step itself gives
     /// Wield no reason to ask.
-    private static func stepAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Ask? {
+    private static func stepAsk(for step: ActionStep, target: StepTarget?, formChangedThisTask: Bool) -> Ask? {
         switch step {
         case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
             return Ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
@@ -251,7 +251,7 @@ public enum StepRisk {
         case .replace(text: ""):
             return Ask(reason: "It deletes the text.")
         case .click, .press:
-            return pointerAsk(for: step, target: target, typedSinceButton: typedSinceButton)
+            return pointerAsk(for: step, target: target, formChangedThisTask: formChangedThisTask)
         case .key, .replace, .type, .scroll, .look:
             return nil
         }
@@ -402,7 +402,7 @@ public enum StepRisk {
         "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
     }
 
-    private static func pointerAsk(for step: ActionStep, target: StepTarget?, typedSinceButton: Bool) -> Ask? {
+    private static func pointerAsk(for step: ActionStep, target: StepTarget?, formChangedThisTask: Bool) -> Ask? {
         guard let target, target.place != .unread else { return Ask(reason: unreadReason(for: step, target: target)) }
         if target.kind?.takesText == true || (target.kind == nil && target.takesText) { return nil }
         guard let kind = target.kind, let label = target.label, !label.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -417,8 +417,8 @@ public enum StepRisk {
         if label.contains(where: { $0.isLetter && !$0.isASCII }) {
             return Ask(reason: "The label of the \(kind.noun) \"\(shownLabel)\" has letters outside English, so Wield cannot tell what it does.")
         }
-        if (kind == .button || kind == .link) && typedSinceButton {
-            return Ask(reason: "It clicks a \(kind.noun) after Wield typed or changed a choice, which can submit a form.")
+        if (kind == .button || kind == .link) && formChangedThisTask {
+            return Ask(reason: "It clicks a \(kind.noun) after an earlier step in this task that can change a form, so the click can submit it.")
         }
         return nil
     }

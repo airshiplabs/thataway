@@ -84,10 +84,12 @@ Screen Recording, because it has no text.
    after the first batch. A line under the chat says what Wield is doing and
    how many steps it took. Esc in any app stops the task.
 8. Wield can also type at the cursor of a field, such as the reply box that a
-   click opened. Typing adds text and replaces none. A click on a button or a
-   link after Wield typed, after it clicked a checkbox, radio button, or
-   pop-up button, or after an arrow key changed a choice, asks first, because
-   that is how a form gets submitted. Wield
+   click opened. Typing adds text and replaces none. Once Wield takes a step
+   in a task that can change a form, every later click on a button or a link
+   in that task asks first, because that is how a form gets submitted. Only a
+   look, a scroll, Tab, a click or press on a button or a link, and a click
+   into a text field are known to change no form. Every other step can, such
+   as typing, a click on a checkbox or a slider, or an arrow key. Wield
    also asks before it types into a web page field for the first time in a
    task, because the page can read the text as it is typed. Approve covers
    that field for the rest of the task. Approving a page's clicks does not
@@ -185,7 +187,8 @@ graph TD
   the scroll area that holds both, so that web area names the scroll bar's
   page, and only Approve on that ask adds the page to the
   task's approved pages. An approved page still gets every other ask, such
-  as Send or a click after typing. A page whose address Wield cannot read is
+  as Send or a button click after a step that can change a form. A page
+  whose address Wield cannot read is
   never approved.
 - Every picture Wield sends shows only the windows of the app you pointed at.
   `Screenshotter` lists that app's windows and captures only those, so the

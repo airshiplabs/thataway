@@ -63,7 +63,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         self.expected = expected
     }
 
-    /// A real loop that took the steps before this one, so the row reads its typed-then-button flag.
+    /// A real loop that took the steps before this one, so the row reads its form-changed flag.
     func loopAfterTheStepsBefore() -> TaskLoop {
         before.reduce(into: TaskLoop()) { loop, taken in loop.stepTaken(taken.step, target: taken.target) }
     }
@@ -92,7 +92,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
 
     static let click = ActionStep.click(at: point)
     static let typeAt = ActionStep.typeAt(text: "Q3 plan", at: point)
-    static let typedSinceButton = "It clicks a button after Wield typed or changed a choice, which can submit a form."
+    static let formChangedAsk = "It clicks a button after an earlier step in this task that can change a form, so the click can submit it."
     static let keyAsk = " can send, submit, or delete."
 
     static let pointerAndAccessibilityRows: [RiskRow] = [
@@ -133,25 +133,25 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("a click on the button Next runs", click, at: next, gives: .verdict(.run)),
         RiskRow("after a replace, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .replace(text: "Hello"), target: nil)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a type at the focused field, a press on the button Next asks", .press(control: 1), at: next,
                 after: [RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a type into a control, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .type(text: "Thanks!", control: 1), target: textField)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
-        RiskRow("after typing and then a button click, the next click on Next runs", click, at: next,
+                gives: .verdict(.ask(reason: formChangedAsk))),
+        RiskRow("after typing and then a button click, the next click on Next still asks", click, at: next,
                 after: [
                     RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
                     RiskRow.Taken(step: click, target: next),
                 ],
-                gives: .verdict(.run)),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after typing and then a link click, a button click still asks", click, at: next,
                 after: [
                     RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
                     RiskRow.Taken(step: click, target: help),
                 ],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
     ]
 
     static let typeAtRows: [RiskRow] = [
@@ -179,7 +179,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("a typeAt at a text area that takes text runs", typeAt, at: textArea, gives: .verdict(.run)),
         RiskRow("after a typeAt that typed all or some of its text, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: typeAt, target: textArea)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
     ]
 
     static let pointShortcut = KeyChord(keyCode: 49, modifiers: [.control, .option])
@@ -221,13 +221,13 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                     RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
                     RiskRow.Taken(step: .key(.return, modifiers: []), target: textArea),
                 ],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a type, a scroll leaves the flag set, so a click on the button Next asks", click, at: next,
                 after: [
                     RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
                     RiskRow.Taken(step: .scroll(at: point, lines: 5), target: textArea),
                 ],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
     ]
 
     /// Targets in Wield's own process, as the reader names them for its Settings window.
@@ -509,19 +509,19 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.run)),
         RiskRow("after a click on a checkbox, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: click, target: control(.checkBox, "Remember me"))],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a click on a radio button, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: click, target: control(.radioButton, "Daily"))],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a press on a pop-up button, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .press(control: 1), target: control(.popUpButton, "Folder"))],
-                gives: .verdict(.ask(reason: typedSinceButton))),
-        RiskRow("after a click on a checkbox and then a button, a click on the button Next runs", click, at: next,
+                gives: .verdict(.ask(reason: formChangedAsk))),
+        RiskRow("after a click on a checkbox and then a button, a click on the button Next still asks", click, at: next,
                 after: [
                     RiskRow.Taken(step: click, target: control(.checkBox, "Remember me")),
                     RiskRow.Taken(step: click, target: next),
                 ],
-                gives: .verdict(.run)),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a click on a link, a click on the button Next runs", click, at: next,
                 after: [RiskRow.Taken(step: click, target: help)], gives: .verdict(.run)),
         RiskRow("the ask cuts a long label to 48 characters on one line", click,
@@ -579,37 +579,110 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("a click on the button Joined runs", click, at: control(.button, "Joined"), gives: .verdict(.run)),
         RiskRow("after a space on a checkbox, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.space, modifiers: []), target: control(.checkBox, "Remember me"))],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a delete key in a text field, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.delete, modifiers: []), target: textField)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a forward delete in a text area, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.forwardDelete, modifiers: []), target: textArea)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("a click on the button Next \u{2192} runs, because an arrow is not a letter", click, at: control(.button, "Next \u{2192}"),
                 gives: .verdict(.run)),
         RiskRow("after a type, a click on the link Help asks", click, at: help,
                 after: [RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea)],
-                gives: .verdict(.ask(reason: "It clicks a link after Wield typed or changed a choice, which can submit a form."))),
+                gives: .verdict(.ask(reason: "It clicks a link after an earlier step in this task that can change a form, so the click can submit it."))),
         RiskRow("after a down arrow on a radio button, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.down, modifiers: []), target: control(.radioButton, "Daily"))],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a right arrow on a pop-up button, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.right, modifiers: []), target: control(.popUpButton, "Folder"))],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after an up arrow in a combo box, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.up, modifiers: []), target: comboBox)],
-                gives: .verdict(.ask(reason: typedSinceButton))),
-        RiskRow("after a down arrow in a text area, a click on the button Next runs", click, at: next,
+                gives: .verdict(.ask(reason: formChangedAsk))),
+        RiskRow("after a down arrow in a text area, a click on the button Next asks", click, at: next,
                 after: [RiskRow.Taken(step: .key(.down, modifiers: []), target: textArea)],
-                gives: .verdict(.run)),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("after a tab on a radio button, a click on the button Next runs", click, at: next,
                 after: [RiskRow.Taken(step: .key(.tab, modifiers: []), target: control(.radioButton, "Daily"))],
                 gives: .verdict(.run)),
     ]
 
+    static let numberField = control(.textField, "Quantity", takesText: true)
+    static let stepper = control(nil, nil)
+
+    static func afterOne(_ description: String, _ step: ActionStep, at target: StepTarget?, gives expected: RiskRow.Expected) -> RiskRow {
+        RiskRow(description, click, at: next, after: [RiskRow.Taken(step: step, target: target)], gives: expected)
+    }
+
+    /// Every finished step marks the form as changed for the rest of the task, unless it is
+    /// known to change no form value. The mark stays when a button is clicked.
+    static let formChangedRows: [RiskRow] = [
+        afterOne("after an up arrow on a slider, a click on Next asks", .key(.up, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a down arrow on a slider, a click on Next asks", .key(.down, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a left arrow on a slider, a click on Next asks", .key(.left, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a right arrow on a slider, a click on Next asks", .key(.right, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after home on a slider, a click on Next asks", .key(.home, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after end on a slider, a click on Next asks", .key(.end, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after page up on a slider, a click on Next asks", .key(.pageUp, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after page down on a slider, a click on Next asks", .key(.pageDown, modifiers: []), at: slider,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after an up arrow on a stepper, a click on Next asks", .key(.up, modifiers: []), at: stepper,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after an up arrow in a number field, a click on Next asks", .key(.up, modifiers: []), at: numberField,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a down arrow in a number field, a click on Next asks", .key(.down, modifiers: []), at: numberField,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a click on a slider, a click on Next asks", click, at: slider, gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a click on a stepper, a click on Next asks", click, at: stepper, gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a press on a menu button, a click on Next asks", .press(control: 1), at: control(.menuButton, "Size"),
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a click on a combo box, a click on Next asks", click, at: comboBox, gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a press on a text field, a click on Next asks", .press(control: 1), at: textField,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a key with no target, a click on Next asks", .key(.down, modifiers: []), at: nil,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a click with no target, a click on Next asks", click, at: nil, gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a shift tab, a click on Next runs", .key(.tab, modifiers: [.shift]), at: textField, gives: .verdict(.run)),
+        afterOne("after a control tab, a click on Next asks", .key(.tab, modifiers: [.control]), at: textField,
+                 gives: .verdict(.ask(reason: formChangedAsk))),
+        afterOne("after a look, a click on Next runs", .look, at: nil, gives: .verdict(.run)),
+        afterOne("after a scroll on a slider, a click on Next runs", .scroll(at: point, lines: 5), at: slider, gives: .verdict(.run)),
+        afterOne("after a click on a button, a click on Next runs", click, at: control(.button, "Bold"), gives: .verdict(.run)),
+        afterOne("after a press on a button, a click on Next runs", .press(control: 1), at: control(.button, "Bold"), gives: .verdict(.run)),
+        afterOne("after a press on a link, a click on Next runs", .press(control: 1), at: help, gives: .verdict(.run)),
+        afterOne("after a click into a text field, a click on Next runs", click, at: textField, gives: .verdict(.run)),
+        afterOne("after a click into a text area, a click on Next runs", click, at: textArea, gives: .verdict(.run)),
+        afterOne("after a click into an element of no known kind that takes text, a click on Next runs", click,
+                 at: unknownTextElement, gives: .verdict(.run)),
+        RiskRow("after a typeAt, an approved click on Bold, then a click on Continue still asks", click,
+                at: control(.button, "Continue"),
+                after: [RiskRow.Taken(step: typeAt, target: textArea), RiskRow.Taken(step: click, target: control(.button, "Bold"))],
+                gives: .verdict(.ask(reason: "It clicks a button after an earlier step in this task that can change a form, so the click can submit it."))),
+        RiskRow("after a slider arrow, a tab, a scroll, and a button click, a click on the link Help still asks", click, at: help,
+                after: [
+                    RiskRow.Taken(step: .key(.right, modifiers: []), target: slider),
+                    RiskRow.Taken(step: .key(.tab, modifiers: []), target: textField),
+                    RiskRow.Taken(step: .scroll(at: point, lines: 5), target: textArea),
+                    RiskRow.Taken(step: click, target: next),
+                ],
+                gives: .verdict(.ask(reason: "It clicks a link after an earlier step in this task that can change a form, so the click can submit it."))),
+    ]
+
     @Test(arguments: wordListRows)
     func aClickThatCannotBeTakenBackOrSubmitsAFormAsks(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
+
+    @Test(arguments: formChangedRows)
+    func aButtonOrLinkClickAsksAfterAnyStepThatCanChangeAForm(_ row: RiskRow) {
         theFirstMatchingRuleDecidesEachStep(row)
     }
 
@@ -704,7 +777,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.ask(reason: "The button \"Send\" can send or submit something."))),
         RiskRow("on an approved page, a button click after Wield typed still asks", click, at: webButton("Next", on: pageOne),
                 after: [RiskRow.Taken(step: typeAt, target: webSearch)], approvedPages: [pageOne],
-                gives: .verdict(.ask(reason: typedSinceButton))),
+                gives: .verdict(.ask(reason: formChangedAsk))),
         RiskRow("on an approved page, a return key still asks as a key that can send", .key(.return, modifiers: []),
                 at: webSearch, approvedPages: [pageOne], gives: .asks(endingWith: keyAsk)),
         RiskRow("on an unapproved page, a click the model marked shows Wield's page reason and grants no page", click,
@@ -760,7 +833,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         let loop = row.loopAfterTheStepsBefore()
         let verdict = StepRisk.verdict(
             for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked,
-            typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held,
+            formChangedThisTask: loop.formChangedThisTask, heldShortcuts: row.held,
             pointedPID: row.pointed, approvedWebFields: loop.approvedWebFields + row.approvedFields.compactMap(\.webField),
             approvedPages: row.approvedPages
         )
@@ -797,7 +870,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     @Test(arguments: controlCharacterRows)
     func typedTextThatCanActAsAKeyAsks(_ row: RiskRow) {
         let verdict = StepRisk.verdict(
-            for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked, typedSinceButton: false, heldShortcuts: row.held,
+            for: row.step, target: row.target, ownPID: Self.ownPID, markedByModel: row.marked, formChangedThisTask: false, heldShortcuts: row.held,
             pointedPID: row.pointed, approvedWebFields: [], approvedPages: []
         )
         #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
@@ -817,7 +890,7 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         for key in commandKeys {
             let verdict = StepRisk.verdict(
                 for: .typeAt(text: "hi\(key)", at: Self.point), target: Self.textArea, ownPID: Self.ownPID, markedByModel: false,
-                typedSinceButton: false, heldShortcuts: [], pointedPID: Self.mailPID, approvedWebFields: [], approvedPages: []
+                formChangedThisTask: false, heldShortcuts: [], pointedPID: Self.mailPID, approvedWebFields: [], approvedPages: []
             )
             let scalars = key.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined(separator: " ")
             #expect(verdict != .run, "typing \(scalars), bound to \(bindings[key] ?? ""), runs with no ask")

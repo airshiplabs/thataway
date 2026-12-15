@@ -21,11 +21,11 @@ public struct TaskLoop: Sendable, Equatable {
 
     public private(set) var phase: Phase = .acting
     public private(set) var stepsTaken = 0
-    /// True after Wield put text into a field, clicked a checkbox, a radio button, or a pop-up
-    /// button, or pressed an arrow key on a radio button, a pop-up button, or a combo box,
-    /// until a button click. The next button or link click then asks, because that is how a
-    /// form gets submitted.
-    public private(set) var typedSinceButton = false
+    /// True once a step in this task finished that can change a form value, and true until the
+    /// task ends. Every later button or link click then asks, because that is how a form gets
+    /// submitted. A button click does not clear it. `stepTaken` lists the steps known to change
+    /// no form value; every other step sets it.
+    public private(set) var formChangedThisTask = false
     /// The web fields whose field ask the user approved in this task. Later text into them
     /// runs with no field ask.
     public private(set) var approvedWebFields: [WebField] = []
@@ -96,29 +96,30 @@ public struct TaskLoop: Sendable, Equatable {
         }
     }
 
-    /// Counts a step that started, and keeps the typed-then-button flag.
+    /// Counts a step that started, and sets `formChangedThisTask` unless the step is known to
+    /// change no form value.
     public mutating func stepTaken(_ step: ActionStep, target: StepTarget?) {
         stepsTaken += 1
+        if !Self.changesNoFormValue(step, target: target) { formChangedThisTask = true }
+    }
+
+    /// The steps known to change no form value: a look, a scroll, Tab with or without Shift, a
+    /// click or press on a button or a link, and a click into a text field. Any other step, and
+    /// any step at a target of no known kind, such as a slider or a stepper, can change one.
+    static func changesNoFormValue(_ step: ActionStep, target: StepTarget?) -> Bool {
         switch step {
-        case .replace, .type, .typeAt:
-            typedSinceButton = true
+        case .look, .scroll:
+            return true
+        case let .key(key, modifiers):
+            return key == .tab && modifiers.isSubset(of: [.shift])
+        case .click where target?.kind == .textField || target?.kind == .textArea:
+            return true
+        case .click where target != nil && target?.kind == nil && target?.takesText == true:
+            return true
         case .click, .press:
-            switch target?.kind {
-            case .button: typedSinceButton = false
-            case .checkBox, .radioButton, .popUpButton: typedSinceButton = true
-            case .link, .menuButton, .textField, .textArea, .comboBox, nil: break
-            }
-        case let .key(key, _) where [.up, .down, .left, .right].contains(key):
-            // An arrow key on a radio button, a pop-up button, or a combo box picks another choice.
-            switch target?.kind {
-            case .radioButton, .popUpButton, .comboBox: typedSinceButton = true
-            case .button, .link, .checkBox, .menuButton, .textField, .textArea, nil: break
-            }
-        case let .key(key, _) where [.space, .delete, .forwardDelete].contains(key):
-            // Space ticks a checkbox or types a space, and a delete key removes text.
-            typedSinceButton = true
-        case .look, .key, .scroll:
-            break
+            return target?.kind == .button || target?.kind == .link
+        case .replace, .type, .typeAt:
+            return false
         }
     }
 

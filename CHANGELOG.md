@@ -65,20 +65,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can click inside a rectangle you drag. Edits and clicks on a listed
   control still need you to point at one element.
 - Wield can type at the cursor of a field, such as the reply box that a click
-  opened. When Wield asks first, Approve types into that field. A click on a
-  button after Wield typed asks first. When another element took the keyboard
-  after Wield read it, Wield does not type or press the key.
+  opened. When Wield asks first, Approve types into that field. When another
+  element took the keyboard after Wield read it, Wield does not type or press
+  the key.
+- Once Wield takes a step in a task that can change a form, every later click
+  on a button or a link in that task asks first. Only a look, a scroll, Tab,
+  a click or press on a button or a link, and a click into a text field are
+  known to change no form. Every other step can, such as typing, a click on
+  a checkbox or a slider, or an arrow key on a slider or a number field. A
+  button click does not end it.
 - Wield asks before a click on a control labeled Don't Save, Replace, Merge,
-  Unsubscribe, Check out, Shut Down, Restart, Install, or Uninstall. A click
-  on a button after Wield clicked a checkbox, radio button, or pop-up button
-  asks first, as it does after Wield typed.
+  Unsubscribe, Check out, Shut Down, Restart, Install, or Uninstall.
 - Wield also asks before a click on a control labeled Sell, Withdraw, Trade,
   Bid, Approve, Reject, Sign, Revoke, Leave, Invite, Cancel subscription, or
   with Public as a word. Sign in and Sign out do not ask. A button whose label
   has a letter outside English asks, because the word list cannot judge it.
-  A link click after Wield typed asks, as a button click does, and so does a
-  click after an arrow key changed a radio button, pop-up button, or combo
-  box. A label with an invisible character inside a word, such as a
+  A label with an invisible character inside a word, such as a
   zero-width space in "Send", still matches the list.
 - Wield asks before it types into a web page field for the first time in a
   task, because a page can read text as it is typed, with no button click.
