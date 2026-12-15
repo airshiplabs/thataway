@@ -59,6 +59,7 @@ public enum PromptComposer {
     static let controlsCloseTag = "</pointed_controls>"
     static let failureOpenTag = "<step_failure>"
     static let failureCloseTag = "</step_failure>"
+    static let conversationCloseTag = "</conversation>"
     private static let cutListLine =
         "Wield found more controls here than it lists, so it cannot use any control in this list."
     private static let noControlsLine = "Wield found no controls here to click."
@@ -205,9 +206,10 @@ public enum PromptComposer {
     // Screen text must not close its own tag or open an action block. A backslash after
     // the "<" breaks each tag and still shows the text to the model.
     private static func escaped(_ text: String) -> String {
-        [windowCloseTag, contentCloseTag, controlsCloseTag, failureCloseTag, ActionReply.openTagStart].reduce(text) { text, tag in
-            text.replacingOccurrences(of: tag, with: "<\\" + tag.dropFirst())
-        }
+        [windowCloseTag, contentCloseTag, controlsCloseTag, failureCloseTag, conversationCloseTag, ActionReply.openTagStart]
+            .reduce(text) { text, tag in
+                text.replacingOccurrences(of: tag, with: "<\\" + tag.dropFirst())
+            }
     }
 
     public static func transcript(for request: ChatRequest, imagePath: String?) -> String {
@@ -220,7 +222,7 @@ public enum PromptComposer {
         }
         return [
             systemPrompt(for: request.context, image: image),
-            "<conversation>\n" + turns.joined(separator: "\n") + "\n</conversation>",
+            "<conversation>\n" + turns.joined(separator: "\n") + "\n" + conversationCloseTag,
             "Reply to the last user message.",
         ].joined(separator: "\n\n")
     }
