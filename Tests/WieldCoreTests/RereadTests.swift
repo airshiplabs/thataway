@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 @testable import WieldCore
 
@@ -64,5 +65,47 @@ struct RereadTests {
         let script = Script([2, 9, 1])
         #expect(await script.run(stopsOn: 9) == .stopped(9))
         #expect(script.reads == 2)
+    }
+}
+
+/// A read after the pointer arrived against the read before it moved.
+struct PointerArrivalTests {
+    static let frame = CGRect(x: 100, y: 200, width: 120, height: 32)
+    static func button(_ label: String = "Next", frame: CGRect? = frame, place: StepTarget.Place = .web(page: "https://two.wield.test/next"))
+        -> StepTarget {
+        StepTarget(appPID: 501, appName: "Mail", kind: .button, label: label, isSecure: false, takesText: false, frame: frame, place: place)
+    }
+
+    @Test func anEqualReadMatchesWhicheverElementItCameFrom() {
+        #expect(Self.button().matchesAfterPointerArrived(Self.button(), sameElement: true))
+        #expect(Self.button().matchesAfterPointerArrived(Self.button(), sameElement: false))
+    }
+
+    @Test func theSameElementWhoseHoverStyleMovedItsBoxMatches() {
+        let grown = Self.frame.insetBy(dx: -2, dy: -1)
+        #expect(Self.button().matchesAfterPointerArrived(Self.button(frame: grown), sameElement: true))
+    }
+
+    @Test func anotherElementWithEqualFieldsInAnotherBoxDoesNotMatch() {
+        let moved = Self.frame.offsetBy(dx: 0, dy: 4)
+        #expect(!Self.button().matchesAfterPointerArrived(Self.button(frame: moved), sameElement: false))
+    }
+
+    @Test func theSameElementWithAnyOtherFieldChangedDoesNotMatch() {
+        let grown = Self.frame.insetBy(dx: -2, dy: -1)
+        let first = Self.button()
+        let changed: [StepTarget] = [
+            Self.button("Delete", frame: grown),
+            Self.button(frame: grown, place: .web(page: "https://one.wield.test/fields")),
+            Self.button(frame: grown, place: .native),
+            Self.button(frame: nil),
+            StepTarget(appPID: 502, appName: "Mail", kind: .button, label: "Next", isSecure: false, takesText: false, frame: grown, place: first.place),
+            StepTarget(appPID: 501, appName: "Mail", kind: .link, label: "Next", isSecure: false, takesText: false, frame: grown, place: first.place),
+            StepTarget(appPID: 501, appName: "Mail", kind: .button, label: "Next", isSecure: true, takesText: false, frame: grown, place: first.place),
+            StepTarget(appPID: 501, appName: "Mail", kind: .button, label: "Next", isSecure: false, takesText: true, frame: grown, place: first.place),
+        ]
+        for second in changed {
+            #expect(!first.matchesAfterPointerArrived(second, sameElement: true), "\(second)")
+        }
     }
 }

@@ -201,9 +201,11 @@ graph TD
   step runs or waits for you. A window of an app you did not point at always
   waits for you. Wield then moves the pointer there and reads the element
   again, up to 3 times, 100 ms apart. It asks the gate again and presses the
-  button, or scrolls, right after a read that equals the first, because a
-  page can swap what is under the pointer when the pointer arrives. When no
-  read equals the first, the step fails.
+  button, or scrolls, right after a read that matches the first, because a
+  page can swap what is under the pointer when the pointer arrives. A read
+  matches when it equals the first, or when the point still hits the same
+  element and only its frame changed, as a hover style can make it. When no
+  read matches, the step fails.
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
   types into a password field or a control that takes no text.

@@ -61,6 +61,16 @@ public struct StepTarget: Sendable, Equatable {
         StepTarget(appPID: appPID, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false, frame: nil, place: .unread)
     }
 
+    /// True when `second`, read after the pointer arrived, is this target. A hover style can
+    /// move or resize an element's box, so when `sameElement` says the point still hits the
+    /// element read first, the frame may differ. Every other field must be equal.
+    public func matchesAfterPointerArrived(_ second: StepTarget, sameElement: Bool) -> Bool {
+        if self == second { return true }
+        guard sameElement, (frame == nil) == (second.frame == nil) else { return false }
+        return appPID == second.appPID && appName == second.appName && kind == second.kind && label == second.label
+            && isSecure == second.isSecure && takesText == second.takesText && place == second.place
+    }
+
     /// The field an approval of text into it names: a web target on a page whose address can
     /// name the page. A `replace`, a `type`, and a `typeAt` into one field give the same field.
     public var webField: WebField? {

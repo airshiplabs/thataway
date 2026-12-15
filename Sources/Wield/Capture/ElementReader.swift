@@ -3,8 +3,13 @@ import ApplicationServices
 import os
 import WieldCore
 
-struct AXElementBox: @unchecked Sendable {
+struct AXElementBox: @unchecked Sendable, Equatable {
     let element: AXUIElement
+
+    /// The same element: Accessibility hands out a new reference per read.
+    static func == (lhs: AXElementBox, rhs: AXElementBox) -> Bool {
+        CFEqual(lhs.element, rhs.element)
+    }
 }
 
 struct HoverTarget: Sendable {
@@ -345,7 +350,7 @@ final class ElementReader: @unchecked Sendable {
                 target = found
             case let .focus(found, _):
                 target = found
-            case let .pointTarget(found, hitTestFailed):
+            case let .pointTarget(found, _, hitTestFailed):
                 target = found
                 windowCheckPoint = hitTestFailed ? step.point : nil
             case .wieldOnTop:
@@ -378,7 +383,8 @@ final class ElementReader: @unchecked Sendable {
                 break
             }
             if let point = step.point {
-                switch await pointerArrived(at: point, step: step, index: index, read: target, gate: gate) {
+                let element: AXElementBox? = if case let .pointTarget(_, element, _) = read { element } else { nil }
+                switch await pointerArrived(at: point, step: step, index: index, read: target, at: element, gate: gate) {
                 case .same:
                     break
                 case let .halt(halt):
@@ -704,25 +710,28 @@ final class ElementReader: @unchecked Sendable {
     /// One read of a coordinate step's point after the pointer arrived.
     private struct PointerRead: Equatable {
         let target: StepTarget?
+        let element: AXElementBox?
         let hitTestFailed: Bool
         let wieldOnTop: Bool
 
         init(_ read: TargetRead) {
             switch read {
-            case let .pointTarget(found, hitTestFailed): (target, self.hitTestFailed, wieldOnTop) = (found, hitTestFailed, false)
-            case .wieldOnTop: (target, hitTestFailed, wieldOnTop) = (nil, false, true)
-            case .wieldHasKeys, .target, .focus, .failed: (target, hitTestFailed, wieldOnTop) = (nil, false, false)
+            case let .pointTarget(found, element, hitTestFailed):
+                (target, self.element, self.hitTestFailed, wieldOnTop) = (found, element, hitTestFailed, false)
+            case .wieldOnTop: (target, element, hitTestFailed, wieldOnTop) = (nil, nil, false, true)
+            case .wieldHasKeys, .target, .focus, .failed: (target, element, hitTestFailed, wieldOnTop) = (nil, nil, false, false)
             }
         }
     }
 
     /// Moves the pointer onto a coordinate step's point, then reads the point again and asks the
     /// gate again. A page can put something else under the pointer when the pointer arrives,
-    /// so the step's button or wheel event posts only right after a read that equals `first`,
-    /// within `rereadAttempts` reads. A Stop or a pause during the wait or the reads keeps the
-    /// step from posting.
+    /// so the step's button or wheel event posts only right after a read that matches `first`,
+    /// within `rereadAttempts` reads. A read matches when it equals `first`, or when the point
+    /// still hits `firstElement` and only the frame differs, as a hover style can make it. A
+    /// Stop or a pause during the wait or the reads keeps the step from posting.
     private func pointerArrived(
-        at point: CGPoint, step: ActionStep, index: Int, read first: StepTarget?,
+        at point: CGPoint, step: ActionStep, index: Int, read first: StepTarget?, at firstElement: AXElementBox?,
         gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
     ) async -> PointerCheck {
         do throws(InputPoster.Failure) {
@@ -736,7 +745,13 @@ final class ElementReader: @unchecked Sendable {
             attempts: Self.rereadAttempts,
             read: { await self.onQueue { PointerRead(self.pointRead(at: point)) } },
             matches: { found in
-                guard found.target != first else { return true }
+                let matched = switch (first, found.target) {
+                case (nil, nil): true
+                case let (first?, second?):
+                    first.matchesAfterPointerArrived(second, sameElement: firstElement != nil && found.element == firstElement)
+                case (nil, _?), (_?, nil): false
+                }
+                guard !matched else { return true }
                 Log.app.notice("""
                     pointer-reread changed=\(Self.changedFields(first, found.target), privacy: .public) \
                     hitTestFailed=\(found.hitTestFailed, privacy: .public)
@@ -747,11 +762,9 @@ final class ElementReader: @unchecked Sendable {
             isCancelled: { Task.isCancelled },
             pause: { try? await Task.sleep(for: Self.rereadGap) }
         )
-        let second: StepTarget?
         let windowCheckPoint: CGPoint?
         switch outcome {
         case let .matched(found):
-            second = found.target
             windowCheckPoint = found.hitTestFailed ? point : nil
         case .stopped:
             return .halt(.pause(.wieldWindow))
@@ -761,7 +774,8 @@ final class ElementReader: @unchecked Sendable {
             return .cancelled
         }
         guard !Task.isCancelled else { return .cancelled }
-        switch await gate(index, step, second, windowCheckPoint) {
+        // The match leaves only the frame free, so the gate sees the target it approved.
+        switch await gate(index, step, first, windowCheckPoint) {
         case .go:
             break
         case let .halt(halt):
@@ -856,17 +870,18 @@ final class ElementReader: @unchecked Sendable {
            let hit, AXUIElementGetPid(hit, &pid) == .success {
             guard pid != ownPID else { return .wieldOnTop }
             let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
-            return .pointTarget(describeTarget(hit, pid: pid, appName: appName), hitTestFailed: false)
+            return .pointTarget(describeTarget(hit, pid: pid, appName: appName), element: AXElementBox(element: hit), hitTestFailed: false)
         }
-        return .pointTarget(windowListTarget(at: point), hitTestFailed: true)
+        let (target, element) = windowListTarget(at: point)
+        return .pointTarget(target, element: element, hitTestFailed: true)
     }
 
-    private func windowListTarget(at point: CGPoint) -> StepTarget? {
-        guard let window = topWindow(at: point) else { return nil }
+    private func windowListTarget(at point: CGPoint) -> (StepTarget?, AXElementBox?) {
+        guard let window = topWindow(at: point) else { return (nil, nil) }
         var found: AXUIElement?
         let error = AXUIElementCopyElementAtPosition(appElement(for: window.pid), Float(point.x), Float(point.y), &found)
-        guard error == .success, let found else { return StepTarget.unread(appPID: window.pid, appName: window.name) }
-        return describeTarget(found, pid: window.pid, appName: window.name)
+        guard error == .success, let found else { return (StepTarget.unread(appPID: window.pid, appName: window.name), nil) }
+        return (describeTarget(found, pid: window.pid, appName: window.name), AXElementBox(element: found))
     }
 
     /// The app's focused element and what Wield read there. A step that acts at the focus
@@ -2043,8 +2058,9 @@ private enum TargetRead {
     case target(StepTarget?)
     /// A step that acts at the keyboard focus: what Wield read there, and the element.
     case focus(StepTarget, FocusPin)
-    /// A coordinate step's target. `hitTestFailed` is true when the window list named it.
-    case pointTarget(StepTarget?, hitTestFailed: Bool)
+    /// A coordinate step's target, and the element the hit test found at the point.
+    /// `hitTestFailed` is true when the window list named it.
+    case pointTarget(StepTarget?, element: AXElementBox?, hitTestFailed: Bool)
     /// The window server found one of Wield's own windows on top at the point.
     case wieldOnTop
     /// One of Wield's windows holds the keyboard, so a key step would type into Wield.

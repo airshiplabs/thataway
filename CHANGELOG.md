@@ -98,6 +98,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the field that has the keyboard.
 - A key or typed character no longer goes to an app that came to the front
   after Wield read the app it meant to type into. The step fails instead.
+- A click or a scroll on an element whose hover style moves or resizes it no
+  longer fails as changed under the pointer, while the point still hits the
+  same element and nothing else about it changed.
 - A pause that came right after a step failed no longer hides the failure.
   The task ends, and the card says why the step failed.
 - An edit in a field of more than 4,000 characters no longer fails as
