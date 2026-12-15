@@ -19,12 +19,15 @@ struct HoverTarget: Sendable {
     var isSelection = false
 }
 
-/// The text range a `replace` writes over, in UTF-16 offsets of the element's value.
+/// The text range a `replace` writes over, in UTF-16 offsets of the element's value. A replace
+/// runs only while `snapshot` still matches the field, so it needs no record of the steps or
+/// the user's typing since the snapshot was read.
 struct EditTarget: Sendable {
     let element: AXElementBox
     var location: Int
     var length: Int
     var original: String
+    var snapshot: FieldSnapshot
 
     var range: NSRange { NSRange(location: location, length: length) }
 }
@@ -852,7 +855,12 @@ final class ElementReader: @unchecked Sendable {
             editRange = NSRange(location: 0, length: count)
         }
 
-        guard let text = text(of: element, in: editRange) else { return .notEditable }
+        let around = FieldSnapshot.window(around: editRange, fieldLength: count)
+        guard
+            let read = text(of: element, in: around),
+            let snapshot = FieldSnapshot(window: around, text: read, fieldLength: count),
+            let text = snapshot.text(in: editRange)
+        else { return .notEditable }
         let trimmed = TextFlattening.trimmedRange(text, location: editRange.location)
         let length = trimmed.text.utf16.count
         guard length <= Self.textLimit else { return .tooLong }
@@ -860,7 +868,8 @@ final class ElementReader: @unchecked Sendable {
             element: AXElementBox(element: element),
             location: trimmed.location,
             length: length,
-            original: trimmed.text
+            original: trimmed.text,
+            snapshot: snapshot
         ))
     }
 
@@ -1051,22 +1060,23 @@ final class ElementReader: @unchecked Sendable {
 
     /// The edit range after a done text step, so a follow-up request edits the text that is in
     /// the field now. Returns nil, which leaves the edit as it was, for a write into another
-    /// element or into a field that no longer held the edit text before the write. A `type`
-    /// never checks the edit range, so the user can have changed that text since the capture.
+    /// element or into a field that no longer matched the edit's snapshot before the write. A
+    /// `type` never checks the snapshot, so the user can have changed the field since the read,
+    /// and the old snapshot then fails the next replace.
     private static func movedEdit(_ edit: EditTarget?, by write: AppliedWrite, in element: AXUIElement) -> EditTarget? {
-        guard
-            let edit, CFEqual(edit.element.element, element),
-            let held = units(of: write.before, in: edit.range), held.elementsEqual(edit.original.utf16)
-        else { return nil }
+        guard let edit, CFEqual(edit.element.element, element), edit.snapshot.isHeld(by: write.before) else { return nil }
         let range = EditRange.afterWrite(edit: edit.range, write: write.range, newLength: write.length)
         let value = write.value as NSString
         guard NSMaxRange(range) <= value.length else { return nil }
         let trimmed = TextFlattening.trimmedRange(value.substring(with: range), location: range.location)
+        let trimmedRange = NSRange(location: trimmed.location, length: trimmed.text.utf16.count)
+        guard let snapshot = FieldSnapshot(of: write.value, around: trimmedRange) else { return nil }
         return EditTarget(
             element: edit.element,
             location: trimmed.location,
             length: trimmed.text.utf16.count,
-            original: trimmed.text
+            original: trimmed.text,
+            snapshot: snapshot
         )
     }
 
@@ -1161,16 +1171,15 @@ final class ElementReader: @unchecked Sendable {
             note.check = "no-edit-target"
             return StepOutcome(result: .failed(reason: "Wield found no text to replace here. Point at it again."), note: note)
         }
-        if text.utf16.elementsEqual(edit.original.utf16) { return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility)) }
         let element = edit.element.element
         do throws(StepFailure) {
             focus(element)
             let before = try readValue(element, appName: appName)
-            guard
-                let current = Self.units(of: before, in: edit.range),
-                current.elementsEqual(edit.original.utf16)
-            else {
+            guard edit.snapshot.isHeld(by: before) else {
                 throw StepFailure("The text changed after you pointed at it. Point at it again.", check: "stale-text")
+            }
+            if text.utf16.elementsEqual(edit.original.utf16) {
+                return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility))
             }
             let value = try writeText(
                 text,
@@ -1329,12 +1338,6 @@ final class ElementReader: @unchecked Sendable {
         var settable = DarwinBoolean(false)
         return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success
             && settable.boolValue
-    }
-
-    private static func units(of text: String, in range: NSRange) -> ArraySlice<UTF16.CodeUnit>? {
-        let units = Array(text.utf16)
-        guard range.location >= 0, NSMaxRange(range) <= units.count else { return nil }
-        return units[range.location..<NSMaxRange(range)]
     }
 
     private func hit(at point: CGPoint) -> HoverResult {

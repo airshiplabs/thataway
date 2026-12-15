@@ -1764,6 +1764,101 @@ def act_unreadable_reply(run):
     close_panel(run)
 
 
+STALE_TEXT = "The text changed after you pointed at it. Point at it again."
+
+
+def clear_title(run):
+    """Empties the fixture's title field with Delete, as a person would. A click at the field's
+    centre puts the cursor after its short text."""
+    run.click(*center(fixture_frame(run, "title")))
+    for _ in range(len(title_text(run))):
+        run.wield.key("delete")
+    emptied, _ = run.wield.wait(lambda _: title_text(run) == "", 2.0)
+    if not emptied:
+        raise harness.Failure("the title field holds %r after a Delete per character" % title_text(run))
+
+
+def act_stale_edit(run):
+    """A replace in the title field runs while the field holds what Wield read when the user
+    pointed. Then the field is empty when the user points, and gains text before a replace there
+    runs: first from the user's typing while the task is paused, then from Wield's own typing at
+    a point in an earlier turn. Each of those replaces fails as stale, and the field keeps the
+    text it gained."""
+    name = "act_stale_edit"
+    if not acting_possible(run, name):
+        return
+    title = fixture_frame(run, "title")
+    replace_bob = actions('{"action": "replace", "text": "Bob"}')
+
+    def stale_and_title(text):
+        return lambda s: bool(runs_of(s)) and STALE_TEXT in (runs_of(s)[-1].get("summary") or "") and title_text(run) == text
+
+    def observed(state):
+        summary = runs_of(state)[-1].get("summary") if runs_of(state) else "no card"
+        return '"%s", title %r' % (summary, title_text(run))
+
+    # With the field as Wield read it, the replace runs.
+    clear_title(run)
+    run.wield.type("Dave")
+    run.expect(
+        name, "typing fills the title field before the point", lambda _: title_text(run) == "Dave",
+        'title "Dave"', lambda _: "title %r" % title_text(run),
+    )
+    write_script(run, [{"reply": replace_bob}, {"reply": "Done."}])
+    pick_frame(run, name, title)
+    run.ask(name, "Replace this with Bob.")
+    run.expect(
+        name, "a replace in a field that still holds what Wield read writes the new text",
+        lambda s: bool(runs_of(s)) and first_step_result(s) == "Done through Accessibility." and title_text(run) == "Bob",
+        'result "Done through Accessibility.", title "Bob"',
+        lambda s: 'result "%s", title %r' % (first_step_result(s) if runs_of(s) else "no card", title_text(run)), timeout=8,
+    )
+    close_panel(run)
+
+    # The user clicks into the field and types while Wield reads the replace's target. The click
+    # pauses the task before the replace, and Continue asks again.
+    clear_title(run)
+    write_script(run, [{"reply": replace_bob}, {"reply": replace_bob}, {"reply": "Done."}])
+    run.wield.send("target-read-delay", seconds=3)
+    try:
+        pick_frame(run, name, title)
+        run.ask(name, "Replace this with Bob.")
+        run.expect(
+            name, "the replace starts reading its target", lambda s: runs_of(s)[0].get("phase") == "running",
+            'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
+        )
+        run.click(*center(title))
+        run.wield.type("Carol")
+        state = run.expect(
+            name, "the user's click pauses the task before the replace, and the user's typing fills the title field",
+            lambda s: runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step." and loop_of(s).get("canContinue") is True
+            and title_text(run) == "Carol",
+            '"Paused. Ran 0 of 1 step.", canContinue true, title "Carol"',
+            lambda s: '"%s", canContinue %s, title %r' % (
+                runs_of(s)[0].get("summary"), loop_of(s).get("canContinue"), title_text(run)), timeout=8,
+        )
+    finally:
+        run.wield.send("target-read-delay", seconds=0)
+    run.click(*panel_button(state, "status.Continue"))
+    run.expect(
+        name, "after Continue, the replace in the field the user typed into fails as stale, and the user's text stays",
+        stale_and_title("Carol"), 'a summary with "%s", title "Carol"' % STALE_TEXT, observed, timeout=10,
+    )
+    close_panel(run)
+
+    # Wield types into the empty field at a point in turn 1, then replaces there in turn 2.
+    clear_title(run)
+    write_script(run, [{"reply": actions(type_center("Alice"))}, {"reply": replace_bob}, {"reply": "Done."}])
+    pick_frame(run, name, title)
+    run.ask(name, "Type Alice here, then replace it with Bob.")
+    run.expect(
+        name, "a replace after Wield's own typing at a point in an earlier turn fails as stale, and the typed text stays",
+        stale_and_title("Alice"), 'a summary with "%s", title "Alice"' % STALE_TEXT, observed, timeout=12,
+    )
+    close_panel(run)
+    clear_title(run)
+
+
 def settings_elements(run, name):
     """Reads the Settings window's elements through Accessibility, and saves them with the evidence."""
     elements = run.wield.send("settings-elements")["elements"]
@@ -1905,6 +2000,7 @@ SCENARIOS = [
     ("act_accessibility_first", "stub", act_accessibility_first),
     ("act_type_after_press", "stub", act_type_after_press),
     ("act_unreadable_reply", "stub", act_unreadable_reply),
+    ("act_stale_edit", "stub", act_stale_edit),
     ("act_own_window", "stub", act_own_window),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),

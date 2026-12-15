@@ -584,6 +584,61 @@ public enum EditRange {
     }
 }
 
+/// What Wield read of a field around the text a `replace` writes over: the field's UTF-16
+/// length, and its text from `contextRadius` units before that range to `contextRadius` units
+/// after it. A field of up to `contextRadius` units fits in the window whole, so a replace of a
+/// whole short field compares the whole value. The check runs on a fresh read right before the
+/// write, so it covers any change since the read, by the user or by an earlier step.
+public struct FieldSnapshot: Sendable, Equatable {
+    public static let contextRadius = 4_000
+
+    public let fieldLength: Int
+    public let window: NSRange
+    public let text: String
+
+    /// The part of a field of `fieldLength` units that a snapshot around `range` holds.
+    public static func window(around range: NSRange, fieldLength: Int) -> NSRange {
+        let start = max(0, range.location - contextRadius)
+        let end = min(fieldLength, NSMaxRange(range) + contextRadius)
+        return NSRange(location: start, length: max(0, end - start))
+    }
+
+    /// `text` is the field's text in `window`. Nil when its length does not match the window,
+    /// so a snapshot never holds a read that the app cut short.
+    public init?(window: NSRange, text: String, fieldLength: Int) {
+        guard window.location >= 0, NSMaxRange(window) <= fieldLength, text.utf16.count == window.length else {
+            return nil
+        }
+        self.fieldLength = fieldLength
+        self.window = window
+        self.text = text
+    }
+
+    /// A snapshot around `range` cut from the whole value of the field.
+    public init?(of value: String, around range: NSRange) {
+        let units = Array(value.utf16)
+        guard range.location >= 0, NSMaxRange(range) <= units.count else { return nil }
+        let window = Self.window(around: range, fieldLength: units.count)
+        let text = String(decoding: units[window.location..<NSMaxRange(window)], as: UTF16.self)
+        self.init(window: window, text: text, fieldLength: units.count)
+    }
+
+    /// The snapshot's text in `range`, which must lie inside the window.
+    public func text(in range: NSRange) -> String? {
+        let units = Array(text.utf16)
+        let start = range.location - window.location
+        guard start >= 0, range.length >= 0, start + range.length <= units.count else { return nil }
+        return String(decoding: units[start..<(start + range.length)], as: UTF16.self)
+    }
+
+    /// True when `value` has the snapshot's length and the same UTF-16 units in its window.
+    public func isHeld(by value: String) -> Bool {
+        let units = Array(value.utf16)
+        guard units.count == fieldLength else { return false }
+        return units[window.location..<NSMaxRange(window)].elementsEqual(text.utf16)
+    }
+}
+
 public enum WriteVerdict: Sendable, Equatable {
     case applied
     case unchanged

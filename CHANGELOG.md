@@ -27,7 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Wield can change the text you point at. Ask for an edit, such as "fix the
   grammar", and a card under the reply shows the exact new text and how each
   step went. Stop or Esc halts a run between steps, and the card says how far
-  it got. A follow-up request in the same panel edits the new text.
+  it got. A follow-up request in the same panel edits the new text. When the
+  field changed after you pointed at it, by you or by an earlier step, the
+  edit does not run, also when the field was empty.
 - Wield can click a button, link, or other control inside what you point at,
   such as Reply in an email. The card names the control by its kind and
   label.
