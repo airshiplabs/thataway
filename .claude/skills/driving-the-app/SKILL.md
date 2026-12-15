@@ -44,6 +44,10 @@ The session holds:
   pointer is over it), `nestedItem` (a button with no press action labeled
   Item 5), and `nestedDelete` (a button with no press action labeled Delete
   at Item 5's centre).
+  A second window, `webWindow`, right of the first, holds two web pages:
+  `webComment` and `webSearch` are fields on page one, and `webNext` and
+  `webTwoScrollBar` are on page two. `keyWindow` names the fixture window
+  that is key, `main` or `web`.
   `scrollText` is the text view's text and `sliderValue` the slider's value,
   both live. `clicks` counts the
   clicks each button got.

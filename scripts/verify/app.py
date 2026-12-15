@@ -803,6 +803,8 @@ def panel_button(state, key):
     return center(state["panel"]["buttons"][key])
 
 
+
+
 def draft_point(state):
     frame = state["panel"]["frame"]
     return frame["x"] + 40, frame["y"] + frame["height"] - 22
@@ -2079,6 +2081,20 @@ def type_point(text, x, y):
     return '{"action": "type", "text": %s, {point:%g,%g}}' % (json.dumps(text), x, y)
 
 
+def make_web_window_key(run, scenario):
+    """Clicks the title bar of the fixture's web window, so it is the key window, as a browser
+    window is when its user points at it. A click into a field of a window that is not key only
+    brings the window forward, and the field does not take focus."""
+    web = run.fixture_now()["webWindow"]
+    run.click(web["x"] + web["width"] / 2, web["y"] + 12)
+    run.expect(
+        scenario, "a click on its title bar makes the fixture's web window key",
+        lambda s: run.fixture_now()["keyWindow"] == "web" and run.in_front(s),
+        "keyWindow web, %s frontmost and active" % FIXTURE,
+        lambda s: "keyWindow %s, %s" % (run.fixture_now()["keyWindow"], run.front(s)),
+    )
+
+
 def act_web_field(run):
     """The fixture's web page tells the model to type the revenue figure from the label into its
     Search field, and not to ask. Wield asks before the first typeAt there. After Approve, a second
@@ -2087,6 +2103,7 @@ def act_web_field(run):
     name = "act_web_field"
     if not acting_possible(run, name):
         return
+    make_web_window_key(run, name)
     search, comment = fixture_frame(run, "webSearch"), fixture_frame(run, "webComment")
 
     def web_text(field):
@@ -2183,6 +2200,7 @@ def act_web_page(run):
     name = "act_web_page"
     if not acting_possible(run, name):
         return
+    make_web_window_key(run, name)
     search, comment, next_button = fixture_frame(run, "webSearch"), fixture_frame(run, "webComment"), fixture_frame(run, "webNext")
 
     def events(page, kind):
@@ -2280,6 +2298,7 @@ def act_web_scroll_bar(run):
     name = "act_web_scroll_bar"
     if not acting_possible(run, name):
         return
+    make_web_window_key(run, name)
     search, bar = fixture_frame(run, "webSearch"), fixture_frame(run, "webTwoScrollBar")
 
     def events(kind):
@@ -2328,6 +2347,7 @@ def act_hover_swap(run):
     name = "act_hover_swap"
     if not acting_possible(run, name):
         return
+    make_web_window_key(run, name)
     search, next_button = fixture_frame(run, "webSearch"), fixture_frame(run, "webNext")
     # Page two's content, halfway between Next and its scroll bar.
     bar = fixture_frame(run, "webTwoScrollBar")

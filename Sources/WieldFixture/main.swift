@@ -472,6 +472,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         writeFrames()
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        writeFrames()
+    }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         writeFrames()
     }
@@ -488,6 +492,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             "timesResignedActive": timesResignedActive,
             "window": json(topLeft(window.frame)),
             "webWindow": json(topLeft(webWindow.frame)),
+            "keyWindow": window.isKeyWindow ? "main" : webWindow.isKeyWindow ? "web" : "none",
             "label": element(screenFrame(of: label), text: Self.labelText),
             // The bezel that Accessibility reports, which is what Wield outlines and names as the
             // pointed area. A stub reply maps screen points to pixels through this frame.
