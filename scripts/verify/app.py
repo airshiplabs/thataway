@@ -798,6 +798,17 @@ def acting_possible(run, scenario):
     return True
 
 
+def hover_until_outlined(run, x, y):
+    """Moves beside x, y until the overlay outlines what is there, as a person waits for the
+    outline before clicking. A hover read that times out leaves no target, so a click then
+    picks nothing, until the pointer moves again."""
+    for nudge in (1, 2, 1):
+        run.move(x + nudge, y)
+        outlined, _ = run.wield.wait(lambda s: s["pointMode"].get("outline"), 2.0)
+        if outlined:
+            return
+
+
 def pick_frame(run, scenario, frame):
     """Points at the centre of a fixture frame and picks it, as a person would."""
     x, y = center(frame)
@@ -807,7 +818,7 @@ def pick_frame(run, scenario, frame):
         scenario, "the point-mode shortcut shows the overlay",
         lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
     )
-    run.move(x + 1, y)
+    hover_until_outlined(run, x, y)
     run.click(x + 1, y)
     return run.expect(
         scenario, "a click closes the overlay and opens the chat panel",
@@ -1449,6 +1460,12 @@ def act_interrupt(run):
     )
 
 
+def first_step_result(state):
+    """The first card's first result line. The click checks read fixture.json after the state,
+    so a state that met one can predate the result Wield writes once the click has landed."""
+    return runs_of(state)[0]["steps"][0].get("result")
+
+
 def act_accessibility_first(run):
     name = "act_accessibility_first"
     if not acting_possible(run, name):
@@ -1459,14 +1476,13 @@ def act_accessibility_first(run):
     clicks_before = clicks(run, "button")
     pick_frame(run, name, run.frame("button"))
     run.ask(name, "Press this button.")
-    state = run.expect(
+    run.expect(
         name, "a press on the fixture button clicks it once", lambda s: clicks(run, "button") == clicks_before + 1,
         "1 click", lambda s: "%d clicks" % (clicks(run, "button") - clicks_before), timeout=6,
     )
-    result = runs_of(state)[0]["steps"][0].get("result")
-    run.e.check(
-        name, "the result line names Accessibility", result == "Done through Accessibility.",
-        "Done through Accessibility.", result,
+    run.expect(
+        name, "the result line names Accessibility", lambda s: first_step_result(s) == "Done through Accessibility.",
+        "Done through Accessibility.", first_step_result,
     )
     close_panel(run)
 
@@ -1475,16 +1491,15 @@ def act_accessibility_first(run):
     pointer_only_before = clicks(run, "pointerOnly")
     pick_frame(run, name, fixture_frame(run, "pointerOnly"))
     run.ask(name, "Press this button.")
-    state = run.expect(
+    run.expect(
         name, "a press on Pointer Only clicks it once with the pointer",
         lambda s: clicks(run, "pointerOnly") == pointer_only_before + 1, "1 click",
         lambda s: "%d clicks" % (clicks(run, "pointerOnly") - pointer_only_before), timeout=6,
     )
-    result = runs_of(state)[0]["steps"][0].get("result")
-    run.e.check(
+    run.expect(
         name, "the result line says the pointer did it because Accessibility could not press it",
-        result == "Done with the pointer, because Accessibility could not press it.",
-        "Done with the pointer, because Accessibility could not press it.", result,
+        lambda s: first_step_result(s) == "Done with the pointer, because Accessibility could not press it.",
+        "Done with the pointer, because Accessibility could not press it.", first_step_result,
     )
     close_panel(run)
 
