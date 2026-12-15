@@ -35,7 +35,7 @@ struct SettingsView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     PermissionRow(
                         title: "Accessibility",
-                        detail: "Lets Wield read the element under your pointer, and act on it when you click Run.",
+                        detail: "Lets Wield read the element under your pointer, and click and type for you.",
                         granted: Permissions.accessibilityGranted,
                         grant: {
                             Permissions.promptForAccessibility()

@@ -42,8 +42,8 @@ says how to remove it.
 Open Settings from the menu-bar icon. It shows both grants and links to the
 right System Settings pane.
 
-- **Accessibility** lets Wield read the text under the pointer, and change it
-  when you click Run.
+- **Accessibility** lets Wield read the text under the pointer, and click and
+  type for you.
 - **Screen Recording** lets it send a picture of what you pointed at. Relaunch
   Wield after you turn this on.
 
@@ -59,14 +59,16 @@ Screen Recording, because it has no text.
 5. Type your question and press Return. Esc closes the panel. While Wield
    runs steps, Esc stops the run first, and a second Esc closes the panel.
 6. To change what you pointed at, say what to do, such as "fix the grammar".
-   A card lists each step and the exact new text. Nothing changes until you
-   click Run (⌘Return while the ask field is empty). Cancel drops the steps.
-7. To click a control, point at an area that holds it and say which one, such
-   as "click Reply". The card names the control by its kind and label.
+   Wield runs the steps at once. A card lists each step, the exact new text,
+   and how each step went.
+7. To click something, point at it or at an area that holds it and say what
+   to click, such as "click Reply". Wield clicks at a point in the screenshot
+   it sent, and the card names what it read there. Before a step that sends,
+   deletes, buys, or submits, or a click on something Wield cannot read, the
+   card asks first. Stop drops that step.
 8. Wield can also type at the cursor of a field, such as the reply box that a
-   click opened. Typing adds text and replaces none. When a click comes after
-   typing into a field that Wield found while running, the card waits for you
-   to look at the app and click Continue.
+   click opened. Typing adds text and replaces none. A click on a button after
+   Wield typed asks first, because that is how a form gets submitted.
 
 ## Connections
 
@@ -100,11 +102,13 @@ graph TD
     Core --> CMD[Your shell command]
 ```
 
-- `Sources/WieldCore` has no UI. It holds connections, prompt building,
-  and panel placement. All of it has tests.
+- `Sources/WieldCore` has no UI. It holds connections, prompt building, panel
+  placement, the step parser, and the rules that decide when Wield asks before
+  a step. All of it has tests.
 - `Sources/Wield` is the app. Start at `AppDelegate.swift`.
 - `Capture/` reads the screen, `PointMode/` is the overlay and shortcut,
-  `Panel/` is the chat, `Settings/` is the settings window.
+  `Panel/` is the chat, `Act/` posts Wield's clicks and keys, and `Settings/`
+  is the settings window.
 
 ### Decisions
 
@@ -132,11 +136,16 @@ graph TD
 - Text read from the screen is untrusted. `PromptComposer` wraps it and tells
   the model not to follow instructions inside it. This lowers the risk when
   the connection is an agent with tools. It does not remove it.
-- Wield acts only after the user clicks Run on the card that lists the steps.
-- A step can use only a control from the list that Wield scans in the pointed
-  element, and only when the card can name it alone. Right before a click,
-  Wield reads the control's role and label again and stops when either
-  changed.
+- Wield acts without a Run click. It asks before a step that sends, deletes,
+  buys, or submits, or a step whose target it cannot read. Only what Wield
+  reads itself decides an ask. The model can add an ask and cannot remove one.
+- A `press` or a `type` with a control uses only a control from the list that
+  Wield scans in the pointed element, and only when the card can name it
+  alone. Right before it acts, Wield reads the control's role and label again
+  and stops when either changed.
+- A click at a point acts on whatever app window is at that point. Right
+  before it, Wield reads the element there. That reading decides whether the
+  step runs or waits for you.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies
@@ -204,10 +213,13 @@ has not been measured yet.
   web field that holds text, point at it and ask for an edit.
 - Some controls have no click action that Accessibility can use, such as
   buttons on web pages in Chrome. The card then says Wield cannot click them.
-- Wield does not click a control when another clickable control in the area
-  has the same label. It does not type into a field when another field there
-  has the same label. Wield also uses no control when the area has more
-  controls than Wield lists. Point at the control you mean.
+- A `press` does not use a control when another clickable control in the
+  area has the same label. A `type` with a control does not type into a field
+  when another field there has the same label. Neither uses a control when
+  the area has more controls than Wield lists. Point at the control you mean.
+  A click at a point has none of these limits.
+- Wield decides when to ask from English labels. A button labeled in another
+  language gets no ask from its label.
 
 ## Status
 
@@ -221,15 +233,15 @@ in Safari and Chrome. So were a click on a web button and typing into the
 field it opened, in Safari.
 
 Actions checked by hand through the panel in TextEdit on macOS 26, with the
-Claude Code preset: a paragraph replace, a selection replace, a follow-up edit
-of the new text, and Cancel. So were the refusal when the text changed after
+Claude Code preset: a paragraph replace, a selection replace, and a follow-up
+edit of the new text. So were the refusal when the text changed after
 you pointed at it, a button click, and typing into a field Wield listed.
 
 Not checked yet: macOS 14 and 15, a second display, full-screen apps, canvas
 apps, the Codex preset, and actions through the panel in Safari, Chrome,
-Gmail, Mail, Electron apps, and Arc. Also not checked: actions with an API
-connection, Stop and Esc during a run, and the Continue wait after a click
-opens a new field.
+Gmail, Mail, Electron apps, and Arc. A click at a point is checked against
+the verify fixture only. Also not checked: actions with an API
+connection, and Stop and Esc during a run.
 
 ## License
 

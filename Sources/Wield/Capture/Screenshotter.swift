@@ -5,7 +5,9 @@ import WieldCore
 enum Screenshotter {
     private static let longestSidePixels: CGFloat = 1568
 
-    static func capturePNG(ofTopLeftRect rect: CGRect) async -> Data? {
+    /// A picture of the part of `rect` on the display that holds most of it, with the pixel
+    /// size and screen area a click's pixels map through.
+    static func capture(ofTopLeftRect rect: CGRect) async -> ScreenPicture? {
         guard CGPreflightScreenCaptureAccess() else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
@@ -41,7 +43,10 @@ enum Screenshotter {
                 contentFilter: filter,
                 configuration: configuration
             )
-            return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+            guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
+            return ScreenPicture(
+                png: png, pixelWidth: image.width, pixelHeight: image.height, topLeftRect: visible, coverage: .pointedArea
+            )
         } catch {
             Log.app.error("screenshot failed: \(error.localizedDescription, privacy: .public)")
             return nil

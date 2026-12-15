@@ -26,7 +26,7 @@ public struct OpenAICompatibleConnection: Connection {
         model: String,
         acceptsImages: Bool
     ) throws -> Data {
-        let imagePNG = acceptsImages ? request.context?.imagePNG : nil
+        let imagePNG = acceptsImages ? request.context?.picture?.png : nil
         let system = PromptComposer.systemPrompt(
             for: request.context,
             image: imagePNG == nil ? .none : .attached

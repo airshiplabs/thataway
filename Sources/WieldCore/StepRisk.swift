@@ -1,0 +1,109 @@
+import CoreGraphics
+import Foundation
+
+/// What Wield read at a step's target right before the step.
+public struct StepTarget: Sendable, Equatable {
+    public let appPID: Int32
+    public let appName: String
+    /// The nearest kind Wield knows within 3 parents of the element, nil for none.
+    public let kind: PointControl.Kind?
+    public let label: String?
+    public let isSecure: Bool
+    /// The element or one of its 3 nearest parents is editable and holds a string value or
+    /// a selection.
+    public let takesText: Bool
+    /// The control's frame when `kind` is set, else the hit element's. Nil with no element.
+    public let frame: CGRect?
+
+    public init(
+        appPID: Int32,
+        appName: String,
+        kind: PointControl.Kind?,
+        label: String?,
+        isSecure: Bool,
+        takesText: Bool,
+        frame: CGRect?
+    ) {
+        self.appPID = appPID
+        self.appName = appName
+        self.kind = kind
+        self.label = label
+        self.isSecure = isSecure
+        self.takesText = takesText
+        self.frame = frame
+    }
+}
+
+/// Decides from Wield's own reading of a step's target, and the model's mark, whether the step
+/// runs, waits for the user, or is refused. Screen text can add an ask through the model and
+/// can never remove one.
+public enum StepRisk {
+    public enum Verdict: Sendable, Equatable {
+        case run
+        case ask(reason: String)
+        case refuse(reason: String, check: String)
+    }
+
+    private static let outcomes: [(outcome: String, words: [String])] = [
+        ("send or submit something", ["send", "submit", "post", "publish", "share"]),
+        ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty"]),
+        ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "subscribe", "donate", "transfer"]),
+        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree"]),
+    ]
+
+    /// The words that make a labeled control's click ask, when a word of its label starts with one.
+    public static let words: [String] = outcomes.flatMap(\.words)
+
+    static let typedSinceButtonReason = "It clicks a button after Wield typed, which can submit a form."
+    static let unknownEffect = "Wield cannot tell what this does."
+
+    /// The first rule that matches decides.
+    public static func verdict(
+        for step: ActionStep, target: StepTarget?, markedByModel: Bool, typedSinceButton: Bool,
+        heldShortcuts: Set<KeyChord>
+    ) -> Verdict {
+        if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
+        switch step {
+        case let .type(text, _) where text.contains(where: \.isNewline):
+            return .ask(reason: "The text ends a line, which can send or submit.")
+        case .replace(text: ""):
+            return .ask(reason: "It deletes the text.")
+        case .replace, .type:
+            return .run
+        case let .click(point):
+            return pointerVerdict(at: point, target: target, typedSinceButton: typedSinceButton)
+        case .press:
+            return pointerVerdict(at: nil, target: target, typedSinceButton: typedSinceButton)
+        case .typeAt, .key, .scroll, .look:
+            // Placeholder: the parser that callers use never returns these steps yet.
+            return .refuse(reason: "Not implemented.", check: "not-implemented")
+        }
+    }
+
+    /// A point as the card and the asks name it, in whole screen points.
+    public static func spot(_ point: CGPoint) -> String {
+        "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
+    }
+
+    private static func pointerVerdict(at point: CGPoint?, target: StepTarget?, typedSinceButton: Bool) -> Verdict {
+        let place = point.map(spot) ?? "this spot"
+        guard let target else { return .ask(reason: "Wield cannot tell what is at \(place).") }
+        guard target.frame != nil else { return .ask(reason: "Wield cannot tell what is at \(place) in \(target.appName).") }
+        if target.kind?.takesText == true || (target.kind == nil && target.takesText) { return .run }
+        guard let kind = target.kind, let label = target.label, !label.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return .ask(reason: unknownEffect)
+        }
+        if let outcome = outcome(of: label) {
+            return .ask(reason: "The \(kind.noun) \"\(label)\" can \(outcome).")
+        }
+        if kind == .button && typedSinceButton { return .ask(reason: typedSinceButtonReason) }
+        return .run
+    }
+
+    private static func outcome(of label: String) -> String? {
+        let labelWords = label.lowercased().split { !$0.isLetter && !$0.isNumber }
+        return outcomes.first { group in
+            labelWords.contains { word in group.words.contains { word.hasPrefix($0) } }
+        }?.outcome
+    }
+}

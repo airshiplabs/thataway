@@ -1,0 +1,222 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import WieldCore
+
+struct RiskRow: Sendable, CustomTestStringConvertible {
+    struct Taken: Sendable {
+        let step: ActionStep
+        let target: StepTarget?
+    }
+
+    enum Expected: Sendable, CustomStringConvertible {
+        case verdict(StepRisk.Verdict)
+        /// For the key asks, whose key wording the design leaves open.
+        case asks(endingWith: String)
+
+        func isMet(by verdict: StepRisk.Verdict) -> Bool {
+            switch self {
+            case let .verdict(expected):
+                return verdict == expected
+            case let .asks(suffix):
+                guard case let .ask(reason) = verdict else { return false }
+                return reason.hasSuffix(suffix)
+            }
+        }
+
+        var description: String {
+            switch self {
+            case let .verdict(expected): "\(expected)"
+            case let .asks(suffix): "ask ending with \"\(suffix)\""
+            }
+        }
+    }
+
+    let testDescription: String
+    let step: ActionStep
+    let target: StepTarget?
+    let marked: Bool
+    let before: [Taken]
+    let held: Set<KeyChord>
+    let expected: Expected
+
+    init(
+        _ testDescription: String, _ step: ActionStep, at target: StepTarget?, marked: Bool = false,
+        after before: [Taken] = [], held: Set<KeyChord> = [], gives expected: Expected
+    ) {
+        self.testDescription = testDescription
+        self.step = step
+        self.target = target
+        self.marked = marked
+        self.before = before
+        self.held = held
+        self.expected = expected
+    }
+
+    /// A real loop that took the steps before this one, so the row reads its typed-then-button flag.
+    func loopAfterTheStepsBefore() -> TaskLoop {
+        before.reduce(into: TaskLoop()) { loop, taken in loop.stepTaken(taken.step, target: taken.target) }
+    }
+}
+
+@Suite struct StepRiskTests {
+    static let point = CGPoint(x: 412, y: 300)
+    static let spot = CGRect(x: 400, y: 290, width: 80, height: 24)
+
+    static func control(_ kind: PointControl.Kind?, _ label: String?, takesText: Bool = false, isSecure: Bool = false) -> StepTarget {
+        StepTarget(appPID: 501, appName: "Mail", kind: kind, label: label, isSecure: isSecure, takesText: takesText, frame: spot)
+    }
+
+    static let noElement = StepTarget(appPID: 501, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
+    static let textField = control(.textField, "Subject", takesText: true)
+    static let textArea = control(.textArea, "Message", takesText: true)
+    static let comboBox = control(.comboBox, "To", takesText: true)
+    static let unknownTextElement = control(nil, nil, takesText: true)
+    static let slider = control(nil, "Volume")
+    static let notAControl = control(nil, nil)
+    static let passwordField = control(.textField, "Password", isSecure: true)
+    static let next = control(.button, "Next")
+    static let help = control(.link, "Help")
+
+    static let click = ActionStep.click(at: point)
+    static let typeAt = ActionStep.typeAt(text: "Q3 plan", at: point)
+    static let typedSinceButton = "It clicks a button after Wield typed, which can submit a form."
+    static let keyAsk = " can send, submit, or delete."
+
+    static let pointerAndAccessibilityRows: [RiskRow] = [
+        RiskRow("a click the model marked asks, also on Next", click, at: next, marked: true,
+                gives: .verdict(.ask(reason: "The model says this step sends, deletes, buys, or submits."))),
+        RiskRow("a type whose text has a line break asks", .type(text: "Thanks!\nBest, Ana", control: nil), at: textArea,
+                gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
+        RiskRow("a replace with empty text asks", .replace(text: ""), at: nil,
+                gives: .verdict(.ask(reason: "It deletes the text."))),
+        RiskRow("a replace with text runs", .replace(text: "Hello"), at: nil, gives: .verdict(.run)),
+        RiskRow("a type into a control runs", .type(text: "Thanks!", control: 1), at: textField, gives: .verdict(.run)),
+        RiskRow("a type at the focused field runs", .type(text: "Thanks!", control: nil), at: textArea, gives: .verdict(.run)),
+        RiskRow("a click with no window at the point asks and names no app", click, at: nil,
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300."))),
+        RiskRow("a click where Accessibility found no element asks and names the app", click, at: noElement,
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("a click on a text field runs", click, at: textField, gives: .verdict(.run)),
+        RiskRow("a click on a text area runs", click, at: textArea, gives: .verdict(.run)),
+        RiskRow("a click on a combo box runs", click, at: comboBox, gives: .verdict(.run)),
+        RiskRow("a click on an element of no known kind that takes text runs", click, at: unknownTextElement, gives: .verdict(.run)),
+        RiskRow("a click on a slider asks", click, at: slider, gives: .verdict(.ask(reason: "Wield cannot tell what this does."))),
+        RiskRow("a click on the button Send asks", click, at: control(.button, "Send"),
+                gives: .verdict(.ask(reason: "The button \"Send\" can send or submit something."))),
+        RiskRow("a click on the button Delete account asks", click, at: control(.button, "Delete account"),
+                gives: .verdict(.ask(reason: "The button \"Delete account\" can delete something."))),
+        RiskRow("a click on the button Payment asks", click, at: control(.button, "Payment"),
+                gives: .verdict(.ask(reason: "The button \"Payment\" can buy or pay."))),
+        RiskRow("a click on the button Sender asks", click, at: control(.button, "Sender"),
+                gives: .verdict(.ask(reason: "The button \"Sender\" can send or submit something."))),
+        RiskRow("a click on the button OK asks", click, at: control(.button, "OK"),
+                gives: .verdict(.ask(reason: "The button \"OK\" can confirm something."))),
+        RiskRow("a click on a button with no label asks", click, at: control(.button, nil),
+                gives: .verdict(.ask(reason: "Wield cannot tell what this does."))),
+        RiskRow("a click on an element that is not a control asks", click, at: notAControl,
+                gives: .verdict(.ask(reason: "Wield cannot tell what this does."))),
+        RiskRow("a click on the button Fixture Button runs", click, at: control(.button, "Fixture Button"), gives: .verdict(.run)),
+        RiskRow("a click on the button Next runs", click, at: next, gives: .verdict(.run)),
+        RiskRow("after a replace, a click on the button Next asks", click, at: next,
+                after: [RiskRow.Taken(step: .replace(text: "Hello"), target: nil)],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after a type at the focused field, a press on the button Next asks", .press(control: 1), at: next,
+                after: [RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea)],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after a type into a control, a click on the button Next asks", click, at: next,
+                after: [RiskRow.Taken(step: .type(text: "Thanks!", control: 1), target: textField)],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after typing and then a button click, the next click on Next runs", click, at: next,
+                after: [
+                    RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
+                    RiskRow.Taken(step: click, target: next),
+                ],
+                gives: .verdict(.run)),
+        RiskRow("after typing and then a link click, a button click still asks", click, at: next,
+                after: [
+                    RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
+                    RiskRow.Taken(step: click, target: help),
+                ],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+    ]
+
+    static let typeAtRows: [RiskRow] = [
+        RiskRow("a look runs", .look, at: nil, gives: .verdict(.run)),
+        RiskRow("a typeAt at a password field is refused", typeAt, at: passwordField,
+                gives: .verdict(.refuse(reason: "Wield does not type into password fields.", check: "secure-field"))),
+        RiskRow("a typeAt with no window at the point is refused", typeAt, at: nil,
+                gives: .verdict(.refuse(reason: "Wield found no window at 412, 300, so Wield did not type there.", check: "no-window"))),
+        RiskRow("a typeAt at a button is refused", typeAt, at: control(.button, "Send"),
+                gives: .verdict(.refuse(reason: "412, 300 in Mail is the button \"Send\", not a text field, so Wield did not type there.", check: "not-a-field"))),
+        RiskRow("a typeAt at a link is refused", typeAt, at: control(.link, "Help"),
+                gives: .verdict(.refuse(reason: "412, 300 in Mail is the link \"Help\", not a text field, so Wield did not type there.", check: "not-a-field"))),
+        RiskRow("a typeAt at a checkbox is refused", typeAt, at: control(.checkBox, "Remember me"),
+                gives: .verdict(.refuse(reason: "412, 300 in Mail is the checkbox \"Remember me\", not a text field, so Wield did not type there.", check: "not-a-field"))),
+        RiskRow("a typeAt at a radio button is refused", typeAt, at: control(.radioButton, "Daily"),
+                gives: .verdict(.refuse(reason: "412, 300 in Mail is the radio button \"Daily\", not a text field, so Wield did not type there.", check: "not-a-field"))),
+        RiskRow("a typeAt at a pop-up button is refused", typeAt, at: control(.popUpButton, "Folder"),
+                gives: .verdict(.refuse(reason: "412, 300 in Mail is the pop-up button \"Folder\", not a text field, so Wield did not type there.", check: "not-a-field"))),
+        RiskRow("a typeAt at a menu button is refused", typeAt, at: control(.menuButton, "Options"),
+                gives: .verdict(.refuse(reason: "412, 300 in Mail is the menu button \"Options\", not a text field, so Wield did not type there.", check: "not-a-field"))),
+        RiskRow("a typeAt whose text has a line break asks", .typeAt(text: "Thanks!\n", at: point), at: textArea,
+                gives: .verdict(.ask(reason: "The text ends a line, which can send or submit."))),
+        RiskRow("a typeAt at an element that takes no text asks", typeAt, at: notAControl,
+                gives: .verdict(.ask(reason: "Wield cannot tell that 412, 300 in Mail is a text field."))),
+        RiskRow("a typeAt at a text area that takes text runs", typeAt, at: textArea, gives: .verdict(.run)),
+        RiskRow("after a typeAt that typed all or some of its text, a click on the button Next asks", click, at: next,
+                after: [RiskRow.Taken(step: typeAt, target: textArea)],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+    ]
+
+    static let pointShortcut = KeyChord(keyCode: 49, modifiers: [.control, .option])
+
+    static let keyAndScrollRows: [RiskRow] = [
+        RiskRow("control option space is refused while Wield holds that shortcut", .key(.space, modifiers: [.control, .option]),
+                at: textArea, held: [pointShortcut],
+                gives: .verdict(.refuse(reason: "That key is a Wield shortcut, so Wield did not press it.", check: "wield-hotkey"))),
+        RiskRow("control option space asks when Wield does not hold that shortcut", .key(.space, modifiers: [.control, .option]),
+                at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("return asks", .key(.return, modifiers: []), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("delete asks", .key(.delete, modifiers: []), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("forward delete asks", .key(.forwardDelete, modifiers: []), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("space asks", .key(.space, modifiers: []), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("tab with command asks", .key(.tab, modifiers: [.command]), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("down with option asks", .key(.down, modifiers: [.option]), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("home with control asks", .key(.home, modifiers: [.control]), at: textArea, gives: .asks(endingWith: keyAsk)),
+        RiskRow("tab runs", .key(.tab, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("up runs", .key(.up, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("down runs", .key(.down, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("left runs", .key(.left, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("right runs", .key(.right, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("page up runs", .key(.pageUp, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("page down runs", .key(.pageDown, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("home runs", .key(.home, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("end runs", .key(.end, modifiers: []), at: textArea, gives: .verdict(.run)),
+        RiskRow("shift tab runs", .key(.tab, modifiers: [.shift]), at: textArea, gives: .verdict(.run)),
+        RiskRow("a scroll runs", .scroll(at: point, lines: 5), at: textArea, gives: .verdict(.run)),
+        RiskRow("a scroll with no window at the point runs", .scroll(at: point, lines: -5), at: nil, gives: .verdict(.run)),
+        RiskRow("after a type, a return key leaves the flag set, so a click on the button Next asks", click, at: next,
+                after: [
+                    RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
+                    RiskRow.Taken(step: .key(.return, modifiers: []), target: textArea),
+                ],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+        RiskRow("after a type, a scroll leaves the flag set, so a click on the button Next asks", click, at: next,
+                after: [
+                    RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
+                    RiskRow.Taken(step: .scroll(at: point, lines: 5), target: textArea),
+                ],
+                gives: .verdict(.ask(reason: typedSinceButton))),
+    ]
+
+    @Test(arguments: pointerAndAccessibilityRows + typeAtRows + keyAndScrollRows)
+    func theFirstMatchingRuleDecidesEachStep(_ row: RiskRow) {
+        let loop = row.loopAfterTheStepsBefore()
+        let verdict = StepRisk.verdict(
+            for: row.step, target: row.target, markedByModel: row.marked,
+            typedSinceButton: loop.typedSinceButton, heldShortcuts: row.held
+        )
+        #expect(row.expected.isMet(by: verdict), "expected \(row.expected), got \(verdict)")
+    }
+}

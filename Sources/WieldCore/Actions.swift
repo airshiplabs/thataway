@@ -81,11 +81,52 @@ public enum ActionStep: Sendable, Equatable {
     case replace(text: String)
     case press(control: Int)
     case type(text: String, control: Int?)
+    /// A real click at a global top-left screen point.
+    case click(at: CGPoint)
+    // Placeholders so the acceptance tests build. Nothing parses or runs these yet.
+    case typeAt(text: String, at: CGPoint)
+    case key(ActionKey, modifiers: Set<ActionKey.Modifier>)
+    case scroll(at: CGPoint, lines: Int)
+    case look
+}
+
+// Placeholder so the acceptance tests build. Not implemented: every key code is 0.
+public enum ActionKey: String, Sendable, CaseIterable {
+    case `return`, tab, delete, forwardDelete, space, up, down, left, right, pageUp, pageDown, home, end
+
+    public enum Modifier: String, Sendable, CaseIterable { case shift, command, option, control }
+
+    public var keyCode: UInt16 { 0 }
+}
+
+public struct KeyChord: Sendable, Hashable {
+    public let keyCode: UInt16
+    public let modifiers: Set<ActionKey.Modifier>
+
+    public init(keyCode: UInt16, modifiers: Set<ActionKey.Modifier>) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+}
+
+public struct ActionPlan: Sendable, Equatable {
+    public let steps: [ActionStep]
+    /// The indexes of the steps the model marked `"consequential": true`.
+    public let markedByModel: Set<Int>
+    /// True for a reply with no list or an empty list: the model says the task is done.
+    public let finishesTask: Bool
+
+    public init(steps: [ActionStep], markedByModel: Set<Int>, finishesTask: Bool) {
+        self.steps = steps
+        self.markedByModel = markedByModel
+        self.finishesTask = finishesTask
+    }
 }
 
 public extension ActionStep {
     /// The card line for this step. `replacing` is the text that a `replace` writes over.
-    func wording(controls: [PointControl], appName: String, replacing: String?) -> String {
+    /// `target` is what Wield read at a coordinate step's point, once it has read it.
+    func wording(controls: [PointControl], appName: String, replacing: String?, target: StepTarget? = nil) -> String {
         switch self {
         case let .replace(text):
             let start = TextFlattening.snippet(replacing ?? "", limit: PointControl.labelLimit)
@@ -96,7 +137,17 @@ public extension ActionStep {
             return "Add this text at the cursor in \(Self.name(of: id, in: controls)):"
         case .type(_, nil):
             return "Add this text at the cursor in the field with focus in \(appName):"
+        case let .click(point):
+            return "Click \(Self.place(point, target: target))."
+        case .typeAt, .key, .scroll, .look:
+            return "Not implemented."
         }
+    }
+
+    private static func place(_ point: CGPoint, target: StepTarget?) -> String {
+        guard let target else { return "at \(StepRisk.spot(point))" }
+        guard let kind = target.kind, let label = target.label else { return "at \(StepRisk.spot(point)) in \(target.appName)" }
+        return "the \(kind.noun) \"\(TextFlattening.snippet(label, limit: PointControl.labelLimit))\" in \(target.appName)"
     }
 
     private static func name(of id: Int, in controls: [PointControl]) -> String {
@@ -128,12 +179,13 @@ public enum ActionReply {
         return visible + rest
     }
 
-    /// The steps the reply proposes, checked against what Wield can act on.
-    /// An empty array means the reply proposes nothing.
-    public static func steps(in reply: String, scope: ActionScope?) throws -> [ActionStep] {
-        guard let body = try blockBody(in: reply) else { return [] }
+    /// The steps the reply proposes, checked against what Wield can act on. A reply with no
+    /// list, or an empty list, finishes the task with no steps. `picture` is the screenshot the
+    /// request carried, which a coordinate step's pixels refer to.
+    public static func plan(in reply: String, scope: ActionScope?, picture: ScreenPicture?) throws -> ActionPlan {
+        guard let body = try blockBody(in: reply) else { return finished }
         let entries = try decode(body)
-        guard !entries.isEmpty else { return [] }
+        guard !entries.isEmpty else { return finished }
         guard let scope, case let .element(text, controls, listCut) = scope else {
             if case let .unavailable(reason) = scope { throw ActionReplyError.cannotAct(reason: reason) }
             throw ActionReplyError.cannotAct(reason: noContextReason)
@@ -141,11 +193,13 @@ public enum ActionReply {
         guard entries.count <= stepLimit else { throw ActionReplyError.tooManySteps }
 
         var steps: [ActionStep] = []
+        var marked: Set<Int> = []
         for (index, entry) in entries.enumerated() {
             let number = index + 1
             guard let action = entry["action"] as? String else {
                 throw ActionReplyError.malformed("step \(number) has no action")
             }
+            if try isMarked(entry, step: number) { marked.insert(index) }
             switch action {
             case "replace":
                 let newText = try stepText(of: entry, step: number).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -172,11 +226,44 @@ public enum ActionReply {
                     try checkTarget(id, in: scope, controls: controls, listCut: listCut)
                 }
                 steps.append(.type(text: typed, control: id))
+            case "click":
+                steps.append(.click(at: try point(of: entry, step: number, in: picture)))
             default:
                 throw ActionReplyError.unknownAction(action)
             }
         }
-        return steps
+        return ActionPlan(steps: steps, markedByModel: marked, finishesTask: false)
+    }
+
+    private static let finished = ActionPlan(steps: [], markedByModel: [], finishesTask: true)
+
+    private static func isMarked(_ entry: [String: Any], step: Int) throws -> Bool {
+        guard let value = entry["consequential"] else { return false }
+        guard isBoolean(value), let marked = value as? Bool else {
+            throw ActionReplyError.malformed("step \(step) has a consequential that is not true or false")
+        }
+        return marked
+    }
+
+    /// Maps the step's `x` and `y`, pixels of the request's screenshot, to a screen point.
+    private static func point(of entry: [String: Any], step: Int, in picture: ScreenPicture?) throws -> CGPoint {
+        guard let picture else { throw ActionReplyError.noPicture }
+        guard let x = number(entry["x"]), let y = number(entry["y"]) else {
+            throw ActionReplyError.malformed("step \(step) needs numbers for x and y")
+        }
+        guard let point = picture.screenPoint(x: x, y: y) else { throw ActionReplyError.outsidePicture(step: step) }
+        return point
+    }
+
+    // JSONSerialization reads true and false as NSNumber, so `as? Double` alone takes a Boolean
+    // for 1 or 0.
+    private static func number(_ value: Any?) -> Double? {
+        guard let value, !isBoolean(value), let number = value as? NSNumber else { return nil }
+        return number.doubleValue
+    }
+
+    private static func isBoolean(_ value: Any) -> Bool {
+        CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID()
     }
 
     private static func stepText(of entry: [String: Any], step: Int) throws -> String {
@@ -256,6 +343,12 @@ public enum ActionReplyError: LocalizedError, Equatable {
     case tooLong
     case takesNoText(control: Int)
     case cannotAct(reason: String)
+    case noPicture
+    case outsidePicture(step: Int)
+    // Placeholders so the acceptance tests build. Nothing throws these yet.
+    case unknownKey(String)
+    case typedTextTooLong(step: Int)
+    case elementStepUnavailable(reason: String)
 
     public var errorDescription: String? {
         switch self {
@@ -291,12 +384,34 @@ public enum ActionReplyError: LocalizedError, Equatable {
             "Step \(step) types no text, so Wield shows none of the steps."
         case let .takesNoText(control):
             "Control \(control) does not take text, so Wield cannot type into it."
+        case .noPicture:
+            "Wield has no screenshot to place this step on. Screen Recording must be on, and the connection must accept images."
+        case let .outsidePicture(step):
+            "Step \(step) points outside the screenshot."
+        case .unknownKey, .typedTextTooLong, .elementStepUnavailable:
+            "Not implemented."
+        }
+    }
+}
+
+/// How a done step reached the screen.
+public enum StepVia: Sendable, Equatable {
+    case accessibility, pointer, keyboard, pointerInstead, screen
+
+    /// The result line the card shows under a done step.
+    public var resultLine: String {
+        switch self {
+        case .accessibility: "Done through Accessibility."
+        case .pointer: "Done with the pointer."
+        case .keyboard: "Done with the keyboard."
+        case .pointerInstead: "Done with the pointer, because Accessibility could not press it."
+        case .screen: "Looked at the screen."
         }
     }
 }
 
 public enum StepResult: Sendable, Equatable {
-    case done
+    case done(via: StepVia)
     case failed(reason: String)
 }
 
@@ -365,50 +480,68 @@ public enum WriteVerdict: Sendable, Equatable {
 public struct ActionRun: Sendable, Equatable {
     public enum StepState: Sendable, Equatable {
         case pending
-        case done
+        case done(StepVia)
         case failed(String)
         case skipped
     }
 
+    public enum StopReason: Sendable, Equatable {
+        case user
+    }
+
+    /// Why a chunk ended before its last step.
+    public enum Halt: Sendable, Equatable {
+        case ask(reason: String, target: StepTarget?)
+    }
+
+    // Placeholder so the acceptance tests build. Not implemented: nothing sets `approval`.
+    public struct Approval: Sendable, Equatable {
+        public let step: Int
+        public let target: StepTarget?
+    }
+
     public enum Phase: Sendable, Equatable {
-        case proposed
         case running
-        case stopping
-        case waiting
+        case stopping(StopReason)
+        /// Wield asks the user before step `step`, an index into `steps`.
+        case waiting(step: Int, reason: String, target: StepTarget?)
         case finished
-        case stopped
+        case stopped(StopReason)
         case blocked(reason: String)
-        case dismissed
     }
 
     public let steps: [ActionStep]
-    public private(set) var states: [StepState]
-    public private(set) var phase: Phase
+    public let markedByModel: Set<Int>
     public let replacing: String?
+    public private(set) var states: [StepState]
+    /// What Wield read at each step right before it, or nil before that read.
+    public private(set) var targets: [StepTarget?]
+    public private(set) var phase: Phase
+    public private(set) var approval: Approval?
 
-    public init(steps: [ActionStep], replacing: String?) {
-        self.steps = steps
-        self.states = Array(repeating: .pending, count: steps.count)
-        self.phase = .proposed
+    public init(plan: ActionPlan, replacing: String?) {
+        steps = plan.steps
+        markedByModel = plan.markedByModel
         self.replacing = replacing
-    }
-
-    public mutating func approve() {
-        guard phase == .proposed || phase == .waiting else { return }
+        states = Array(repeating: .pending, count: plan.steps.count)
+        targets = Array(repeating: nil, count: plan.steps.count)
         phase = .running
     }
 
-    public mutating func block(reason: String) {
-        guard phase == .proposed || phase == .waiting else { return }
-        phase = .blocked(reason: reason)
+    // Placeholder so the acceptance tests build. Not implemented: changes nothing.
+    public mutating func approve() {}
+
+    public mutating func setTarget(_ target: StepTarget?, at index: Int) {
+        guard targets.indices.contains(index) else { return }
+        targets[index] = target
     }
 
     /// Sets the first pending step to the result. A failure skips every later pending step.
     public mutating func record(_ result: StepResult) {
-        guard phase == .running || phase == .stopping, let index = states.firstIndex(of: .pending) else { return }
+        guard isActing, let index = states.firstIndex(of: .pending) else { return }
         switch result {
-        case .done:
-            states[index] = .done
+        case let .done(via):
+            states[index] = .done(via)
         case let .failed(reason):
             states[index] = .failed(reason)
             for later in states.indices.dropFirst(index + 1) where states[later] == .pending {
@@ -418,36 +551,45 @@ public struct ActionRun: Sendable, Equatable {
     }
 
     /// The run task's last call. It is the only exit from `stopping`, so a stopped run stays
-    /// acting until the step in flight ends.
-    public mutating func chunkEnded() {
-        switch phase {
-        case .running:
-            let next = states.firstIndex(of: .pending)
-            let waits = firstFailure == nil && next.map { Self.needsSecondApproval(before: $0, in: steps) } == true
-            phase = waits ? .waiting : .finished
-        case .stopping:
-            phase = .stopped
+    /// acting until the step in flight ends. An ask waits at the first pending step.
+    public mutating func chunkEnded(halt: Halt?) {
+        switch (phase, halt) {
+        case let (.running, .ask(reason, target)?):
+            guard let next = states.firstIndex(of: .pending) else {
+                phase = .finished
+                return
+            }
+            phase = .waiting(step: next, reason: reason, target: target)
+        case (.running, nil):
+            phase = .finished
+        case let (.stopping(reason), _):
+            phase = .stopped(reason)
         default:
             return
         }
     }
 
-    public mutating func stop() {
+    public mutating func stop(_ reason: StopReason) {
         switch phase {
-        case .running: phase = .stopping
-        case .waiting: phase = .stopped
+        case .running: phase = .stopping(reason)
+        case .waiting: phase = .stopped(reason)
         default: return
         }
     }
 
-    public mutating func dismiss() {
-        guard phase == .proposed else { return }
-        phase = .dismissed
+    /// Ends the run with no step taken, before any step ran or while it waits.
+    public mutating func block(reason: String) {
+        switch phase {
+        case .running where states.allSatisfy({ $0 == .pending }), .waiting:
+            phase = .blocked(reason: reason)
+        default:
+            return
+        }
     }
 
     public var summary: String? {
         switch phase {
-        case .proposed, .running, .waiting:
+        case .running, .waiting:
             return nil
         case .finished:
             if let failure = firstFailure {
@@ -456,26 +598,22 @@ public struct ActionRun: Sendable, Equatable {
             return "Done. Ran \(doneCount) of \(stepCount)."
         case let .blocked(reason):
             return doneCount == 0 ? "Nothing ran. \(reason)" : "Ran \(doneCount) of \(stepCount). \(reason)"
-        case .dismissed:
-            return "Not run."
         case .stopping:
             return "Stopping after the current step."
-        case .stopped:
+        case .stopped(.user):
             let stopped = "Stopped. Ran \(doneCount) of \(stepCount)."
             return firstFailure.map { "\(stopped) Step \($0.number) failed: \($0.reason)" } ?? stopped
         }
     }
 
-    /// The line added after the proposing reply in later requests, so the model never reads
-    /// a proposal as done when it did not run.
+    /// The line added after the reply in later requests, so the model never reads a step as
+    /// done when it did not run.
     public var historyNote: String {
         let ran = "Wield ran \(doneCount) of \(steps.count) proposed \(steps.count == 1 ? "step" : "steps")"
         switch phase {
-        case .proposed, .dismissed:
-            return "(The user did not run the proposed steps.)"
         case .finished:
             return firstFailure.map { "(\(ran). Step \($0.number) failed: \($0.reason))" } ?? "(\(ran).)"
-        case .stopped:
+        case .stopped(.user):
             return "(\(ran), then the user stopped the run.)"
         case let .blocked(reason):
             return "(\(ran). \(reason))"
@@ -484,17 +622,16 @@ public struct ActionRun: Sendable, Equatable {
         }
     }
 
-    /// True for a press that comes after a type into a field that Wield finds only at run time.
-    /// The card could not name that field, so the user looks at it before the click.
-    public static func needsSecondApproval(before index: Int, in steps: [ActionStep]) -> Bool {
-        guard steps.indices.contains(index), case .press = steps[index] else { return false }
-        return steps[..<index].contains { step in
-            if case .type(_, nil) = step { return true }
-            return false
+    private var isActing: Bool {
+        switch phase {
+        case .running, .stopping: true
+        default: false
         }
     }
 
-    private var doneCount: Int { states.filter { $0 == .done }.count }
+    private var doneCount: Int {
+        states.filter { if case .done = $0 { true } else { false } }.count
+    }
 
     private var stepCount: String { steps.count == 1 ? "1 step" : "\(steps.count) steps" }
 
@@ -510,7 +647,7 @@ private extension ActionStep {
     var writesText: Bool {
         switch self {
         case .replace, .type: true
-        case .press: false
+        case .press, .click, .typeAt, .key, .scroll, .look: false
         }
     }
 }

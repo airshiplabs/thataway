@@ -32,12 +32,15 @@ The session holds:
 
 - **WieldFixture**: a window with known content. `wieldctl fixture` prints
   each element's frame, a point inside it, and its text: `label` (yellow),
-  `button`, `textView`, `paragraph1`, `paragraph2`, `canvas` (magenta, no
-  accessibility text).
+  `button`, `send` (a Send button), `textView`, `paragraph1`, `paragraph2`,
+  `canvas` (magenta, no accessibility text). `clicks` counts the clicks each
+  button got.
 - **Stub model**: an OpenAI-compatible server that saves every request and
-  replies `Stub reply N. You asked: "<question>"`.
+  replies `Stub reply N. You asked: "<question>"`. Model `stub-script`
+  replies from `<session>/script.json` instead. The docstring of
+  `scripts/verify/stub-model.py` gives its format.
 - **Connections** in the profile: `Stub API`, `Stub API error` (answers HTTP
-  500), `Stub command`, `Stub command failure` (exits 1).
+  500), `Stub command`, `Stub command failure` (exits 1), `Stub script`.
 
 ## Commands
 
@@ -67,11 +70,13 @@ display.
 
 | Field | Meaning |
 | --- | --- |
-| `accessibility`, `screenRecording` | The two macOS grants |
+| `accessibility`, `screenRecording`, `inputPosting` | The macOS grants. `inputPosting` lets Wield post clicks and keys |
 | `frontmostApp` | The app that has focus. Wield must never be it while the panel is open |
 | `pointMode.active`, `.outline`, `.chip`, `.role`, `.widenedLevels` | The overlay: on or off, the outlined frame, the label above it |
 | `panel.open`, `.frame`, `.chipTitle`, `.chipSnippet` | The chat panel and its header |
 | `panel.draft`, `.messages`, `.streaming`, `.error`, `.inputMode` | What the panel shows |
+| `panel.runs` | One entry per step card: `phase`, `waiting` (the ask row), `summary`, and `steps` with `line`, `state`, `result` |
+| `panel.buttons` | Top-left screen frames of the ask-row and input-bar buttons, such as `ask.Stop` |
 | `connections`, `selectedConnection` | The profile's connections |
 | `pointShortcut`, `askShortcut`, `shortcutError` | Registered shortcuts |
 | `settingsVisible`, `settingsFrame` | The Settings window |

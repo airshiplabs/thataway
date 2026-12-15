@@ -106,6 +106,20 @@ final class ElementReader: @unchecked Sendable {
     private var appElements: [pid_t: AXUIElement] = [:]
     private var windows: [WindowInfo] = []
     private var windowsReadAt: ContinuousClock.Instant?
+    private let systemWide: AXUIElement = {
+        let element = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(element, ElementReader.messagingTimeout)
+        return element
+    }()
+    #if WIELD_TEST_HOOKS
+    private let targetReadDelayLock = OSAllocatedUnfairLock(initialState: 0.0)
+
+    /// Seconds `run` waits after each target read, so a check can stop a run during the read.
+    var targetReadDelay: Double {
+        get { targetReadDelayLock.withLock { $0 } }
+        set { targetReadDelayLock.withLock { $0 = newValue } }
+    }
+    #endif
 
     func hover(atTopLeft point: CGPoint) async -> HoverResult {
         let ticket = latestHoverTicket.withLock { latest in
@@ -229,20 +243,71 @@ final class ElementReader: @unchecked Sendable {
         return nil
     }
 
-    /// Does the steps in order and stops after the first failure. Each step sends its AX calls
-    /// to the reader queue as one closure, so calls from two runs never interleave on one field.
+    /// The gate's answer before a step: go, end the chunk before the step, or fail the step.
+    enum Gate: Sendable {
+        case go
+        case halt(ActionRun.Halt)
+        case fail(reason: String, check: String)
+    }
+
+    struct RunEnd: Sendable {
+        var targets: ActionTargets
+        var halt: ActionRun.Halt?
+    }
+
+    /// Does the steps from index `first` in order and stops after the first failure. Before
+    /// each step it reads the step's target and asks the gate. A Stop can land during either
+    /// wait, so it checks for a cancel after each one, and no await comes between the last
+    /// check and the step. Each Accessibility step sends its AX calls to the reader queue as
+    /// one closure, so calls from two runs never interleave on one field.
     func run(
         _ steps: [ActionStep],
+        from first: Int,
         on targets: ActionTargets,
         appName: String,
-        report: @escaping @MainActor @Sendable (StepResult) -> Void
-    ) async -> ActionTargets {
-        var targets = targets
+        gate: @escaping @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate,
+        report: @escaping @MainActor @Sendable (Int, StepTarget?, StepResult) -> Void
+    ) async -> RunEnd {
+        var end = RunEnd(targets: targets)
         var notes: [StepNote] = []
         var cancelled = false
         var focusBeforePress: AXElementBox?
         var previousWasPress = false
-        steps: for step in steps {
+        steps: for index in steps.indices.dropFirst(first) {
+            let step = steps[index]
+            guard !Task.isCancelled else {
+                cancelled = true
+                break
+            }
+            let read = await readTarget(of: step, targets: end.targets, appName: appName)
+            #if WIELD_TEST_HOOKS
+            let delay = targetReadDelay
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            #endif
+            guard !Task.isCancelled else {
+                cancelled = true
+                break
+            }
+            let target: StepTarget?
+            switch read {
+            case let .target(found):
+                target = found
+            case let .failed(failure):
+                notes.append(StepNote(kind: step.logName, check: failure.check))
+                await report(index, nil, .failed(reason: failure.reason))
+                break steps
+            }
+            switch await gate(index, step, target, step.point) {
+            case .go:
+                break
+            case let .halt(halt):
+                end.halt = halt
+                break steps
+            case let .fail(reason, check):
+                notes.append(StepNote(kind: step.logName, check: check))
+                await report(index, target, .failed(reason: reason))
+                break steps
+            }
             // A closure already on the queue runs even after a cancel, so the send is the
             // last point where a Stop can keep a step from starting.
             guard !Task.isCancelled else {
@@ -252,15 +317,17 @@ final class ElementReader: @unchecked Sendable {
             let outcome: StepOutcome
             switch step {
             case let .replace(text):
-                outcome = await onQueue { [targets] in self.replace(with: text, edit: targets.edit, appName: appName) }
+                outcome = await onQueue { [targets = end.targets] in self.replace(with: text, edit: targets.edit, appName: appName) }
             case let .press(id):
-                outcome = await onQueue { [targets] in self.press(id, targets: targets, appName: appName) }
+                outcome = await onQueue { [targets = end.targets] in self.press(id, targets: targets, appName: appName) }
                 focusBeforePress = outcome.focusBeforePress
             case let .type(text, id?):
-                outcome = await onQueue { [targets] in self.type(text, intoControl: id, targets: targets, appName: appName) }
+                outcome = await onQueue { [targets = end.targets] in
+                    self.type(text, intoControl: id, targets: targets, appName: appName)
+                }
             case let .type(text, nil):
                 if previousWasPress {
-                    switch await waitForNewField(after: focusBeforePress, targets: targets) {
+                    switch await waitForNewField(after: focusBeforePress, targets: end.targets) {
                     case .found:
                         break
                     case .cancelled:
@@ -269,7 +336,7 @@ final class ElementReader: @unchecked Sendable {
                     case .timedOut:
                         let note = StepNote(kind: "type", check: "no-new-field")
                         notes.append(note)
-                        await report(.failed(reason: "No new text field got focus after the click."))
+                        await report(index, target, .failed(reason: "No new text field got focus after the click."))
                         break steps
                     }
                     // A Stop during the last poll's read comes after every check in the wait,
@@ -279,23 +346,183 @@ final class ElementReader: @unchecked Sendable {
                         break steps
                     }
                 }
-                outcome = await onQueue { [targets] in self.typeAtFocus(text, targets: targets, appName: appName) }
+                outcome = await onQueue { [targets = end.targets] in self.typeAtFocus(text, targets: targets, appName: appName) }
+            case let .click(point):
+                outcome = await Self.click(at: point)
+            case .typeAt, .key, .scroll, .look:
+                // Placeholder: the parser that callers use never returns these steps yet.
+                preconditionFailure("not implemented")
             }
             previousWasPress = if case .press = step { true } else { false }
-            if let moved = outcome.movedEdit { targets.edit = moved }
+            if let moved = outcome.movedEdit { end.targets.edit = moved }
             notes.append(outcome.note)
-            await report(outcome.result)
+            await report(index, target, outcome.result)
             if case .failed = outcome.result { break }
         }
-        let kinds = steps.map(\.logName).joined(separator: ",")
-        let outcome = notes.firstIndex { $0.failed }.map { "failed step \($0 + 1)" }
-            ?? (cancelled ? "stopped before step \(notes.count + 1)" : "all done")
+        let kinds = steps[first...].map(\.logName).joined(separator: ",")
+        let outcome = notes.firstIndex { $0.failed }.map { "failed step \(first + $0 + 1)" }
+            ?? (end.halt != nil ? "halted before step \(first + notes.count + 1)" : nil)
+            ?? (cancelled ? "stopped before step \(first + notes.count + 1)" : "all done")
         let details = notes.map(\.logLine).joined(separator: " ")
         Log.app.notice("""
-            action-run steps=\(steps.count, privacy: .public) kinds=\(kinds, privacy: .public) \
+            action-run steps=\(steps.count - first, privacy: .public) kinds=\(kinds, privacy: .public) \
             outcome=\(outcome, privacy: .public) \(details, privacy: .public)
             """)
-        return targets
+        return end
+    }
+
+    private static func click(at point: CGPoint) async -> StepOutcome {
+        var note = StepNote(kind: "click")
+        do throws(InputPoster.Failure) {
+            try await InputPoster.click(at: point)
+            note.via = .pointer
+            return StepOutcome(result: .done(via: .pointer), note: note)
+        } catch {
+            note.check = error.check
+            return StepOutcome(result: .failed(reason: error.reason), note: note)
+        }
+    }
+
+    /// Reads what a step will act on, right before the gate.
+    private func readTarget(of step: ActionStep, targets: ActionTargets, appName: String) async -> TargetRead {
+        await onQueue {
+            let watch = Stopwatch("target-read", quiet: true)
+            defer { watch.stop() }
+            switch step {
+            case .replace:
+                return .target(nil)
+            case let .press(id), let .type(_, id?):
+                return self.controlTarget(id, targets: targets, appName: appName)
+            case .type(_, nil):
+                return .target(self.focusTarget(of: targets.pid))
+            case let .click(point):
+                return .target(self.target(at: point))
+            case .typeAt, .key, .scroll, .look:
+                return .target(nil)
+            }
+        }
+    }
+
+    /// The element at a top-left point in the topmost window there, at any layer. Nil when no
+    /// window but Wield's lies at the point.
+    func target(atTopLeft point: CGPoint) async -> StepTarget? {
+        await onQueue { self.target(at: point) }
+    }
+
+    /// The app's focused element. With none, the target holds only the app.
+    func focusTarget(in pid: pid_t) async -> StepTarget {
+        await onQueue { self.focusTarget(of: pid) }
+    }
+
+    /// The window server's hit test comes first. It skips windows that let clicks through,
+    /// which the window list cannot tell apart: the tree print found screencaptureui keeping
+    /// a full-screen window at layer 24, above every app window, that takes no clicks. With no
+    /// element there, or with Wield's own window on top, the topmost other window in the list
+    /// names the app.
+    private func target(at point: CGPoint) -> StepTarget? {
+        var hit: AXUIElement?
+        var pid: pid_t = 0
+        if AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit) == .success,
+           let hit, AXUIElementGetPid(hit, &pid) == .success, pid != ownPID {
+            let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
+            return describeTarget(hit, pid: pid, appName: appName)
+        }
+        guard let window = topWindow(at: point) else { return nil }
+        var found: AXUIElement?
+        let error = AXUIElementCopyElementAtPosition(appElement(for: window.pid), Float(point.x), Float(point.y), &found)
+        guard error == .success, let found else { return Self.noElement(pid: window.pid, appName: window.name) }
+        return describeTarget(found, pid: window.pid, appName: window.name)
+    }
+
+    private func focusTarget(of pid: pid_t) -> StepTarget {
+        let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
+        guard let focused = focusedElement(in: pid) else { return Self.noElement(pid: pid, appName: appName) }
+        return describeTarget(focused, pid: pid, appName: appName)
+    }
+
+    private static func noElement(pid: pid_t, appName: String) -> StepTarget {
+        StepTarget(appPID: pid, appName: appName, kind: nil, label: nil, isSecure: false, takesText: false, frame: nil)
+    }
+
+    /// Walks up from the hit element to the nearest kind Wield knows, within `editAncestorLimit`
+    /// parents, and reads its label the way the scan does.
+    private func describeTarget(_ hit: AXUIElement, pid: pid_t, appName: String) -> StepTarget {
+        let hitFields = readFields(of: hit).fields
+        var control: (element: AXUIElement, kind: PointControl.Kind, fields: NodeFields)?
+        var current = hit
+        var fields = hitFields
+        for _ in 0...Self.editAncestorLimit {
+            if let fields, let role = fields.role, let kind = Self.kind(ofRole: role) {
+                control = (current, kind, fields)
+                break
+            }
+            guard
+                let parent = element(current, kAXParentAttribute),
+                string(parent, kAXRoleAttribute) != kAXWindowRole,
+                string(parent, kAXRoleAttribute) != kAXApplicationRole
+            else { break }
+            current = parent
+            fields = readFields(of: parent).fields
+        }
+        let isSecure = hitFields?.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
+        return StepTarget(
+            appPID: pid,
+            appName: appName,
+            kind: control?.kind,
+            label: control.flatMap { controlLabel(of: $0.element, kind: $0.kind, fields: $0.fields) },
+            isSecure: isSecure,
+            takesText: editableElement(from: hit).map(takesText) ?? false,
+            frame: control.map { frame(of: $0.element) } ?? frame(of: hit)
+        )
+    }
+
+    /// The scanned control, read again: a change since the scan fails the step here.
+    private func controlTarget(_ id: Int, targets: ActionTargets, appName: String) -> TargetRead {
+        guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
+            return .failed(StepFailure(Self.noSuchControl, check: "no-control-target"))
+        }
+        do throws(StepFailure) {
+            _ = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
+        } catch {
+            return .failed(error)
+        }
+        let element = control.element.element
+        return .target(StepTarget(
+            appPID: targets.pid,
+            appName: appName,
+            kind: kind,
+            label: control.fullLabel,
+            isSecure: false,
+            takesText: takesText(element),
+            frame: frame(of: element)
+        ))
+    }
+
+    /// True for an editable element that holds typed text: a string value or a selection.
+    /// A slider's value is settable too, but it is a number with no selection.
+    private func takesText(_ element: AXUIElement) -> Bool {
+        isEditable(element) && (copy(element, kAXValueAttribute) is String || copy(element, kAXSelectedTextRangeAttribute) != nil)
+    }
+
+    /// The topmost window at the point, at any layer, from a fresh window list. It skips
+    /// Wield's own windows and never touches the cache `hit(at:)` keeps for hover, because a
+    /// step can open a window less than that cache's lifetime before the next step.
+    private func topWindow(at point: CGPoint) -> (pid: pid_t, name: String)? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        for info in list {
+            guard
+                let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                let alpha = info[kCGWindowAlpha as String] as? Double, alpha > 0.01,
+                let boundsDictionary = info[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: boundsDictionary as CFDictionary),
+                bounds.contains(point)
+            else { continue }
+            let name = info[kCGWindowOwnerName as String] as? String
+                ?? NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
+            return (pid, name)
+        }
+        return nil
     }
 
     /// Polls the app's focused element after a press, one short read closure per poll, so the
@@ -472,7 +699,7 @@ final class ElementReader: @unchecked Sendable {
             try stopOnFatal(error, appName: appName)
             switch error {
             case .success:
-                return StepOutcome(result: .done, note: note, focusBeforePress: focusBefore)
+                return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), focusBeforePress: focusBefore)
             case .actionUnsupported:
                 throw StepFailure("The \(name) cannot be clicked by Wield.", check: "press-action")
             default:
@@ -494,7 +721,7 @@ final class ElementReader: @unchecked Sendable {
         do throws(StepFailure) {
             _ = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
             let typed = try typeText(text, into: field, appName: appName, note: &note)
-            return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
+            return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
@@ -517,7 +744,7 @@ final class ElementReader: @unchecked Sendable {
                 throw StepFailure("The field with focus is in another window.", check: "other-window")
             }
             let typed = try typeText(text, into: field, appName: appName, note: &note)
-            return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
+            return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
@@ -583,7 +810,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     /// Reads the control again and throws when its role, subrole, or label differs from the
-    /// scan, so a step never uses a control that became another one after approval.
+    /// scan, so a step never uses a control that became another one since the user pointed.
     private func checkedFields(
         of control: ControlTarget,
         kind: PointControl.Kind,
@@ -594,7 +821,7 @@ final class ElementReader: @unchecked Sendable {
         let (error, read) = readFields(of: element)
         try stopOnFatal(error, appName: appName)
         let changed = { (part: String) in
-            StepFailure("The \(name) in \(appName) changed after you approved the step, so Wield did not use it.", check: part)
+            StepFailure("The \(name) in \(appName) changed since you pointed at it, so Wield did not use it.", check: part)
         }
         guard let fields = read, fields.role == control.role else { throw changed("role") }
         guard fields.subrole != kAXSecureTextFieldSubrole else { throw changed("subrole") }
@@ -654,7 +881,7 @@ final class ElementReader: @unchecked Sendable {
             note.check = "no-edit-target"
             return StepOutcome(result: .failed(reason: "Wield found no text to replace here. Point at it again."), note: note)
         }
-        if text.utf16.elementsEqual(edit.original.utf16) { return StepOutcome(result: .done, note: note) }
+        if text.utf16.elementsEqual(edit.original.utf16) { return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility)) }
         let element = edit.element.element
         do throws(StepFailure) {
             focus(element)
@@ -675,7 +902,7 @@ final class ElementReader: @unchecked Sendable {
                 note: &note
             )
             let written = AppliedWrite(range: edit.range, length: text.utf16.count, before: before, value: value)
-            return StepOutcome(result: .done, note: note, movedEdit: Self.movedEdit(edit, by: written, in: element))
+            return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(edit, by: written, in: element))
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
@@ -1153,6 +1380,11 @@ private enum TextWrite {
     case type
 }
 
+private enum TargetRead {
+    case target(StepTarget?)
+    case failed(StepFailure)
+}
+
 private enum FocusWait {
     case found
     case timedOut
@@ -1200,11 +1432,24 @@ private struct StepNote {
     var path: Int?
     var verdict: WriteVerdict?
     var check: String?
+    var via: StepVia?
 
     var failed: Bool { check != nil }
 
+    func via(_ how: StepVia) -> StepNote {
+        var note = self
+        note.via = how
+        return note
+    }
+
     var logLine: String {
-        "\(kind)[path=\(path.map(String.init) ?? "-") verdict=\(verdict.map { "\($0)" } ?? "-") check=\(check ?? "-")]"
+        let fields = [
+            "path=\(path.map(String.init) ?? "-")",
+            "verdict=\(verdict.map { "\($0)" } ?? "-")",
+            "check=\(check ?? "-")",
+            "via=\(via.map { "\($0)" } ?? "-")",
+        ]
+        return "\(kind)[\(fields.joined(separator: " "))]"
     }
 }
 
@@ -1230,6 +1475,16 @@ private extension ActionStep {
         case .replace: "replace"
         case .press: "press"
         case .type: "type"
+        case .click: "click"
+        case .typeAt, .key, .scroll, .look: "not-implemented"
+        }
+    }
+
+    /// The screen point a coordinate step acts at, for the gate's Wield-window check.
+    var point: CGPoint? {
+        switch self {
+        case let .click(point): point
+        case .replace, .press, .type, .typeAt, .key, .scroll, .look: nil
         }
     }
 }

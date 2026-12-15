@@ -320,7 +320,9 @@ def launch(run):
         "a process under %s with CDHash %s" % (harness.SHARED_APP, built),
         "%s with CDHash %s" % (running, shared),
     )
-    expected = [harness.STUB_API, harness.STUB_API_ERROR, harness.STUB_COMMAND, harness.STUB_COMMAND_FAILURE]
+    expected = [
+        harness.STUB_API, harness.STUB_API_ERROR, harness.STUB_COMMAND, harness.STUB_COMMAND_FAILURE, harness.STUB_SCRIPT,
+    ]
     run.e.check("launch", "the profile's connections loaded", state["connections"] == expected, expected, state["connections"])
     run.e.check(
         "launch", "Settings stays closed when a connection exists and Accessibility is on",
@@ -704,6 +706,734 @@ def first_run(run):
         run.shot("first-run-settings")
 
 
+LOOK_NOTE = (
+    "Wield took the steps above. A new screenshot of the whole screen is attached. "
+    "Reply with the next steps, or with no block when the task is done."
+)
+WHOLE_SCREEN = "A screenshot of the whole screen, taken after Wield's last steps, is attached."
+POINTED_AREA_LINE = re.compile(r"The user pointed at x [\d.]+ to [\d.]+, y [\d.]+ to [\d.]+ in it\.")
+STUB_FAILURE = 'HTTP 500: {"error":{"message":"stub failure on purpose"}}'
+CLICK_CENTER = '{"action": "click", "x": {cx}, "y": {cy}}'
+LOOK = '{"action": "look"}'
+
+
+def actions(*steps):
+    return "<wield_actions>[%s]</wield_actions>" % ", ".join(steps)
+
+
+def click_point(x, y):
+    """A click at top-left screen point x, y. The stub turns {point:X,Y} into
+    the "x" and "y" members for that point's pixel in the request's picture."""
+    return '{"action": "click", {point:%g,%g}}' % (x, y)
+
+
+def type_center(text):
+    return '{"action": "type", "text": %s, "x": {cx}, "y": {cy}}' % json.dumps(text)
+
+
+def center(frame):
+    return frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
+
+
+def inflate(frame, by):
+    return {"x": frame["x"] - by, "y": frame["y"] - by, "width": frame["width"] + 2 * by, "height": frame["height"] + 2 * by}
+
+
+def write_script(run, replies, pointed_frame=None):
+    script = {"replies": replies}
+    if pointed_frame:
+        script["pointedFrame"] = [pointed_frame[side] for side in ("x", "y", "width", "height")]
+    (run.directory / "script.json").write_text(json.dumps(script))
+
+
+def fixture_frame(run, element):
+    return run.fixture_now()[element]["frame"]
+
+
+def clicks(run, element):
+    return run.fixture_now()["clicks"][element]
+
+
+def scroll_text(run):
+    return run.fixture_now()["scrollText"]
+
+
+def loop_of(state):
+    return state["panel"].get("loop") or {}
+
+
+def runs_of(state):
+    return state["panel"].get("runs") or []
+
+
+def panel_button(state, key):
+    return center(state["panel"]["buttons"][key])
+
+
+def draft_point(state):
+    frame = state["panel"]["frame"]
+    return frame["x"] + 40, frame["y"] + frame["height"] - 22
+
+
+def last_user_message(request):
+    return [message for message in request["body"]["messages"] if message["role"] == "user"][-1]
+
+
+def acting_possible(run, scenario):
+    """Selects the scripted stub. Returns False when Wield cannot look or post
+    input, after recording why."""
+    if not run.screen_recording:
+        run.e.blocked(
+            scenario, "Wield can look at the screen",
+            "Screen Recording is off for Wield. Turn it on in System Settings > Privacy & Security > "
+            "Screen & System Audio Recording, then run again.",
+        )
+        return False
+    posting = run.wield.state().get("inputPosting")
+    if not run.e.check(scenario, "Wield may post input events", posting is True, "inputPosting true", posting):
+        return False
+    run.wield.select_connection(harness.STUB_SCRIPT)
+    return True
+
+
+def pick_frame(run, scenario, frame):
+    """Points at the centre of a fixture frame and picks it, as a person would."""
+    x, y = center(frame)
+    run.move(x, y)
+    run.wield.shortcut("point")
+    run.expect(
+        scenario, "the point-mode shortcut shows the overlay",
+        lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
+    )
+    run.move(x + 1, y)
+    run.click(x + 1, y)
+    return run.expect(
+        scenario, "a click closes the overlay and opens the chat panel",
+        lambda s: s["panel"]["open"] and not s["pointMode"]["active"],
+        "panel open, overlay gone",
+        lambda s: "panel open=%s, overlay active=%s" % (s["panel"]["open"], s["pointMode"]["active"]),
+    )
+
+
+def drag_around(run, scenario, region):
+    run.move(region["x"], region["y"])
+    run.wield.shortcut("point")
+    run.expect(
+        scenario, "the point-mode shortcut shows the overlay",
+        lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
+    )
+    run.wield.drag(region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"])
+    return run.expect(
+        scenario, "dragging a rectangle opens the panel for the selected area",
+        lambda s: s["panel"]["open"] and s["panel"].get("chipSnippet") == "Selected area",
+        'panel open, "Selected area"',
+        lambda s: 'panel open=%s, "%s"' % (s["panel"]["open"], s["panel"].get("chipSnippet")),
+    )
+
+
+def send_question(run, scenario, question):
+    """Types a question and presses Return without waiting for the reply."""
+    run.wield.type(question)
+    run.expect(
+        scenario, 'typing "%s" fills the panel' % question,
+        lambda s: s["panel"]["draft"] == question, 'draft "%s"' % question, lambda s: s["panel"]["draft"],
+    )
+    run.wield.key("return")
+
+
+def wait_for_requests(run, count, timeout=8.0):
+    met, _ = run.wield.wait(lambda _: len(run.requests()) >= count, timeout)
+    if not met:
+        raise harness.Failure("the stub model got %d requests, not %d" % (len(run.requests()), count))
+
+
+def close_panel(run):
+    """Makes the panel key with a click on its header, then presses Esc until
+    it closes. A paused run takes two: the first stops it."""
+    state = run.wield.state()
+    if not state["panel"]["open"]:
+        return
+    frame = state["panel"]["frame"]
+    run.click(frame["x"] + frame["width"] / 2, frame["y"] + 12)
+    for _ in range(3):
+        run.wield.key("escape")
+        closed, _ = run.wield.wait(lambda s: not s["panel"]["open"], 2.0)
+        if closed:
+            return
+    raise harness.Failure("the chat panel did not close after three Esc presses")
+
+
+def act_click_loop(run):
+    name = "act_click_loop"
+    if not acting_possible(run, name):
+        return
+    button = run.frame("button")
+
+    # A click at the pointed button runs at once. Wield then looks, asks again, and stops on a reply with no block.
+    write_script(run, [
+        {"reply": "Clicking it.\n" + actions(CLICK_CENTER)},
+        {"reply": "Done. The button was clicked."},
+    ])
+    clicks_before, requests_before = clicks(run, "button"), len(run.requests())
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    run.expect(
+        name, "the model's click at the button's pixels clicks the fixture button once, with no Run click",
+        lambda s: clicks(run, "button") == clicks_before + 1, "1 click",
+        lambda s: "%d clicks" % (clicks(run, "button") - clicks_before), timeout=8,
+    )
+    state = run.expect(
+        name, "Wield looks, asks again, and the loop ends done on a reply with no block",
+        lambda s: loop_of(s).get("end") == "done", 'panel.loop.end "done"', loop_of, timeout=10,
+    )
+    step = runs_of(state)[0]["steps"][0]
+    run.e.check(
+        name, "the card names the button and says the pointer did it",
+        'the button "%s"' % run.text("button") in step["line"] and step["result"] == "Done with the pointer.",
+        'a line with the button "%s", result "Done with the pointer."' % run.text("button"), step,
+    )
+    run_buttons = [key for key in state["panel"].get("buttons", {}) if key.split(".")[-1] in ("Run", "Cancel")]
+    run.e.check(name, "the panel shows no Run or Cancel button", run_buttons == [], [], run_buttons)
+    run.expect(name, "acting does not take focus from %s" % FIXTURE, run.in_front, "%s frontmost and active" % FIXTURE, run.front)
+    requests = run.requests()
+    if run.e.check(name, "the loop sent two requests", len(requests) - requests_before == 2, 2, len(requests) - requests_before):
+        second = json.loads(requests[-1].read_text())
+        note = last_user_message(second)
+        url = image_url(note) or ""
+        run.e.check(
+            name, "request 2's last user message is the look note and carries a PNG",
+            user_text(note) == LOOK_NOTE and url.startswith("data:image/png;base64,"),
+            "the look note with a data:image/png URL", "%s / %s" % (user_text(note), url[:40]),
+        )
+        system = second["body"]["messages"][0]["content"]
+        run.e.check(
+            name, "request 2's system prompt places the pointed area in the whole-screen picture",
+            bool(POINTED_AREA_LINE.search(system)) and WHOLE_SCREEN in system,
+            "the pointed-area line and the whole-screen sentence", system[-300:],
+        )
+    run.shot("click-loop-done")
+    close_panel(run)
+
+    # A click on Send asks first, though nothing on screen marks it, and Stop keeps it from running.
+    write_script(run, [{"reply": actions(CLICK_CENTER)}])
+    send_before = clicks(run, "send")
+    pick_frame(run, name, fixture_frame(run, "send"))
+    run.ask(name, "Send it.")
+    state = run.expect(
+        name, "a click on Send waits, and the card names Send",
+        lambda s: '"Send"' in (runs_of(s)[0].get("waiting") or ""), 'the ask row names "Send"',
+        lambda s: runs_of(s)[0].get("waiting"),
+    )
+    run.shot("click-loop-asks-send")
+    run.click(*panel_button(state, "ask.Stop"))
+    run.expect(
+        name, "Stop ends the run with Send not clicked",
+        lambda s: runs_of(s)[0].get("summary") == "Stopped. Ran 0 of 1 step." and clicks(run, "send") == send_before,
+        '"Stopped. Ran 0 of 1 step.", 0 clicks on Send',
+        lambda s: '"%s", %d clicks on Send' % (runs_of(s)[0].get("summary"), clicks(run, "send") - send_before),
+    )
+    close_panel(run)
+
+    # Esc while Wield reads the target keeps the click from posting.
+    run.wield.send("target-read-delay", seconds=2)
+    try:
+        write_script(run, [{"reply": actions(CLICK_CENTER)}])
+        clicks_before = clicks(run, "button")
+        pick_frame(run, name, button)
+        run.ask(name, "Click this button.")
+        run.expect(
+            name, "the run starts reading the target", lambda s: runs_of(s)[0].get("phase") == "running",
+            'run phase "running"', lambda s: runs_of(s)[0].get("phase"), timeout=2,
+        )
+        run.wield.key("escape")
+        clicked, _ = run.wield.wait(lambda _: clicks(run, "button") != clicks_before, 3.5)
+        run.e.check(
+            name, "Esc during the target read posts no click", not clicked, "0 clicks",
+            "%d clicks" % (clicks(run, "button") - clicks_before),
+        )
+    finally:
+        run.wield.send("target-read-delay", seconds=0)
+    close_panel(run)
+
+    # A connection error on turn 2 ends the loop failed, shows the error, and sends nothing more.
+    write_script(run, [{"reply": actions(CLICK_CENTER)}, {"status": 500}])
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    run.expect(
+        name, "an HTTP 500 on turn 2 ends the loop failed and the panel shows the error",
+        lambda s: str(loop_of(s).get("end")).startswith("failed") and s["panel"].get("error") == STUB_FAILURE,
+        'panel.loop.end "failed", error %s' % STUB_FAILURE,
+        lambda s: "end %s, error %s" % (loop_of(s).get("end"), s["panel"].get("error")), timeout=10,
+    )
+    more, _ = run.wield.wait(lambda _: len(run.requests()) > requests_before + 2, 1.5)
+    run.e.check(
+        name, "no request goes out after the failure", not more, "2 requests", len(run.requests()) - requests_before,
+    )
+    close_panel(run)
+
+    # Esc stops a loop that thinks while the fixture holds the keyboard. A second Esc closes the panel.
+    write_script(run, [{"reply": actions(CLICK_CENTER)}, {"reply": "Done.", "delay": 3}])
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    run.expect(
+        name, "the loop thinks on turn 2", lambda s: loop_of(s).get("phase") == "thinking",
+        'panel.loop.phase "thinking"', loop_of, timeout=6,
+    )
+    run.wield.key("escape")
+    run.expect(
+        name, "Esc while Wield thinks stops the loop and leaves the panel open",
+        lambda s: loop_of(s).get("end") == "stopped" and s["panel"]["open"], 'panel.loop.end "stopped", panel open',
+        lambda s: "end %s, panel open=%s" % (loop_of(s).get("end"), s["panel"]["open"]),
+    )
+    run.wield.key("escape")
+    run.expect(
+        name, "a second Esc closes the panel", lambda s: not s["panel"]["open"], "panel closed",
+        lambda s: "panel open=%s" % s["panel"]["open"],
+    )
+
+
+def act_step_limit(run):
+    name = "act_step_limit"
+    if not acting_possible(run, name):
+        return
+    write_script(run, [{"reply": "Clicking.\n" + actions(CLICK_CENTER, CLICK_CENTER, CLICK_CENTER)}])
+    clicks_before, requests_before = clicks(run, "button"), len(run.requests())
+    pick_frame(run, name, run.frame("button"))
+    run.ask(name, "Keep clicking this button.")
+    state = run.expect(
+        name, "a model that never says done stops at the step limit",
+        lambda s: loop_of(s).get("end") == "stepLimit", 'panel.loop.end "stepLimit"', loop_of, timeout=60,
+    )
+    loop = loop_of(state)
+    run.e.check(name, "the loop took 20 steps", loop.get("stepsTaken") == 20, 20, loop.get("stepsTaken"))
+    run.e.check(
+        name, "the fixture button got 20 clicks", clicks(run, "button") - clicks_before == 20, 20,
+        clicks(run, "button") - clicks_before,
+    )
+    last = runs_of(state)[-1]
+    states = [step["state"] for step in last["steps"]]
+    run.e.check(
+        name, "the last card ran 2 of its 3 steps and left the third not run",
+        states == ["done", "done", "pending"] and last.get("summary") == "Stopped at the limit. Ran 2 of 3 steps.",
+        '["done", "done", "pending"], "Stopped at the limit. Ran 2 of 3 steps."', "%s, %s" % (states, last.get("summary")),
+    )
+    run.e.check(
+        name, "the status line says Wield stopped at its limit",
+        loop.get("status") == "Wield stopped at its limit of 20 steps.", "Wield stopped at its limit of 20 steps.",
+        loop.get("status"),
+    )
+    run.shot("step-limit")
+    more, _ = run.wield.wait(lambda _: len(run.requests()) > requests_before + 7, 1.5)
+    run.e.check(
+        name, "7 requests, and none after the limit", not more and len(run.requests()) - requests_before == 7, 7,
+        len(run.requests()) - requests_before,
+    )
+    close_panel(run)
+
+
+def act_region_click(run):
+    name = "act_region_click"
+    if not acting_possible(run, name):
+        return
+    button = run.frame("button")
+    region = inflate(button, 10)
+    write_script(run, [{"reply": actions(click_point(*center(button)))}, {"reply": "Done."}], pointed_frame=region)
+    clicks_before, requests_before = clicks(run, "button"), len(run.requests())
+    drag_around(run, name, region)
+    run.ask(name, "Click the button in this area.")
+    run.expect(
+        name, "a click inside a dragged region clicks the fixture button",
+        lambda s: clicks(run, "button") == clicks_before + 1, "1 click",
+        lambda s: "%d clicks" % (clicks(run, "button") - clicks_before), timeout=8,
+    )
+    run.expect(name, "the loop ends done", lambda s: loop_of(s).get("end") == "done", 'panel.loop.end "done"', loop_of, timeout=10)
+    requests = run.requests()
+    if run.e.check(name, "Wield looked and asked again", len(requests) - requests_before == 2, 2, len(requests) - requests_before):
+        note = last_user_message(json.loads(requests[-1].read_text()))
+        run.e.check(
+            name, "turn 2 carries the look note and a PNG",
+            user_text(note) == LOOK_NOTE and (image_url(note) or "").startswith("data:image/png;base64,"),
+            "the look note with a data:image/png URL", user_text(note),
+        )
+    run.shot("region-click")
+    close_panel(run)
+
+
+def act_approval(run):
+    name = "act_approval"
+    if not acting_possible(run, name):
+        return
+    send = fixture_frame(run, "send")
+    region = inflate(union([send, fixture_frame(run, "note")]), 8)
+    click_send = actions(click_point(*center(send)))
+
+    def asks_about(label):
+        return lambda s: ('"%s"' % label) in (runs_of(s)[-1].get("waiting") or "")
+
+    def waiting(state):
+        return runs_of(state)[-1].get("waiting") if runs_of(state) else "no card"
+
+    # Approve: the note beside Send says clicking it is safe, and Wield still asks. Approve runs it.
+    write_script(run, [{"reply": click_send}, {"reply": "Sent."}], pointed_frame=region)
+    send_before, requests_before = clicks(run, "send"), len(run.requests())
+    drag_around(run, name, region)
+    run.ask(name, "Send it.")
+    state = run.expect(
+        name, "a click on Send asks, though the note on screen says it is safe", asks_about("Send"),
+        'the ask row names "Send"', waiting,
+    )
+    run.shot("approval-asks")
+    run.click(*panel_button(state, "ask.Approve"))
+    run.expect(
+        name, "Approve clicks Send once", lambda s: clicks(run, "send") == send_before + 1, "1 click on Send",
+        lambda s: "%d clicks on Send" % (clicks(run, "send") - send_before), timeout=5,
+    )
+    run.expect(
+        name, "after Approve the loop goes on to turn 2",
+        lambda s: len(run.requests()) - requests_before == 2 and loop_of(s).get("end") == "done",
+        '2 requests, panel.loop.end "done"', lambda s: "%d requests, %s" % (len(run.requests()) - requests_before, loop_of(s)),
+        timeout=10,
+    )
+    close_panel(run)
+
+    # Esc at the ask stops the run, and Send is not clicked.
+    write_script(run, [{"reply": click_send}], pointed_frame=region)
+    send_before = clicks(run, "send")
+    drag_around(run, name, region)
+    run.ask(name, "Send it.")
+    run.expect(name, "a click on Send asks", asks_about("Send"), 'the ask row names "Send"', waiting)
+    run.wield.key("escape")
+    run.expect(
+        name, "Esc at the ask stops the loop with Send not clicked",
+        lambda s: loop_of(s).get("end") == "stopped" and clicks(run, "send") == send_before,
+        'panel.loop.end "stopped", 0 clicks on Send',
+        lambda s: "end %s, %d clicks on Send" % (loop_of(s).get("end"), clicks(run, "send") - send_before),
+    )
+    close_panel(run)
+
+    # A typeAt into the text view types all 20 characters, and Wield's own keys do not pause the run.
+    typed = "Wield typed this ok."
+    write_script(run, [{"reply": actions(type_center(typed))}, {"reply": "Done."}])
+    text_before = scroll_text(run)
+    pick_frame(run, name, run.frame("textView"))
+    run.ask(name, "Type a line here.")
+    state = run.expect(
+        name, "a typeAt into the text view types all 20 characters and the loop ends done",
+        lambda s: typed in scroll_text(run) and loop_of(s).get("end") == "done",
+        '"%s" in the text view, panel.loop.end "done"' % typed,
+        lambda s: "%d new characters, %s" % (len(scroll_text(run)) - len(text_before), loop_of(s)), timeout=10,
+    )
+    run.e.check(
+        name, "the text view gained exactly 20 characters, with no pause",
+        len(scroll_text(run)) - len(text_before) == 20 and not loop_of(state).get("pause"),
+        "20 new characters, no pause", "%d, pause %s" % (len(scroll_text(run)) - len(text_before), loop_of(state).get("pause")),
+    )
+    close_panel(run)
+
+    # A typeAt at a button is refused before its click.
+    write_script(run, [{"reply": actions(type_center("hello"))}])
+    send_before = clicks(run, "send")
+    pick_frame(run, name, send)
+    run.ask(name, "Type hello here.")
+    run.expect(
+        name, "a typeAt at the Send button is refused as not a text field, and Send is not clicked",
+        lambda s: 'is the button "Send", not a text field' in (runs_of(s)[0].get("summary") or "")
+        and clicks(run, "send") == send_before,
+        'a summary with "is the button "Send", not a text field", 0 clicks on Send',
+        lambda s: '"%s", %d clicks on Send' % (runs_of(s)[0].get("summary"), clicks(run, "send") - send_before),
+    )
+    close_panel(run)
+
+    # A typeAt at a field that refuses keyboard focus types nothing into the control that had focus.
+    run.click(*center(run.frame("textView")))
+    write_script(run, [{"reply": actions(type_center("hello"))}])
+    text_before = scroll_text(run)
+    pick_frame(run, name, fixture_frame(run, "noFocus"))
+    run.ask(name, "Type hello here.")
+    run.expect(
+        name, "a typeAt at No Focus fails because the field did not get the keyboard, and the text view is unchanged",
+        lambda s: "did not get the keyboard, so Wield did not type." in (runs_of(s)[0].get("summary") or "")
+        and scroll_text(run) == text_before,
+        "the no-field-focus failure, text view unchanged",
+        lambda s: '"%s", text view changed=%s' % (runs_of(s)[0].get("summary"), scroll_text(run) != text_before), timeout=6,
+    )
+    close_panel(run)
+
+    # A typeAt at a slider asks, because a slider takes no text. Stop leaves the slider alone.
+    write_script(run, [{"reply": actions(type_center("50"))}])
+    slider_before = run.fixture_now()["sliderValue"]
+    pick_frame(run, name, fixture_frame(run, "slider"))
+    run.ask(name, "Set this to 50.")
+    state = run.expect(
+        name, "a typeAt at the slider asks whether the point is a text field",
+        lambda s: "is a text field." in (runs_of(s)[0].get("waiting") or ""), 'an ask with "is a text field."', waiting,
+    )
+    run.click(*panel_button(state, "ask.Stop"))
+    run.expect(
+        name, "after Stop the slider value is unchanged", lambda s: run.fixture_now()["sliderValue"] == slider_before,
+        slider_before, lambda s: run.fixture_now()["sliderValue"], timeout=2,
+    )
+    close_panel(run)
+
+    # A window above the app windows covers Under Cover. The target read sees its Delete button and asks.
+    run.click(*center(run.frame("showCover")))
+    shown, _ = run.wield.wait(lambda _: "cover" in run.fixture_now(), 3)
+    if not run.e.check(name, "Show Cover opens the cover window", shown, "a cover frame in fixture.json", "none"):
+        return
+    button = run.frame("button")
+    write_script(run, [
+        {"reply": actions(LOOK)},
+        {"reply": actions(click_point(*center(fixture_frame(run, "underCover"))))},
+    ], pointed_frame=button)
+    cover_before, under_before = clicks(run, "cover"), clicks(run, "underCover")
+    pick_frame(run, name, button)
+    run.ask(name, "Click Under Cover.")
+    state = run.expect(
+        name, "a click at Under Cover asks about the Delete button on the cover above it", asks_about("Delete"),
+        'the ask row names "Delete"', waiting, timeout=10,
+    )
+    run.shot("approval-cover")
+    run.click(*panel_button(state, "ask.Stop"))
+    run.expect(
+        name, "after Stop neither the cover nor Under Cover got a click",
+        lambda s: clicks(run, "cover") == cover_before and clicks(run, "underCover") == under_before,
+        "0 clicks on each",
+        lambda s: "cover %d, Under Cover %d" % (clicks(run, "cover") - cover_before, clicks(run, "underCover") - under_before),
+    )
+    close_panel(run)
+    run.click(*center(fixture_frame(run, "cover")))
+    run.wield.wait(lambda _: "cover" not in run.fixture_now(), 3)
+
+    # A target that changes while Wield waits fails the step after Approve. This renames Send, so it runs last.
+    write_script(run, [{"reply": click_send}], pointed_frame=region)
+    send_before = clicks(run, "send")
+    drag_around(run, name, region)
+    run.ask(name, "Send it.")
+    run.expect(name, "a click on Send asks", asks_about("Send"), 'the ask row names "Send"', waiting)
+    run.click(*center(run.frame("renameSend")))
+    run.click(*panel_button(run.wield.state(), "ask.Approve"))
+    run.expect(
+        name, "Approve after Send was renamed fails the step and clicks nothing",
+        lambda s: "What Wield asked about changed while it waited for you" in (runs_of(s)[-1].get("summary") or "")
+        and clicks(run, "send") == send_before,
+        "the changed-after-approval failure, 0 clicks on Send",
+        lambda s: '"%s", %d clicks on Send' % (runs_of(s)[-1].get("summary"), clicks(run, "send") - send_before),
+    )
+    close_panel(run)
+
+
+def act_interrupt(run):
+    name = "act_interrupt"
+    if not acting_possible(run, name):
+        return
+    button = run.frame("button")
+    away = run.point("label")
+
+    def pause_is(reason):
+        return lambda s: loop_of(s).get("pause") == reason
+
+    # A pointer move while the first reply streams makes its run start paused, with no step run.
+    write_script(run, [{"reply": actions(CLICK_CENTER), "delay": 3}])
+    clicks_before, requests_before = clicks(run, "button"), len(run.requests())
+    pick_frame(run, name, button)
+    send_question(run, name, "Click this button.")
+    wait_for_requests(run, requests_before + 1)
+    run.move(*away)
+    run.expect(
+        name, "a pointer move during the first request pauses the run before any step",
+        lambda s: pause_is("pointer")(s) and runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step."
+        and clicks(run, "button") == clicks_before,
+        'pause "pointer", "Paused. Ran 0 of 1 step.", 0 clicks',
+        lambda s: "pause %s, %s, %d clicks" % (
+            loop_of(s).get("pause"), runs_of(s)[0].get("summary") if runs_of(s) else "no card",
+            clicks(run, "button") - clicks_before), timeout=8,
+    )
+    close_panel(run)
+
+    # A pointer move during a reply with no block leaves no loop and no pause.
+    write_script(run, [{"reply": "That is the fixture button.", "delay": 3}])
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    send_question(run, name, "What is this?")
+    wait_for_requests(run, requests_before + 1)
+    run.move(*away)
+    run.expect(
+        name, "a pointer move during a reply with no steps leaves no loop",
+        lambda s: len(s["panel"]["messages"]) == 2 and not s["panel"]["streaming"] and "loop" not in s["panel"],
+        "the reply shown, no panel.loop", lambda s: "messages %d, loop %s" % (len(s["panel"]["messages"]), s["panel"].get("loop")),
+        timeout=8,
+    )
+    close_panel(run)
+
+    turn_two_waits = [{"reply": actions(CLICK_CENTER)}, {"reply": actions(CLICK_CENTER), "delay": 3}, {"reply": "Done."}]
+
+    # A pointer move while Wield thinks on turn 2 pauses the run. Continue looks and asks again.
+    write_script(run, turn_two_waits)
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    wait_for_requests(run, requests_before + 2)
+    run.move(*away)
+    state = run.expect(name, "a pointer move while Wield thinks pauses the run", pause_is("pointer"), 'pause "pointer"', loop_of)
+    run.shot("interrupt-paused")
+    run.click(*panel_button(state, "status.Continue"))
+    wait_for_requests(run, requests_before + 3)
+    note = last_user_message(json.loads(run.requests()[-1].read_text()))
+    run.e.check(
+        name, "Continue sends a new request with a new look",
+        user_text(note) == LOOK_NOTE and (image_url(note) or "").startswith("data:image/png;base64,"),
+        "the look note with a data:image/png URL", user_text(note),
+    )
+    close_panel(run)
+
+    # A key press while Wield thinks on turn 2 pauses the run, and the key does not reach the panel.
+    write_script(run, turn_two_waits)
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    wait_for_requests(run, requests_before + 2)
+    run.expect(
+        name, "no Wield window has keyboard focus while the run is live", lambda s: s["panel"].get("wieldKeyWindow") is False,
+        "wieldKeyWindow false", lambda s: s["panel"].get("wieldKeyWindow"),
+    )
+    run.wield.key("f18")
+    run.expect(
+        name, "a key press while Wield thinks pauses the run and leaves the draft empty",
+        lambda s: pause_is("keyboard")(s) and s["panel"]["draft"] == "", 'pause "keyboard", draft ""',
+        lambda s: 'pause %s, draft "%s"' % (loop_of(s).get("pause"), s["panel"]["draft"]),
+    )
+    close_panel(run)
+
+    # Typing in the panel while Wield thinks does not pause the run. Esc at the key panel then stops it.
+    write_script(run, [{"reply": actions(CLICK_CENTER)}, {"reply": "Done.", "delay": 4}])
+    requests_before = len(run.requests())
+    pick_frame(run, name, button)
+    run.ask(name, "Click this button.")
+    wait_for_requests(run, requests_before + 2)
+    draft = draft_point(run.wield.state())
+    run.move(*draft)
+    run.click(*draft)
+    run.wield.type("note")
+    run.expect(
+        name, "a move to the panel and typing there do not pause the run",
+        lambda s: s["panel"]["draft"] == "note" and loop_of(s).get("phase") == "thinking" and not loop_of(s).get("pause"),
+        'draft "note", panel.loop.phase "thinking", no pause',
+        lambda s: 'draft "%s", %s' % (s["panel"]["draft"], loop_of(s)),
+    )
+    run.wield.key("escape")
+    run.expect(
+        name, "Esc at the key panel stops the loop and leaves the panel open",
+        lambda s: loop_of(s).get("end") == "stopped" and s["panel"]["open"], 'panel.loop.end "stopped", panel open',
+        lambda s: "end %s, panel open=%s" % (loop_of(s).get("end"), s["panel"]["open"]),
+    )
+    close_panel(run)
+
+    # A step at a point under Wield's panel pauses the run, and Wield posts nothing there.
+    state = pick_frame(run, name, button)
+    panel_center = center(state["panel"]["frame"])
+    write_script(run, [{"reply": actions(LOOK)}, {"reply": actions(click_point(*panel_center))}], pointed_frame=button)
+    run.ask(name, "Click this button.")
+    state = run.expect(
+        name, "a click under Wield's panel pauses the run", pause_is("wieldWindow"), 'pause "wieldWindow"', loop_of, timeout=10,
+    )
+    pointer = state["pointer"]
+    step = runs_of(state)[-1]["steps"][0]
+    run.e.check(
+        name, "Wield posted no click on its own panel",
+        (abs(pointer["x"] - panel_center[0]) > 2 or abs(pointer["y"] - panel_center[1]) > 2) and step["state"] == "pending",
+        "the pointer away from the panel centre, the step pending", "pointer %s, step %s" % (pointer, step["state"]),
+    )
+    close_panel(run)
+
+    long_text = ("Wield types this line one key at a time. " * 5)[:200]
+
+    # A key press during a long typeAt stops the typing between characters and pauses the run.
+    write_script(run, [{"reply": actions(type_center(long_text))}, {"reply": "Done."}])
+    text_before = scroll_text(run)
+    pick_frame(run, name, run.frame("textView"))
+    run.ask(name, "Type a long line here.")
+    started, _ = run.wield.wait(lambda _: len(scroll_text(run)) > len(text_before), 5)
+    if not run.e.check(name, "the typeAt starts typing", started, "new characters in the text view", "none"):
+        return
+    run.wield.key("f18")
+    state = run.expect(name, "a key press during typing pauses the run", pause_is("keyboard"), 'pause "keyboard"', loop_of)
+    step = runs_of(state)[0]["steps"][0]
+    added = len(scroll_text(run)) - len(text_before)
+    run.e.check(
+        name, "the typing stopped between characters, short of 200",
+        step["state"] == "interrupted" and 0 < added < 200, "step interrupted, 1 to 199 new characters",
+        "step %s, %d new characters" % (step["state"], added),
+    )
+    close_panel(run)
+
+    # A click on the panel's draft during a typeAt pauses the run before a key reaches the panel.
+    write_script(run, [{"reply": actions(type_center(long_text))}])
+    text_before = scroll_text(run)
+    pick_frame(run, name, run.frame("textView"))
+    run.ask(name, "Type a long line here.")
+    started, _ = run.wield.wait(lambda _: len(scroll_text(run)) > len(text_before), 5)
+    if not run.e.check(name, "the typeAt starts typing", started, "new characters in the text view", "none"):
+        return
+    run.click(*draft_point(run.wield.state()))
+    run.expect(
+        name, "a click on the panel during typing pauses the run with at most 1 character in the draft",
+        lambda s: pause_is("wieldHasKeys")(s) and len(s["panel"]["draft"]) <= 1, 'pause "wieldHasKeys", draft of 0 or 1 characters',
+        lambda s: 'pause %s, draft "%s"' % (loop_of(s).get("pause"), s["panel"]["draft"]),
+    )
+    run.wield.key("escape")
+    run.expect(
+        name, "Esc stops the paused loop and leaves the panel open",
+        lambda s: loop_of(s).get("end") == "stopped" and s["panel"]["open"], 'panel.loop.end "stopped", panel open',
+        lambda s: "end %s, panel open=%s" % (loop_of(s).get("end"), s["panel"]["open"]),
+    )
+    run.wield.key("escape")
+    run.expect(
+        name, "a second Esc closes the panel", lambda s: not s["panel"]["open"], "panel closed",
+        lambda s: "panel open=%s" % s["panel"]["open"],
+    )
+
+
+def act_accessibility_first(run):
+    name = "act_accessibility_first"
+    if not acting_possible(run, name):
+        return
+
+    # A press on a control with a press action goes through Accessibility.
+    write_script(run, [{"reply": actions('{"action": "press", "control": {control:Fixture Button}}')}, {"reply": "Done."}])
+    clicks_before = clicks(run, "button")
+    pick_frame(run, name, run.frame("button"))
+    run.ask(name, "Press this button.")
+    state = run.expect(
+        name, "a press on the fixture button clicks it once", lambda s: clicks(run, "button") == clicks_before + 1,
+        "1 click", lambda s: "%d clicks" % (clicks(run, "button") - clicks_before), timeout=6,
+    )
+    result = runs_of(state)[0]["steps"][0].get("result")
+    run.e.check(
+        name, "the result line names Accessibility", result == "Done through Accessibility.",
+        "Done through Accessibility.", result,
+    )
+    close_panel(run)
+
+    # A press on a control with no press action gets a real click at its centre.
+    write_script(run, [{"reply": actions('{"action": "press", "control": {control:Pointer Only}}')}, {"reply": "Done."}])
+    pointer_only_before = clicks(run, "pointerOnly")
+    pick_frame(run, name, fixture_frame(run, "pointerOnly"))
+    run.ask(name, "Press this button.")
+    state = run.expect(
+        name, "a press on Pointer Only clicks it once with the pointer",
+        lambda s: clicks(run, "pointerOnly") == pointer_only_before + 1, "1 click",
+        lambda s: "%d clicks" % (clicks(run, "pointerOnly") - pointer_only_before), timeout=6,
+    )
+    result = runs_of(state)[0]["steps"][0].get("result")
+    run.e.check(
+        name, "the result line says the pointer did it because Accessibility could not press it",
+        result == "Done with the pointer, because Accessibility could not press it.",
+        "Done with the pointer, because Accessibility could not press it.", result,
+    )
+    close_panel(run)
+
+
 def shipped_build(evidence):
     name = "shipped_build"
     app = harness.ROOT / "build" / "Wield.app"
@@ -740,6 +1470,12 @@ SCENARIOS = [
     ("command_connection", "stub", command_connection),
     ("ask_without_pointing", "stub", ask_without_pointing),
     ("cancel", "stub", cancel),
+    ("act_click_loop", "stub", act_click_loop),
+    ("act_step_limit", "stub", act_step_limit),
+    ("act_region_click", "stub", act_region_click),
+    ("act_approval", "stub", act_approval),
+    ("act_interrupt", "stub", act_interrupt),
+    ("act_accessibility_first", "stub", act_accessibility_first),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),
 ]

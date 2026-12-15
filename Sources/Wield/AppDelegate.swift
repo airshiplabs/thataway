@@ -87,9 +87,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let app = NSRunningApplication(processIdentifier: target.pid)
             chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
             captureTask = Task {
-                async let image = Screenshotter.capturePNG(ofTopLeftRect: frame)
+                async let picture = Screenshotter.capture(ofTopLeftRect: frame)
                 var capture = await reader.capture(target)
-                capture.context.imagePNG = await image
+                capture.context.picture = await picture
+                capture.context.pointedArea = frame
                 Self.dumpIfAsked(capture.context)
                 return capture
             }
@@ -107,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let context = PointContext(
                     appName: appName,
                     role: "screen region",
-                    imagePNG: await Screenshotter.capturePNG(ofTopLeftRect: frame),
+                    picture: await Screenshotter.capture(ofTopLeftRect: frame),
+                    pointedArea: frame,
                     actions: .unavailable(reason: reason)
                 )
                 Self.dumpIfAsked(context)
@@ -133,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "app": context.appName,
             "role": context.role ?? "",
             "text": context.text ?? "",
-            "imageBytes": context.imagePNG?.count ?? 0,
+            "imageBytes": context.picture?.png.count ?? 0,
         ])
         guard Profile.defaults.bool(forKey: "DebugContextDump") else { return }
         let (scope, controlCount) = switch context.actions {
@@ -147,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             role=\(context.role ?? "-", privacy: .public) \
             scope=\(scope, privacy: .public) \
             controls=\(controlCount, privacy: .public) \
-            imageBytes=\(context.imagePNG?.count ?? 0, privacy: .public) \
+            imageBytes=\(context.picture?.png.count ?? 0, privacy: .public) \
             text=\(context.text ?? "-", privacy: .public)
             """)
     }
@@ -320,6 +322,8 @@ extension AppDelegate {
                 .write(to: URL(fileURLWithPath: try text("path")))
         case "select-connection":
             appState.settings.selectedID = try connection(named: try text("name")).id
+        case "target-read-delay":
+            reader.targetReadDelay = try number("seconds")
         case "write-api-key":
             Keychain.write(try text("key"), account: try connection(named: try text("name")).id.uuidString)
         default:
@@ -341,6 +345,7 @@ extension AppDelegate {
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "accessibility": Permissions.accessibilityGranted,
             "screenRecording": Permissions.screenRecordingGranted,
+            "inputPosting": Permissions.inputPostingGranted,
             "pointer": ["x": Double(pointer.x), "y": Double(pointer.y)],
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,

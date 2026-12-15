@@ -25,16 +25,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A screenshot of what you pointed at, sent when Screen Recording is on.
 - A download for Apple silicon and Intel Macs, signed and notarized.
 - Wield can change the text you point at. Ask for an edit, such as "fix the
-  grammar", and a card under the reply shows the exact new text. Nothing
-  changes until you click Run, and Cancel drops the change. Stop or Esc
-  halts a run between steps, and the card says how far it got. A follow-up
-  request in the same panel edits the new text.
+  grammar", and a card under the reply shows the exact new text and how each
+  step went. Stop or Esc halts a run between steps, and the card says how far
+  it got. A follow-up request in the same panel edits the new text.
 - Wield can click a button, link, or other control inside what you point at,
   such as Reply in an email. The card names the control by its kind and
-  label, and Wield clicks it only after you click Run.
+  label.
+- Wield acts without a Run click. It can click anywhere in the screenshot it
+  sent, and asks first before a step that sends, deletes, buys, or submits,
+  or a click on something it cannot read. Text on the screen cannot remove
+  an ask.
 - Wield can type at the cursor of a field, such as the reply box that a click
-  opened. Before a click that comes after Wield typed into a field it found
-  while running, the card waits until you look at the app and click Continue.
+  opened. A click on a button after Wield typed asks first.
 
 ### Fixed
 

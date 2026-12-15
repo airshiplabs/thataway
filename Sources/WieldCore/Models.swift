@@ -6,7 +6,9 @@ public struct PointContext: Sendable, Equatable {
     public var documentURL: String?
     public var role: String?
     public var text: String?
-    public var imagePNG: Data?
+    public var picture: ScreenPicture?
+    /// The pointed element or dragged area, in global top-left points. A look never changes it.
+    public var pointedArea: CGRect?
     public var actions: ActionScope
 
     public init(
@@ -15,7 +17,8 @@ public struct PointContext: Sendable, Equatable {
         documentURL: String? = nil,
         role: String? = nil,
         text: String? = nil,
-        imagePNG: Data? = nil,
+        picture: ScreenPicture? = nil,
+        pointedArea: CGRect? = nil,
         actions: ActionScope = .nothingToActOn
     ) {
         self.appName = appName
@@ -23,7 +26,8 @@ public struct PointContext: Sendable, Equatable {
         self.documentURL = documentURL
         self.role = role
         self.text = text
-        self.imagePNG = imagePNG
+        self.picture = picture
+        self.pointedArea = pointedArea
         self.actions = actions
     }
 }

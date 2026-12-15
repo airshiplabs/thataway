@@ -196,7 +196,33 @@ extension ChatPanelController {
         result["chipTitle"] = model.chip?.title
         result["chipSnippet"] = model.chip?.snippet
         result["error"] = model.errorText
+        result["runs"] = model.messages.compactMap { model.actionRuns[$0.id] }.map { runProbe($0, model: model) }
+        let origin = ScreenGeometry.flipped(panel.frame, primaryScreenHeight: Probe.primaryScreenHeight).origin
+        result["buttons"] = model.buttonFrames.mapValues { Probe.json($0.offsetBy(dx: origin.x, dy: origin.y)) }
         return result
+    }
+
+    private func runProbe(_ run: ActionRun, model: ChatViewModel) -> [String: Any] {
+        var entry: [String: Any] = [
+            "phase": Self.caseName(run.phase),
+            "steps": run.steps.indices.map { index -> [String: Any] in
+                var step: [String: Any] = [
+                    "line": model.cardLine(of: run, step: index, target: run.targets[index]),
+                    "state": Self.caseName(run.states[index]),
+                ]
+                if case let .done(via) = run.states[index] { step["result"] = via.resultLine }
+                if case let .failed(reason) = run.states[index] { step["reason"] = reason }
+                return step
+            },
+        ]
+        entry["waiting"] = model.askText(of: run)
+        entry["summary"] = run.summary
+        return entry
+    }
+
+    /// The enum case's name with no associated values, such as "waiting".
+    static func caseName(_ value: Any) -> String {
+        String(String(describing: value).prefix { $0 != "(" })
     }
 }
 #endif

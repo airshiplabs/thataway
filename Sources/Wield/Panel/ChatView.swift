@@ -95,13 +95,12 @@ struct ChatView: View {
                     if let run = model.actionRuns[message.id] {
                         ActionCard(
                             run: run,
-                            appName: model.actionAppName,
-                            controls: model.actionControls,
-                            draftIsEmpty: model.draft.allSatisfy(\.isWhitespace),
-                            onRun: { model.runActions(for: message.id) },
-                            onCancel: { model.dismissActions(for: message.id) },
+                            model: model,
                             onStop: { model.stop() }
                         )
+                        #if WIELD_TEST_HOOKS
+                        .environment(\.buttonFrameRecorder, ButtonFrameRecorder(model: model))
+                        #endif
                     }
                 }
             }
@@ -173,6 +172,9 @@ struct ChatView: View {
             }
             .buttonStyle(.plain)
             .disabled(showsStop ? !canStop : !model.canSend)
+            #if WIELD_TEST_HOOKS
+            .recordsFrame(as: showsStop ? "input.Stop" : "input.Send", in: ButtonFrameRecorder(model: model))
+            #endif
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)
@@ -228,47 +230,30 @@ private struct MessageBubble: View {
 
 private struct ActionCard: View {
     let run: ActionRun
-    let appName: String
-    let controls: [PointControl]
-    let draftIsEmpty: Bool
-    let onRun: () -> Void
-    let onCancel: () -> Void
+    let model: ChatViewModel
     let onStop: () -> Void
-
-    private var runShortcut: KeyboardShortcut? {
-        draftIsEmpty ? KeyboardShortcut(.return, modifiers: .command) : nil
-    }
+    #if WIELD_TEST_HOOKS
+    @Environment(\.buttonFrameRecorder) private var recorder
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if run.phase != .dismissed {
-                ForEach(Array(run.steps.enumerated()), id: \.offset) { index, step in
-                    stepRow(number: index + 1, step: step, state: run.states[index])
-                }
+            ForEach(Array(run.steps.enumerated()), id: \.offset) { index, step in
+                stepRow(index: index, step: step, state: run.states[index])
             }
             if let summary = run.summary {
                 Text(summary)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
-            if run.phase == .proposed {
-                HStack {
-                    Spacer()
-                    Button("Cancel", action: onCancel)
-                    Button("Run", action: onRun)
-                        .keyboardShortcut(runShortcut)
-                        .buttonStyle(.borderedProminent)
-                }
-                .controlSize(.small)
-            }
-            if run.phase == .waiting, let next = run.states.firstIndex(of: .pending) {
-                Text("Look at \(appName). Continue to step \(next + 1): \(line(for: run.steps[next]))?")
+            if let ask = model.askText(of: run) {
+                Text(ask).textSelection(.enabled)
                 HStack {
                     Spacer()
                     Button("Stop", action: onStop)
-                    Button("Continue", action: onRun)
-                        .keyboardShortcut(runShortcut)
-                        .buttonStyle(.borderedProminent)
+                    #if WIELD_TEST_HOOKS
+                        .recordsFrame(as: "ask.Stop", in: recorder)
+                    #endif
                 }
                 .controlSize(.small)
             }
@@ -282,12 +267,12 @@ private struct ActionCard: View {
         }
     }
 
-    private func stepRow(number: Int, step: ActionStep, state: ActionRun.StepState) -> some View {
+    private func stepRow(index: Int, step: ActionStep, state: ActionRun.StepState) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            stateMark(state, isNext: isNext(number))
+            stateMark(state, isNext: isNext(index))
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(number). \(line(for: step))")
+                Text("\(index + 1). \(model.cardLine(of: run, step: index, target: run.targets[index]))")
                 if let newText = newText(of: step) {
                     Text(verbatim: newText)
                         .textSelection(.enabled)
@@ -295,11 +280,22 @@ private struct ActionCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                 }
-                if state == .pending, run.summary != nil, run.phase != .stopping {
+                if let result = Self.resultLine(state) {
+                    Text(result).foregroundStyle(.secondary)
+                }
+                if state == .pending, run.summary != nil, !isStopping {
                     Text("Not run").foregroundStyle(.secondary)
                 }
             }
         }
+    }
+
+    static func resultLine(_ state: ActionRun.StepState) -> String? {
+        if case let .done(via) = state { via.resultLine } else { nil }
+    }
+
+    private var isStopping: Bool {
+        if case .stopping = run.phase { true } else { false }
     }
 
     @ViewBuilder private func stateMark(_ state: ActionRun.StepState, isNext: Bool) -> some View {
@@ -317,19 +313,48 @@ private struct ActionCard: View {
         }
     }
 
-    private func isNext(_ number: Int) -> Bool {
-        run.phase == .running && run.states.firstIndex(of: .pending) == number - 1
-    }
-
-    private func line(for step: ActionStep) -> String {
-        step.wording(controls: controls, appName: appName, replacing: run.replacing)
+    private func isNext(_ index: Int) -> Bool {
+        guard case .running = run.phase else { return false }
+        return run.states.firstIndex(of: .pending) == index
     }
 
     private func newText(of step: ActionStep) -> String? {
         switch step {
         case let .replace(text): text.isEmpty ? nil : text
         case let .type(text, _): text
-        case .press: nil
+        case .press, .click: nil
+        case .typeAt, .key, .scroll, .look: nil
         }
     }
 }
+
+#if WIELD_TEST_HOOKS
+/// Records a button's frame in the view model, so a check can click it where it shows.
+@MainActor
+struct ButtonFrameRecorder {
+    weak var model: ChatViewModel?
+
+    func record(_ title: String, frame: CGRect?) {
+        model?.buttonFrames[title] = frame
+    }
+}
+
+private struct ButtonFrameRecorderKey: EnvironmentKey {
+    static let defaultValue: ButtonFrameRecorder? = nil
+}
+
+extension EnvironmentValues {
+    var buttonFrameRecorder: ButtonFrameRecorder? {
+        get { self[ButtonFrameRecorderKey.self] }
+        set { self[ButtonFrameRecorderKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// The frame is in the panel content's top-left space; the probe adds the panel's origin.
+    func recordsFrame(as title: String, in recorder: ButtonFrameRecorder?) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { recorder?.record(title, frame: $0) }
+            .onDisappear { recorder?.record(title, frame: nil) }
+    }
+}
+#endif

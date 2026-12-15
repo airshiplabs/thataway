@@ -53,6 +53,7 @@ STUB_API = "Stub API"
 STUB_API_ERROR = "Stub API error"
 STUB_COMMAND = "Stub command"
 STUB_COMMAND_FAILURE = "Stub command failure"
+STUB_SCRIPT = "Stub script"
 
 
 class Failure(Exception):
@@ -196,6 +197,7 @@ def connections(directory, stub_port):
                 "name": STUB_COMMAND_FAILURE,
                 "kind": {"command": {"command": command + " 3", "format": "text"}},
             },
+            {"id": "A0000000-0000-4000-8000-000000000005", "name": STUB_SCRIPT, "kind": api("stub-script")},
         ],
     }
 

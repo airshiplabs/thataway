@@ -15,6 +15,12 @@ enum Permissions {
         CGPreflightScreenCaptureAccess()
     }
 
+    /// The grant that lets Wield post pointer and key events. System Settings lists it under
+    /// Accessibility.
+    static var inputPostingGranted: Bool {
+        CGPreflightPostEventAccess()
+    }
+
     static func promptForAccessibility() {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)

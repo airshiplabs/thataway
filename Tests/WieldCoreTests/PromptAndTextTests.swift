@@ -31,9 +31,21 @@ import Testing
     }
 
     @Test func imageLocationIsStated() {
-        #expect(PromptComposer.describe(context, image: .attached).contains("is attached"))
-        #expect(PromptComposer.describe(context, image: .file(path: "/tmp/a.png")).contains("/tmp/a.png"))
-        #expect(!PromptComposer.describe(context, image: .none).contains("screenshot"))
+        // 236 by 64 pixels of the button at x 400, y 300, two pixels per point.
+        var pointed = context
+        pointed.picture = ScreenPicture(
+            png: Data(), pixelWidth: 236, pixelHeight: 64,
+            topLeftRect: CGRect(x: 400, y: 300, width: 118, height: 32), coverage: .pointedArea
+        )
+        pointed.pointedArea = CGRect(x: 400, y: 300, width: 118, height: 32)
+        let attached = PromptComposer.describe(pointed, image: .attached)
+        #expect(attached.contains("A screenshot of what they pointed at is attached."))
+        #expect(attached.contains("The screenshot is 236 by 64 pixels."))
+        #expect(attached.contains("The user pointed at x 0 to 236, y 0 to 64 in it."))
+        let file = PromptComposer.describe(pointed, image: .file(path: "/tmp/a.png"))
+        #expect(file.contains("A screenshot of what they pointed at is saved at /tmp/a.png"))
+        #expect(file.contains("The screenshot is 236 by 64 pixels."))
+        #expect(PromptComposer.describe(context, image: .none).contains("No screenshot is attached, so do not give x and y."))
     }
 
     @Test func transcriptListsEveryTurnInOrder() {

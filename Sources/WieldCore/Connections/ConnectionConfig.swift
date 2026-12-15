@@ -16,6 +16,15 @@ public struct ConnectionConfig: Codable, Identifiable, Sendable, Equatable {
         self.kind = kind
     }
 
+    /// True when a request through this connection carries the screenshot: an API connection
+    /// whose model accepts images, or a command, which gets it as a file.
+    public var sendsPictures: Bool {
+        switch kind {
+        case let .api(_, _, acceptsImages): acceptsImages
+        case .command: true
+        }
+    }
+
     public func title(reportedModel: String?) -> String {
         let model: String? = switch kind {
         case let .api(_, model, _): model

@@ -71,7 +71,13 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
 @Suite struct OpenAICompatibleConnectionTests {
     private let request = ChatRequest(
-        context: PointContext(appName: "Calendar", text: "Launch review", imagePNG: Data([1, 2, 3])),
+        context: PointContext(
+            appName: "Calendar", text: "Launch review",
+            picture: ScreenPicture(
+                png: Data([1, 2, 3]), pixelWidth: 3, pixelHeight: 1,
+                topLeftRect: CGRect(x: 0, y: 0, width: 3, height: 1), coverage: .pointedArea
+            )
+        ),
         messages: [ChatMessage(role: .user, text: "what changed?")]
     )
 

@@ -19,6 +19,10 @@ final class ChatViewModel {
     var inputMode: InputMode
     var isListening = false
     var actionRuns: [UUID: ActionRun] = [:]
+    #if WIELD_TEST_HOOKS
+    /// Top-left screen frames of the visible ask-row and input-bar buttons, by title.
+    var buttonFrames: [String: CGRect] = [:]
+    #endif
     let chip: ChatChip?
     let appState: AppState
 
@@ -33,6 +37,7 @@ final class ChatViewModel {
     @ObservationIgnored private var runWatch: Stopwatch?
     @ObservationIgnored private var stopWatch: Stopwatch?
     @ObservationIgnored private var runEscToken: HotKeyCenter.Token?
+    @ObservationIgnored private var loop: TaskLoop?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
     @ObservationIgnored private var lastDictated = ""
@@ -50,11 +55,16 @@ final class ChatViewModel {
     }
 
     var isActing: Bool {
-        actionRuns.values.contains { [.running, .stopping, .waiting].contains($0.phase) }
+        actionRuns.values.contains {
+            switch $0.phase {
+            case .running, .stopping, .waiting: true
+            case .finished, .stopped, .blocked: false
+            }
+        }
     }
 
     var canStopRun: Bool {
-        actionRuns.values.contains { $0.phase == .running || $0.phase == .waiting }
+        actionRuns.values.contains { Self.canStop($0) }
     }
 
     var actionAppName: String {
@@ -64,6 +74,17 @@ final class ChatViewModel {
     var actionControls: [PointControl] {
         guard case let .element(_, controls, _) = capture?.context.actions else { return [] }
         return controls
+    }
+
+    /// The card line for step `index`, naming what Wield read at its target once it has.
+    func cardLine(of run: ActionRun, step index: Int, target: StepTarget?) -> String {
+        run.steps[index].wording(controls: actionControls, appName: actionAppName, replacing: run.replacing, target: target)
+    }
+
+    /// The ask row's text while the run waits for the user.
+    func askText(of run: ActionRun) -> String? {
+        guard case let .waiting(index, reason, target) = run.phase else { return nil }
+        return "Wield asks before step \(index + 1): \(cardLine(of: run, step: index, target: target)) \(reason)"
     }
 
     func send() {
@@ -77,7 +98,7 @@ final class ChatViewModel {
             return
         }
         errorText = nil
-        dismissProposals()
+        let sendsPictures = appState.settings.selected?.sendsPictures ?? false
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
@@ -104,7 +125,9 @@ final class ChatViewModel {
                         append(piece, to: reply.id)
                     }
                 }
-                if !Task.isCancelled { proposeActions(in: reply.id, scope: context?.actions, replacing: context?.text) }
+                if !Task.isCancelled {
+                    startActions(in: reply.id, context: context, picture: sendsPictures ? context?.picture : nil)
+                }
             } catch {
                 if !Task.isCancelled { errorText = error.localizedDescription }
             }
@@ -117,51 +140,18 @@ final class ChatViewModel {
         streamTask?.cancel()
         runTask?.cancel()
         releaseRunEscape()
-        for (id, run) in actionRuns where run.phase == .running || run.phase == .waiting {
+        for (id, run) in actionRuns where Self.canStop(run) {
             stopWatch = stopWatch ?? Stopwatch("action-stop")
-            actionRuns[id]?.stop()
-            if let stopped = actionRuns[id], stopped.phase == .stopped { runChunkEnded(stopped) }
+            actionRuns[id]?.stop(.user)
+            if let stopped = actionRuns[id], case .stopped = stopped.phase { runChunkEnded(stopped) }
         }
     }
 
-    /// Run on a proposal, and Continue on a run that waits for a second approval.
-    func runActions(for messageID: UUID) {
-        guard
-            var run = actionRuns[messageID], run.phase == .proposed || run.phase == .waiting,
-            let targets = capture?.targets
-        else { return }
-        runWatch = runWatch ?? Stopwatch("action-run")
-        guard Permissions.accessibilityGranted else {
-            run.block(reason: Permissions.accessibilityNeededToAct)
-            actionRuns[messageID] = run
-            stopRunWatchAtSummary(of: run)
-            return
+    private static func canStop(_ run: ActionRun) -> Bool {
+        switch run.phase {
+        case .running, .waiting: true
+        case .stopping, .finished, .stopped, .blocked: false
         }
-        run.approve()
-        actionRuns[messageID] = run
-        do {
-            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
-        } catch {
-            Log.app.error("\(error.localizedDescription, privacy: .public)")
-        }
-        let appName = actionAppName
-        let chunk = Self.nextChunk(of: run)
-        runTask = Task {
-            let updated = await reader.run(chunk, on: targets, appName: appName) { result in
-                self.actionRuns[messageID]?.record(result)
-            }
-            // No await between these calls: a Continue or a new run must find the new targets
-            // and a free Esc once chunkEnded ends the acting phase.
-            capture?.targets = updated
-            if let original = updated.edit?.original { capture?.context.text = original }
-            releaseRunEscape()
-            actionRuns[messageID]?.chunkEnded()
-            if let ended = actionRuns[messageID] { runChunkEnded(ended) }
-        }
-    }
-
-    func dismissActions(for messageID: UUID) {
-        actionRuns[messageID]?.dismiss()
     }
 
     func beginInput() {
@@ -216,13 +206,77 @@ final class ChatViewModel {
         return capture
     }
 
-    private func proposeActions(in messageID: UUID, scope: ActionScope?, replacing: String?) {
+    /// Parses the reply's steps and runs them at once. `picture` is the screenshot the request
+    /// carried, which a click's pixels refer to.
+    private func startActions(in messageID: UUID, context: PointContext?, picture: ScreenPicture?) {
         guard let reply = messages.last(where: { $0.id == messageID }) else { return }
+        let plan: ActionPlan
         do {
-            let steps = try ActionReply.steps(in: reply.text, scope: scope)
-            if !steps.isEmpty { actionRuns[messageID] = ActionRun(steps: steps, replacing: replacing) }
+            plan = try ActionReply.plan(in: reply.text, scope: context?.actions, picture: picture)
         } catch {
             errorText = error.localizedDescription
+            return
+        }
+        guard !plan.steps.isEmpty else { return }
+        var run = ActionRun(plan: plan, replacing: context?.text)
+        loop = TaskLoop()
+        runWatch = runWatch ?? Stopwatch("action-run")
+        let postsInput = plan.steps.contains { if case .click = $0 { true } else { false } }
+        guard
+            Permissions.accessibilityGranted, !postsInput || Permissions.inputPostingGranted,
+            let targets = capture?.targets
+        else {
+            run.block(reason: Permissions.accessibilityNeededToAct)
+            actionRuns[messageID] = run
+            stopRunWatchAtSummary(of: run)
+            return
+        }
+        actionRuns[messageID] = run
+        do {
+            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
+        } catch {
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+        }
+        let appName = actionAppName
+        runTask = Task {
+            let end = await reader.run(
+                plan.steps, from: 0, on: targets, appName: appName,
+                gate: { [weak self] index, step, target, _ in
+                    self?.gate(messageID, index: index, step: step, target: target) ?? .halt(.ask(reason: "", target: nil))
+                },
+                report: { [weak self] index, target, result in
+                    self?.report(messageID, index: index, target: target, result: result)
+                }
+            )
+            // No await between these calls: a new run must find the new targets and a free Esc
+            // once chunkEnded ends the acting phase.
+            capture?.targets = end.targets
+            if let original = end.targets.edit?.original { capture?.context.text = original }
+            releaseRunEscape()
+            actionRuns[messageID]?.chunkEnded(halt: end.halt)
+            if let ended = actionRuns[messageID] { runChunkEnded(ended) }
+        }
+    }
+
+    /// Wield's own reading of the target decides whether the step runs, asks, or is refused.
+    private func gate(_ messageID: UUID, index: Int, step: ActionStep, target: StepTarget?) -> ElementReader.Gate {
+        guard let run = actionRuns[messageID] else { return .halt(.ask(reason: "", target: target)) }
+        let verdict = StepRisk.verdict(
+            for: step, target: target, markedByModel: run.markedByModel.contains(index),
+            typedSinceButton: loop?.typedSinceButton ?? false, heldShortcuts: []
+        )
+        switch verdict {
+        case .run: return .go
+        case let .ask(reason): return .halt(.ask(reason: reason, target: target))
+        case let .refuse(reason, check): return .fail(reason: reason, check: check)
+        }
+    }
+
+    private func report(_ messageID: UUID, index: Int, target: StepTarget?, result: StepResult) {
+        actionRuns[messageID]?.setTarget(target, at: index)
+        actionRuns[messageID]?.record(result)
+        if case .done = result, let step = actionRuns[messageID]?.steps[index] {
+            loop?.stepTaken(step, target: target)
         }
     }
 
@@ -235,24 +289,8 @@ final class ChatViewModel {
         return noted
     }
 
-    private func dismissProposals() {
-        for (id, run) in actionRuns where run.phase == .proposed {
-            actionRuns[id]?.dismiss()
-        }
-    }
-
-    /// The steps from the first pending one up to the next one that needs a second approval.
-    /// A wait always comes before a press, so a press and the type after it share one call.
-    private static func nextChunk(of run: ActionRun) -> [ActionStep] {
-        guard let start = run.states.firstIndex(of: .pending) else { return [] }
-        let end = run.steps.indices.dropFirst(start + 1)
-            .first { ActionRun.needsSecondApproval(before: $0, in: run.steps) }
-            ?? run.steps.endIndex
-        return Array(run.steps[start..<end])
-    }
-
     private func runChunkEnded(_ run: ActionRun) {
-        if run.phase == .stopped {
+        if case .stopped = run.phase {
             stopWatch?.stop()
             stopWatch = nil
         }
