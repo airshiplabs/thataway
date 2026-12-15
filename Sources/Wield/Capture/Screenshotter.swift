@@ -30,12 +30,20 @@ enum Screenshotter {
             let visible = coverage == .wholeDisplay ? display.frame : rect.intersection(display.frame)
             guard !visible.isEmpty, !display.frame.intersection(rect).isNull else { return nil }
 
+            // Wield is left out as an app, not window by window: the panel's selection outline
+            // and the point-mode overlay can come on screen after this window list was read,
+            // and a window-by-window filter would then capture them.
             let ownPID = ProcessInfo.processInfo.processIdentifier
+            guard let wield = content.applications.first(where: { $0.processID == ownPID }) else {
+                Log.app.error("screenshot failed: Wield is not in the list of apps to leave out")
+                return nil
+            }
             let filter = SCContentFilter(
                 display: display,
-                excludingWindows: content.windows.filter { window in
-                    guard let owner = window.owningApplication?.processID else { return false }
-                    return !OwnWindows.isPointable(ownerPID: owner, ownPID: ownPID, layer: window.windowLayer)
+                excludingApplications: [wield],
+                exceptingWindows: content.windows.filter { window in
+                    window.owningApplication?.processID == ownPID
+                        && OwnWindows.isPointable(ownerPID: ownPID, ownPID: ownPID, layer: window.windowLayer)
                 }
             )
             let pixelsPerPoint = CGFloat(filter.pointPixelScale)
