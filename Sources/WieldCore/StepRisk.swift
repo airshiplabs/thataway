@@ -342,7 +342,7 @@ public enum StepRisk {
             return Ask(reason: unknownEffect)
         }
         if let outcome = outcome(of: label) {
-            return Ask(reason: "The \(kind.noun) \"\(label)\" can \(outcome).")
+            return Ask(reason: "The \(kind.noun) \"\(TextFlattening.snippet(label, limit: PointControl.labelLimit))\" can \(outcome).")
         }
         if kind == .button && typedSinceButton { return Ask(reason: typedSinceButtonReason) }
         return nil
