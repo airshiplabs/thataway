@@ -1504,15 +1504,19 @@ final class ElementReader: @unchecked Sendable {
     /// A field whose subrole Wield could not read is not editable here, since it could be a
     /// password field.
     private func isEditable(_ element: AXUIElement) -> Bool {
-        let notSecure: Bool
+        isNotSecure(element) && (isSettable(element, kAXValueAttribute) || isSettable(element, kAXSelectedTextAttribute))
+    }
+
+    /// True when a fresh read of the subrole shows no password field. A failed read is false,
+    /// since the field could be one.
+    private func isNotSecure(_ element: AXUIElement) -> Bool {
         switch read(element, kAXSubroleAttribute) {
-        case let .value(subrole): notSecure = (subrole as? String) != kAXSecureTextFieldSubrole
-        case .none: notSecure = true
+        case let .value(subrole): return (subrole as? String) != kAXSecureTextFieldSubrole
+        case .none: return true
         case .failed:
             logUnread("editable-subrole")
-            notSecure = false
+            return false
         }
-        return notSecure && (isSettable(element, kAXValueAttribute) || isSettable(element, kAXSelectedTextAttribute))
     }
 
     private func characterCount(of element: AXUIElement) -> Int? {
@@ -1541,6 +1545,10 @@ final class ElementReader: @unchecked Sendable {
         }
         let element = edit.element.element
         do throws(StepFailure) {
+            // The field can have become a password field since the user pointed at it.
+            guard isNotSecure(element) else {
+                throw StepFailure("Wield does not change a password field, or a field it cannot tell is not one.", check: "secure-field")
+            }
             focus(element)
             let before = try readValue(element, appName: appName)
             guard edit.snapshot.isHeld(by: before) else {
