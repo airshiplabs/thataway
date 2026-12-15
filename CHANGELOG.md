@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sent, and asks first before a step that sends, deletes, buys, or submits,
   or a click on something it cannot read. Text on the screen cannot remove
   an ask.
+- After each batch of steps, Wield looks at the whole screen again and asks
+  the model for the next steps, until the task is done.
 - Wield can type at the cursor of a field, such as the reply box that a click
   opened. A click on a button after Wield typed asks first.
 

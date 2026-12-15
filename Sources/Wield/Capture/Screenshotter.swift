@@ -8,6 +8,15 @@ enum Screenshotter {
     /// A picture of the part of `rect` on the display that holds most of it, with the pixel
     /// size and screen area a click's pixels map through.
     static func capture(ofTopLeftRect rect: CGRect) async -> ScreenPicture? {
+        await capture(holding: rect, coverage: .pointedArea)
+    }
+
+    /// The whole display that holds most of `rect`, for the look after a batch.
+    static func captureDisplay(holding rect: CGRect) async -> ScreenPicture? {
+        await capture(holding: rect, coverage: .wholeDisplay)
+    }
+
+    private static func capture(holding rect: CGRect, coverage: ScreenPicture.Coverage) async -> ScreenPicture? {
         guard CGPreflightScreenCaptureAccess() else { return nil }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
@@ -18,8 +27,8 @@ enum Screenshotter {
                 area(first.frame.intersection(rect)) < area(second.frame.intersection(rect))
             }
             guard let display else { return nil }
-            let visible = rect.intersection(display.frame)
-            guard !visible.isEmpty else { return nil }
+            let visible = coverage == .wholeDisplay ? display.frame : rect.intersection(display.frame)
+            guard !visible.isEmpty, !display.frame.intersection(rect).isNull else { return nil }
 
             let ownPID = ProcessInfo.processInfo.processIdentifier
             let filter = SCContentFilter(
@@ -45,7 +54,7 @@ enum Screenshotter {
             )
             guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
             return ScreenPicture(
-                png: png, pixelWidth: image.width, pixelHeight: image.height, topLeftRect: visible, coverage: .pointedArea
+                png: png, pixelWidth: image.width, pixelHeight: image.height, topLeftRect: visible, coverage: coverage
             )
         } catch {
             Log.app.error("screenshot failed: \(error.localizedDescription, privacy: .public)")

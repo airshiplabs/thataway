@@ -62,19 +62,20 @@ public enum StepRisk {
         for step: ActionStep, target: StepTarget?, markedByModel: Bool, typedSinceButton: Bool,
         heldShortcuts: Set<KeyChord>
     ) -> Verdict {
+        if case .look = step { return .run }
         if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
         switch step {
         case let .type(text, _) where text.contains(where: \.isNewline):
             return .ask(reason: "The text ends a line, which can send or submit.")
         case .replace(text: ""):
             return .ask(reason: "It deletes the text.")
-        case .replace, .type:
+        case .replace, .type, .look:
             return .run
         case let .click(point):
             return pointerVerdict(at: point, target: target, typedSinceButton: typedSinceButton)
         case .press:
             return pointerVerdict(at: nil, target: target, typedSinceButton: typedSinceButton)
-        case .typeAt, .key, .scroll, .look:
+        case .typeAt, .key, .scroll:
             // Placeholder: the parser that callers use never returns these steps yet.
             return .refuse(reason: "Not implemented.", check: "not-implemented")
         }

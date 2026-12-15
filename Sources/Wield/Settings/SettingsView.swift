@@ -44,7 +44,7 @@ struct SettingsView: View {
                     )
                     PermissionRow(
                         title: "Screen Recording",
-                        detail: "Lets Wield send a picture of what you pointed at. Relaunch Wield after turning it on.",
+                        detail: "Lets Wield see what you pointed at, and look at the screen while it works. Relaunch Wield after turning it on.",
                         granted: Permissions.screenRecordingGranted,
                         grant: {
                             Task {

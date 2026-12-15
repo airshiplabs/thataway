@@ -25,7 +25,7 @@ public enum PromptComposer {
         <wield_actions>
         [{"action": "replace", "text": "<new text>"}, {"action": "press", "control": 3}, \
         {"action": "type", "text": "<text>", "control": 4}, {"action": "type", "text": "<text>"}, \
-        {"action": "click", "x": 120, "y": 48}]
+        {"action": "click", "x": 120, "y": 48}, {"action": "look"}]
         </wield_actions>
         A replace swaps all of the text in <pointed_content> for the new text. Use at most one replace, \
         and put it before any type. A type adds text at the cursor of a text control from \
@@ -34,7 +34,9 @@ public enum PromptComposer {
         line has no note. If the user means a control with a note, say why Wield cannot use it, and \
         ask the user to point at that control. A click clicks at x and y, which are pixels of the \
         attached screenshot counted from its top-left corner. End the list after a step that changes \
-        what the screen shows. \
+        what the screen shows. After your steps run, Wield sends a new screenshot of the whole screen \
+        and asks you again. A look takes that screenshot with no other step. When the task is done, \
+        reply with no block, or end the list with {"action": "done"}. \
         If Wield cannot act, say why in one sentence. Use the reason given with what the user \
         pointed at, or tell the user to point at the element first.
         """
@@ -52,6 +54,29 @@ public enum PromptComposer {
     public static func systemPrompt(for context: PointContext?, image: ImageLocation) -> String {
         guard let context else { return instructions }
         return instructions + "\n\n" + describe(context, image: image)
+    }
+
+    /// The user message Wield adds after each batch, with the new screenshot attached.
+    public static let lookNote = """
+        Wield took the steps above. A new screenshot of the whole screen is attached. \
+        Reply with the next steps, or with no block when the task is done.
+        """
+
+    /// The messages for a request. Each run's note follows its reply, so the model never reads
+    /// a step as done when it did not run. A look note follows every reply that no user
+    /// message follows, because Wield looked and asked again after it.
+    public static func history(_ messages: [ChatMessage], runs: [UUID: ActionRun]) -> [ChatMessage] {
+        var result: [ChatMessage] = []
+        for (index, message) in messages.enumerated() {
+            var noted = message
+            if message.role == .assistant, let run = runs[message.id] { noted.text += "\n" + run.historyNote }
+            result.append(noted)
+            let next = messages.indices.contains(index + 1) ? messages[index + 1] : nil
+            if message.role == .assistant, next?.role != .user {
+                result.append(ChatMessage(role: .user, text: lookNote))
+            }
+        }
+        return result
     }
 
     public static func describe(_ context: PointContext, image: ImageLocation) -> String {
@@ -74,12 +99,16 @@ public enum PromptComposer {
         lines += controlLines(context.actions)
         switch image {
         case .none:
-            lines.append("No screenshot is attached, so do not give x and y.")
+            lines.append("No screenshot is attached, so do not give x and y, and do not use look.")
         case .attached:
-            lines.append("A screenshot of what they pointed at is attached.")
+            lines.append(context.picture?.coverage == .wholeDisplay
+                ? "A screenshot of the whole screen, taken after Wield's last steps, is attached."
+                : "A screenshot of what they pointed at is attached.")
             lines += pictureLines(context)
         case let .file(path):
-            lines.append("A screenshot of what they pointed at is saved at \(path)")
+            lines.append(context.picture?.coverage == .wholeDisplay
+                ? "A screenshot of the whole screen, taken after Wield's last steps, is saved at \(path)"
+                : "A screenshot of what they pointed at is saved at \(path)")
             lines += pictureLines(context)
         }
         return lines.joined(separator: "\n")

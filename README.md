@@ -44,8 +44,8 @@ right System Settings pane.
 
 - **Accessibility** lets Wield read the text under the pointer, and click and
   type for you.
-- **Screen Recording** lets it send a picture of what you pointed at. Relaunch
-  Wield after you turn this on.
+- **Screen Recording** lets it send a picture of what you pointed at, and look
+  at the screen while it works. Relaunch Wield after you turn this on.
 
 With Accessibility alone you get text context. A dragged rectangle needs
 Screen Recording, because it has no text.
@@ -66,6 +66,10 @@ Screen Recording, because it has no text.
    it sent, and the card names what it read there. Before a step that sends,
    deletes, buys, or submits, or a click on something Wield cannot read, the
    card asks first. Stop drops that step.
+   After each batch of steps, Wield takes a new screenshot of the whole screen
+   and asks the model again, until the model replies with no steps. Without
+   Screen Recording, or on a connection that sends no pictures, Wield stops
+   after the first batch.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. A click on a button after
    Wield typed asks first, because that is how a form gets submitted.

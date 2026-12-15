@@ -1,11 +1,15 @@
 import Foundation
 
-/// One task's state across the replies that carry it out.
+/// One task's state across the replies that carry it out. The view model builds it when the
+/// reply to a user message has steps. An invalid call changes nothing, as `ActionRun` does.
 public struct TaskLoop: Sendable, Equatable {
-    // Placeholders so the acceptance tests build. Not implemented: no call changes the phase.
+    /// The most steps one task takes, counted across turns. A `look` counts.
     public static let stepLimit = 20
 
+    // Placeholder so the acceptance tests build. Nothing pauses a loop yet.
     public enum Pause: Sendable, Equatable { case pointer, keyboard, wieldWindow, wieldHasKeys }
+
+    /// Why Wield cannot look at the screen after a batch.
     public enum LookBlocker: Sendable, Equatable { case screenRecording, connection }
     public enum End: Sendable, Equatable { case done, stepLimit, stopped, failed(String), cannotLook(LookBlocker) }
     public enum Phase: Sendable, Equatable {
@@ -20,7 +24,9 @@ public struct TaskLoop: Sendable, Equatable {
 
     public init(heldInput: Pause? = nil) {}
 
-    public var stepsLeft: Int { 0 }
+    public var stepsLeft: Int { max(0, Self.stepLimit - stepsTaken) }
+
+    // Placeholders so the acceptance tests build. Not implemented yet.
     public var watchesInput: Bool { false }
     public var holdsEsc: Bool { false }
     public var status: String { "Not implemented." }
@@ -33,18 +39,65 @@ public struct TaskLoop: Sendable, Equatable {
             typedSinceButton = true
         case .click, .press:
             if target?.kind == .button { typedSinceButton = false }
-        case .typeAt, .key, .scroll, .look:
+        case .look:
+            break
+        case .typeAt, .key, .scroll:
             break
         }
     }
 
-    public mutating func asked() {}
+    /// Acting to asking: a step waits for the user.
+    public mutating func asked() {
+        if phase == .acting { phase = .asking }
+    }
+
+    // Placeholder so the acceptance tests build. Not implemented: changes nothing.
     public mutating func approved() {}
-    public mutating func batchEnded(finishesTask: Bool, failure: String?, lookBlocker: LookBlocker?) {}
-    public mutating func looked() {}
-    public mutating func planArrived(_ plan: ActionPlan) {}
+
+    /// Rule B, from acting. The first match wins. `finishesTask` is true only when the plan
+    /// finishes the task and the limit cut no step from the batch.
+    public mutating func batchEnded(finishesTask: Bool, failure: String?, lookBlocker: LookBlocker?) {
+        guard phase == .acting else { return }
+        if let failure {
+            phase = .ended(.failed(failure))
+        } else if finishesTask {
+            phase = .ended(.done)
+        } else if stepsLeft == 0 {
+            phase = .ended(.stepLimit)
+        } else if let lookBlocker {
+            phase = .ended(.cannotLook(lookBlocker))
+        } else {
+            phase = .looking
+        }
+    }
+
+    /// Looking to thinking: the screenshot is taken and the next request goes out.
+    public mutating func looked() {
+        if phase == .looking { phase = .thinking }
+    }
+
+    /// Thinking to acting with steps, or to done with none.
+    public mutating func planArrived(_ plan: ActionPlan) {
+        guard phase == .thinking else { return }
+        phase = plan.steps.isEmpty ? .ended(.done) : .acting
+    }
+
+    // Placeholders so the acceptance tests build. Not implemented: change nothing.
     public mutating func pause(_ why: Pause) {}
     public mutating func resume(lookBlocker: LookBlocker?) {}
-    public mutating func stop() {}
-    public mutating func fail(_ reason: String) {}
+
+    public mutating func stop() {
+        switch phase {
+        case .acting, .asking, .looking, .thinking, .paused: phase = .ended(.stopped)
+        case .ended: return
+        }
+    }
+
+    /// A permission block in acting, a failed look, or a parse or connection error.
+    public mutating func fail(_ reason: String) {
+        switch phase {
+        case .acting, .looking, .thinking: phase = .ended(.failed(reason))
+        case .asking, .paused, .ended: return
+        }
+    }
 }

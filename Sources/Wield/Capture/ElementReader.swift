@@ -349,7 +349,10 @@ final class ElementReader: @unchecked Sendable {
                 outcome = await onQueue { [targets = end.targets] in self.typeAtFocus(text, targets: targets, appName: appName) }
             case let .click(point):
                 outcome = await Self.click(at: point)
-            case .typeAt, .key, .scroll, .look:
+            case .look:
+                // The loop takes the screenshot after the batch. The step posts nothing.
+                outcome = StepOutcome(result: .done(via: .screen), note: StepNote(kind: "look").via(.screen))
+            case .typeAt, .key, .scroll:
                 // Placeholder: the parser that callers use never returns these steps yet.
                 preconditionFailure("not implemented")
             }
@@ -397,7 +400,9 @@ final class ElementReader: @unchecked Sendable {
                 return .target(self.focusTarget(of: targets.pid))
             case let .click(point):
                 return .target(self.target(at: point))
-            case .typeAt, .key, .scroll, .look:
+            case .look:
+                return .target(nil)
+            case .typeAt, .key, .scroll:
                 return .target(nil)
             }
         }
@@ -1476,7 +1481,8 @@ private extension ActionStep {
         case .press: "press"
         case .type: "type"
         case .click: "click"
-        case .typeAt, .key, .scroll, .look: "not-implemented"
+        case .look: "look"
+        case .typeAt, .key, .scroll: "not-implemented"
         }
     }
 
@@ -1484,7 +1490,7 @@ private extension ActionStep {
     var point: CGPoint? {
         switch self {
         case let .click(point): point
-        case .replace, .press, .type, .typeAt, .key, .scroll, .look: nil
+        case .replace, .press, .type, .look, .typeAt, .key, .scroll: nil
         }
     }
 }

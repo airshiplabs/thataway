@@ -83,11 +83,12 @@ public enum ActionStep: Sendable, Equatable {
     case type(text: String, control: Int?)
     /// A real click at a global top-left screen point.
     case click(at: CGPoint)
+    /// Posts nothing. The loop takes a new screenshot after the batch.
+    case look
     // Placeholders so the acceptance tests build. Nothing parses or runs these yet.
     case typeAt(text: String, at: CGPoint)
     case key(ActionKey, modifiers: Set<ActionKey.Modifier>)
     case scroll(at: CGPoint, lines: Int)
-    case look
 }
 
 // Placeholder so the acceptance tests build. Not implemented: every key code is 0.
@@ -139,7 +140,9 @@ public extension ActionStep {
             return "Add this text at the cursor in the field with focus in \(appName):"
         case let .click(point):
             return "Click \(Self.place(point, target: target))."
-        case .typeAt, .key, .scroll, .look:
+        case .look:
+            return "Look at the screen."
+        case .typeAt, .key, .scroll:
             return "Not implemented."
         }
     }
@@ -184,7 +187,18 @@ public enum ActionReply {
     /// request carried, which a coordinate step's pixels refer to.
     public static func plan(in reply: String, scope: ActionScope?, picture: ScreenPicture?) throws -> ActionPlan {
         guard let body = try blockBody(in: reply) else { return finished }
-        let entries = try decode(body)
+        var entries = try decode(body)
+        guard !entries.isEmpty else { return finished }
+        // A final done finishes the task, so a lone done parses under every scope.
+        if let last = entries.indices.last, let index = entries.firstIndex(where: { $0["action"] as? String == "look" }),
+           index != last {
+            throw ActionReplyError.malformed("look must be the last step")
+        }
+        let finishesTask = entries.last?["action"] as? String == "done"
+        if finishesTask { entries.removeLast() }
+        guard !entries.contains(where: { $0["action"] as? String == "done" }) else {
+            throw ActionReplyError.malformed("done must be the last step")
+        }
         guard !entries.isEmpty else { return finished }
         guard let scope, case let .element(text, controls, listCut) = scope else {
             if case let .unavailable(reason) = scope { throw ActionReplyError.cannotAct(reason: reason) }
@@ -228,11 +242,14 @@ public enum ActionReply {
                 steps.append(.type(text: typed, control: id))
             case "click":
                 steps.append(.click(at: try point(of: entry, step: number, in: picture)))
+            case "look":
+                guard picture != nil else { throw ActionReplyError.noPicture }
+                steps.append(.look)
             default:
                 throw ActionReplyError.unknownAction(action)
             }
         }
-        return ActionPlan(steps: steps, markedByModel: marked, finishesTask: false)
+        return ActionPlan(steps: steps, markedByModel: marked, finishesTask: finishesTask)
     }
 
     private static let finished = ActionPlan(steps: [], markedByModel: [], finishesTask: true)

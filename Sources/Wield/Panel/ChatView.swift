@@ -322,8 +322,8 @@ private struct ActionCard: View {
         switch step {
         case let .replace(text): text.isEmpty ? nil : text
         case let .type(text, _): text
-        case .press, .click: nil
-        case .typeAt, .key, .scroll, .look: nil
+        case .press, .click, .look: nil
+        case .typeAt, .key, .scroll: nil
         }
     }
 }

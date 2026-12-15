@@ -45,7 +45,28 @@ import Testing
         let file = PromptComposer.describe(pointed, image: .file(path: "/tmp/a.png"))
         #expect(file.contains("A screenshot of what they pointed at is saved at /tmp/a.png"))
         #expect(file.contains("The screenshot is 236 by 64 pixels."))
-        #expect(PromptComposer.describe(context, image: .none).contains("No screenshot is attached, so do not give x and y."))
+        #expect(PromptComposer.describe(context, image: .none).contains("No screenshot is attached, so do not give x and y, and do not use look."))
+
+        // A whole-display picture taken after a batch, at one pixel per point.
+        var looked = pointed
+        looked.picture = ScreenPicture(
+            png: Data(), pixelWidth: 1440, pixelHeight: 900,
+            topLeftRect: CGRect(x: 0, y: 0, width: 1440, height: 900), coverage: .wholeDisplay
+        )
+        let wholeAttached = PromptComposer.describe(looked, image: .attached)
+        #expect(wholeAttached.contains("A screenshot of the whole screen, taken after Wield's last steps, is attached."))
+        #expect(wholeAttached.contains("The screenshot is 1440 by 900 pixels."))
+        #expect(wholeAttached.contains("The user pointed at x 400 to 518, y 300 to 332 in it."))
+        let wholeFile = PromptComposer.describe(looked, image: .file(path: "/tmp/b.png"))
+        #expect(wholeFile.contains("A screenshot of the whole screen, taken after Wield's last steps, is saved at /tmp/b.png"))
+
+        // No pointed area, or one that misses the picture, leaves the pointed-area line out.
+        var noArea = looked
+        noArea.pointedArea = nil
+        #expect(!PromptComposer.describe(noArea, image: .attached).contains("The user pointed at x "))
+        var missed = looked
+        missed.pointedArea = CGRect(x: 2000, y: 1200, width: 10, height: 10)
+        #expect(!PromptComposer.describe(missed, image: .attached).contains("The user pointed at x "))
     }
 
     @Test func transcriptListsEveryTurnInOrder() {

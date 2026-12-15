@@ -196,6 +196,11 @@ extension ChatPanelController {
         result["chipTitle"] = model.chip?.title
         result["chipSnippet"] = model.chip?.snippet
         result["error"] = model.errorText
+        if let loop = model.loop {
+            var entry: [String: Any] = ["phase": Self.caseName(loop.phase), "stepsTaken": loop.stepsTaken]
+            if case let .ended(end) = loop.phase { entry["end"] = Self.caseName(end) }
+            result["loop"] = entry
+        }
         result["runs"] = model.messages.compactMap { model.actionRuns[$0.id] }.map { runProbe($0, model: model) }
         let origin = ScreenGeometry.flipped(panel.frame, primaryScreenHeight: Probe.primaryScreenHeight).origin
         result["buttons"] = model.buttonFrames.mapValues { Probe.json($0.offsetBy(dx: origin.x, dy: origin.y)) }

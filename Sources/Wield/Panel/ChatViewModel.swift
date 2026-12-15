@@ -37,7 +37,13 @@ final class ChatViewModel {
     @ObservationIgnored private var runWatch: Stopwatch?
     @ObservationIgnored private var stopWatch: Stopwatch?
     @ObservationIgnored private var runEscToken: HotKeyCenter.Token?
-    @ObservationIgnored private var loop: TaskLoop?
+    /// The task the last user message started, once its reply had steps.
+    private(set) var loop: TaskLoop? {
+        didSet { logLoopEnd(from: oldValue) }
+    }
+    @ObservationIgnored private var lookTask: Task<Void, Never>?
+    @ObservationIgnored private var loopTurns = 0
+    @ObservationIgnored private var loopTurnWatch: Stopwatch?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
     @ObservationIgnored private var lastDictated = ""
@@ -54,17 +60,16 @@ final class ChatViewModel {
         !isStreaming && !isActing && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// True until the loop ends, and while a stopped chunk still returns, so a send never
+    /// reads `capture` before the chunk writes its targets back.
     var isActing: Bool {
-        actionRuns.values.contains {
-            switch $0.phase {
-            case .running, .stopping, .waiting: true
-            case .finished, .stopped, .blocked: false
-            }
-        }
+        canStopRun || actionRuns.values.contains { if case .stopping = $0.phase { true } else { false } }
     }
 
     var canStopRun: Bool {
-        actionRuns.values.contains { Self.canStop($0) }
+        guard let loop else { return false }
+        if case .ended = loop.phase { return false }
+        return true
     }
 
     var actionAppName: String {
@@ -89,7 +94,6 @@ final class ChatViewModel {
 
     func send() {
         guard canSend else { return }
-        let connectionID = appState.settings.selected?.id
         let connection: any Connection
         do {
             connection = try appState.makeSelectedConnection()
@@ -98,48 +102,34 @@ final class ChatViewModel {
             return
         }
         errorText = nil
+        loop = nil
         let sendsPictures = appState.settings.selected?.sendsPictures ?? false
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
-        let history = messages.map(withHistoryNote)
+        let turn = beginReply()
+        streamTask = Task {
+            let context = await loadCapture()?.context
+            await streamReply(turn, through: connection, sendsPictures: sendsPictures, context: context)
+        }
+    }
+
+    /// Adds the empty reply bubble and sets `isStreaming` before any await, so the spinner
+    /// shows and a second Return sends nothing. The history is the transcript before the reply.
+    private func beginReply() -> (reply: ChatMessage, history: [ChatMessage]) {
+        let history = PromptComposer.history(messages, runs: actionRuns)
         let reply = ChatMessage(role: .assistant, text: "")
         messages.append(reply)
         isStreaming = true
-
-        streamTask = Task {
-            let watch = Stopwatch("send-to-first-token")
-            var sawFirstToken = false
-            do {
-                let context = await loadCapture()?.context
-                let request = ChatRequest(context: context, messages: history)
-                for try await event in connection.reply(to: request) {
-                    switch event {
-                    case let .model(name):
-                        if let connectionID { appState.reportedModels[connectionID] = name }
-                    case let .text(piece):
-                        if !sawFirstToken {
-                            sawFirstToken = true
-                            watch.stop()
-                        }
-                        append(piece, to: reply.id)
-                    }
-                }
-                if !Task.isCancelled {
-                    startActions(in: reply.id, context: context, picture: sendsPictures ? context?.picture : nil)
-                }
-            } catch {
-                if !Task.isCancelled { errorText = error.localizedDescription }
-            }
-            messages.removeAll { $0.id == reply.id && $0.text.isEmpty }
-            isStreaming = false
-        }
+        return (reply, history)
     }
 
     func stop() {
         streamTask?.cancel()
+        lookTask?.cancel()
         runTask?.cancel()
         releaseRunEscape()
+        loop?.stop()
         for (id, run) in actionRuns where Self.canStop(run) {
             stopWatch = stopWatch ?? Stopwatch("action-stop")
             actionRuns[id]?.stop(.user)
@@ -152,6 +142,177 @@ final class ChatViewModel {
         case .running, .waiting: true
         case .stopping, .finished, .stopped, .blocked: false
         }
+    }
+
+    /// Streams one reply to the transcript so far, then runs its steps. A loop turn's request
+    /// ends with the look note, which `PromptComposer.history` adds.
+    private func streamReply(
+        _ turn: (reply: ChatMessage, history: [ChatMessage]),
+        through connection: any Connection, sendsPictures: Bool, context: PointContext?
+    ) async {
+        let (reply, history) = turn
+        let connectionID = appState.settings.selected?.id
+        let watch = Stopwatch("send-to-first-token")
+        var sawFirstToken = false
+        do {
+            let request = ChatRequest(context: context, messages: history)
+            for try await event in connection.reply(to: request) {
+                switch event {
+                case let .model(name):
+                    if let connectionID { appState.reportedModels[connectionID] = name }
+                case let .text(piece):
+                    if !sawFirstToken {
+                        sawFirstToken = true
+                        watch.stop()
+                    }
+                    append(piece, to: reply.id)
+                }
+            }
+            if !Task.isCancelled {
+                replyEnded(reply.id, context: context, picture: sendsPictures ? context?.picture : nil) {
+                    [weak self] in self?.lookAgain(through: connection, sendsPictures: sendsPictures)
+                }
+            }
+        } catch {
+            if !Task.isCancelled {
+                errorText = error.localizedDescription
+                loop?.fail(error.localizedDescription)
+            }
+        }
+        loopTurnWatch?.stop()
+        loopTurnWatch = nil
+        messages.removeAll { $0.id == reply.id && $0.text.isEmpty }
+        isStreaming = false
+    }
+
+    /// Parses the reply's steps and runs them at once. `picture` is the screenshot the request
+    /// carried, which a click's pixels refer to. A reply with no steps ends the loop done.
+    private func replyEnded(
+        _ messageID: UUID, context: PointContext?, picture: ScreenPicture?, look: @escaping @MainActor () -> Void
+    ) {
+        guard let reply = messages.last(where: { $0.id == messageID }) else { return }
+        let plan: ActionPlan
+        do {
+            plan = try ActionReply.plan(in: reply.text, scope: context?.actions, picture: picture)
+        } catch {
+            errorText = error.localizedDescription
+            loop?.fail(error.localizedDescription)
+            return
+        }
+        if loop == nil {
+            guard !plan.steps.isEmpty else { return }
+            loopTurns = 1
+            loop = TaskLoop()
+        } else {
+            loop?.planArrived(plan)
+        }
+        guard !plan.steps.isEmpty else { return }
+        runBatch(plan, in: messageID, replacing: context?.text, look: look)
+    }
+
+    private func runBatch(_ plan: ActionPlan, in messageID: UUID, replacing: String?, look: @escaping @MainActor () -> Void) {
+        var run = ActionRun(plan: plan, replacing: replacing)
+        runWatch = runWatch ?? Stopwatch("action-run")
+        let postsInput = plan.steps.contains { if case .click = $0 { true } else { false } }
+        guard
+            Permissions.accessibilityGranted, !postsInput || Permissions.inputPostingGranted,
+            let targets = capture?.targets
+        else {
+            run.block(reason: Permissions.accessibilityNeededToAct)
+            actionRuns[messageID] = run
+            loop?.fail(Permissions.accessibilityNeededToAct)
+            stopRunWatchAtSummary(of: run)
+            return
+        }
+        actionRuns[messageID] = run
+        do {
+            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
+        } catch {
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+        }
+        let appName = actionAppName
+        runTask = Task {
+            let end = await reader.run(
+                plan.steps, from: 0, on: targets, appName: appName,
+                gate: { [weak self] index, step, target, _ in
+                    self?.gate(messageID, index: index, step: step, target: target) ?? .halt(.ask(reason: "", target: nil))
+                },
+                report: { [weak self] index, target, result in
+                    self?.report(messageID, index: index, target: target, result: result)
+                }
+            )
+            // No await between these calls: a new run must find the new targets and a free Esc
+            // once chunkEnded ends the acting phase.
+            capture?.targets = end.targets
+            if let original = end.targets.edit?.original { capture?.context.text = original }
+            releaseRunEscape()
+            actionRuns[messageID]?.chunkEnded(halt: end.halt)
+            guard let ended = actionRuns[messageID] else { return }
+            runChunkEnded(ended)
+            batchEnded(ended, finishesTask: plan.finishesTask, look: look)
+        }
+    }
+
+    /// Moves the loop on from a chunk's end: an ask waits, anything else is rule B.
+    private func batchEnded(_ run: ActionRun, finishesTask: Bool, look: @escaping @MainActor () -> Void) {
+        if case .waiting = run.phase {
+            loop?.asked()
+            return
+        }
+        let failure = run.states.lazy.compactMap { if case let .failed(reason) = $0 { reason } else { nil } }.first
+        loop?.batchEnded(finishesTask: finishesTask, failure: failure, lookBlocker: lookBlocker)
+        if loop?.phase == .looking { look() }
+    }
+
+    /// Why Wield cannot look after a batch, or nil when it can.
+    private var lookBlocker: TaskLoop.LookBlocker? {
+        if !Permissions.screenRecordingGranted { return .screenRecording }
+        if appState.settings.selected?.sendsPictures != true { return .connection }
+        return nil
+    }
+
+    /// Waits for the screen to settle, takes a screenshot of the whole display, and asks again.
+    private func lookAgain(through connection: any Connection, sendsPictures: Bool) {
+        loopTurnWatch = Stopwatch("loop-turn")
+        lookTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            let lookWatch = Stopwatch("look")
+            let picture: ScreenPicture? = if let area = capture?.context.pointedArea {
+                await Screenshotter.captureDisplay(holding: area)
+            } else {
+                nil
+            }
+            lookWatch.stop()
+            guard !Task.isCancelled, loop?.phase == .looking else { return }
+            guard let picture else {
+                loop?.fail("Wield could not take a screenshot.")
+                return
+            }
+            capture?.context.picture = picture
+            loop?.looked()
+            loopTurns += 1
+            let context = capture?.context
+            let turn = beginReply()
+            streamTask = Task { await streamReply(turn, through: connection, sendsPictures: sendsPictures, context: context) }
+        }
+    }
+
+    /// One line per task, with no screen content.
+    private func logLoopEnd(from old: TaskLoop?) {
+        guard let loop, case let .ended(end) = loop.phase else { return }
+        if let old, case .ended = old.phase { return }
+        let outcome = switch end {
+        case .done: "done"
+        case .stepLimit: "stepLimit"
+        case .stopped: "stopped"
+        case .failed: "failed"
+        case .cannotLook: "cannotLook"
+        }
+        Log.app.notice("""
+            act-loop turns=\(self.loopTurns, privacy: .public) steps=\(loop.stepsTaken, privacy: .public) \
+            outcome=\(outcome, privacy: .public)
+            """)
     }
 
     func beginInput() {
@@ -206,58 +367,6 @@ final class ChatViewModel {
         return capture
     }
 
-    /// Parses the reply's steps and runs them at once. `picture` is the screenshot the request
-    /// carried, which a click's pixels refer to.
-    private func startActions(in messageID: UUID, context: PointContext?, picture: ScreenPicture?) {
-        guard let reply = messages.last(where: { $0.id == messageID }) else { return }
-        let plan: ActionPlan
-        do {
-            plan = try ActionReply.plan(in: reply.text, scope: context?.actions, picture: picture)
-        } catch {
-            errorText = error.localizedDescription
-            return
-        }
-        guard !plan.steps.isEmpty else { return }
-        var run = ActionRun(plan: plan, replacing: context?.text)
-        loop = TaskLoop()
-        runWatch = runWatch ?? Stopwatch("action-run")
-        let postsInput = plan.steps.contains { if case .click = $0 { true } else { false } }
-        guard
-            Permissions.accessibilityGranted, !postsInput || Permissions.inputPostingGranted,
-            let targets = capture?.targets
-        else {
-            run.block(reason: Permissions.accessibilityNeededToAct)
-            actionRuns[messageID] = run
-            stopRunWatchAtSummary(of: run)
-            return
-        }
-        actionRuns[messageID] = run
-        do {
-            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
-        } catch {
-            Log.app.error("\(error.localizedDescription, privacy: .public)")
-        }
-        let appName = actionAppName
-        runTask = Task {
-            let end = await reader.run(
-                plan.steps, from: 0, on: targets, appName: appName,
-                gate: { [weak self] index, step, target, _ in
-                    self?.gate(messageID, index: index, step: step, target: target) ?? .halt(.ask(reason: "", target: nil))
-                },
-                report: { [weak self] index, target, result in
-                    self?.report(messageID, index: index, target: target, result: result)
-                }
-            )
-            // No await between these calls: a new run must find the new targets and a free Esc
-            // once chunkEnded ends the acting phase.
-            capture?.targets = end.targets
-            if let original = end.targets.edit?.original { capture?.context.text = original }
-            releaseRunEscape()
-            actionRuns[messageID]?.chunkEnded(halt: end.halt)
-            if let ended = actionRuns[messageID] { runChunkEnded(ended) }
-        }
-    }
-
     /// Wield's own reading of the target decides whether the step runs, asks, or is refused.
     private func gate(_ messageID: UUID, index: Int, step: ActionStep, target: StepTarget?) -> ElementReader.Gate {
         guard let run = actionRuns[messageID] else { return .halt(.ask(reason: "", target: target)) }
@@ -278,15 +387,6 @@ final class ChatViewModel {
         if case .done = result, let step = actionRuns[messageID]?.steps[index] {
             loop?.stepTaken(step, target: target)
         }
-    }
-
-    /// A copy of the message for the request only. The model reads how many proposed steps
-    /// ran, and the transcript on screen keeps the reply as it streamed.
-    private func withHistoryNote(_ message: ChatMessage) -> ChatMessage {
-        guard message.role == .assistant, let run = actionRuns[message.id] else { return message }
-        var noted = message
-        noted.text += "\n" + run.historyNote
-        return noted
     }
 
     private func runChunkEnded(_ run: ActionRun) {
