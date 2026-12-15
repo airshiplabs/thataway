@@ -806,6 +806,13 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         let noAddress = target(nil, takesText: false, place: .web(page: nil))
         #expect(!noAddress.typeAtMayType(into: target(.textField, takesText: true, place: .web(page: nil)), sameElement: false,
                                          at: Self.point))
+        // Every about:blank and about:srcdoc frame has the same address, whatever page holds
+        // it, so the address cannot tell that the field is on the same page.
+        for frame in ["about:blank", "about:srcdoc", "ABOUT:blank"] {
+            let aboutFrame = target(nil, takesText: false, place: .web(page: frame))
+            #expect(!aboutFrame.typeAtMayType(into: target(.textField, takesText: true, place: .web(page: frame)), sameElement: false,
+                                              at: Self.point))
+        }
         let unplaced = target(nil, takesText: false, place: .unread)
         #expect(!unplaced.typeAtMayType(into: target(.textField, takesText: true, place: .unread), sameElement: false, at: Self.point))
         let label = target(nil, takesText: false, place: .native)

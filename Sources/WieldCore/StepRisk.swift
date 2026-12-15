@@ -90,13 +90,13 @@ public struct StepTarget: Sendable, Equatable {
     /// the ask that Wield cannot tell the point is a text field, so the click can open a field
     /// there: `focused` must hold the point, be in the same app and place, take text, and not
     /// be a password field. In a web area the place is the page. A place Wield could not read,
-    /// and a page whose address it could not read, never match, since Wield cannot tell that
-    /// the field is in the same one.
+    /// and a page that `StepRisk.approvable` cannot name, never match, since Wield cannot tell
+    /// that the field is in the same one.
     public func typeAtMayType(into focused: StepTarget?, sameElement: Bool, at point: CGPoint) -> Bool {
         if takesText { return isJudgedField(focused, sameElement: sameElement) }
         guard let focused, focused.takesText, !focused.isSecure, focused.frame?.contains(point) == true else { return false }
         if place == .unread { return false }
-        if case .web(page: nil) = place { return false }
+        if case let .web(page) = place, StepRisk.approvable(page) == nil { return false }
         return focused.appPID == appPID && focused.place == place
     }
 
