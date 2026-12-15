@@ -48,12 +48,14 @@ final class InputWatcher {
             }
         }
         if secureInputTimer == nil {
-            checkSecureInput(onKeysHidden)
             let timer = Timer(timeInterval: Self.secureInputCheck, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkSecureInput(onKeysHidden) }
             }
             RunLoop.main.add(timer, forMode: .common)
+            // Set before the first check: a change it reports can call `start` again, which
+            // then finds this timer, where it would otherwise add a second one that `stop` never ends.
             secureInputTimer = timer
+            checkSecureInput(onKeysHidden)
         }
     }
 
