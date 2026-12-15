@@ -3,11 +3,14 @@ import WieldCore
 
 /// Watches for the user's own pointer and key input in other apps while a task can act. A
 /// global monitor sees only events that go to other apps, so typing in the panel never
-/// reaches it. The handler reads the event type, and for a pointer move its location. It
-/// never reads which key.
+/// reaches it. macOS sends some pointer moves to Wield though the pointer is over another
+/// app's window, so a local monitor watches pointer moves too, with the same filter. The
+/// handlers read the event type, and for a pointer move its location. They never read which
+/// key.
 @MainActor
 final class InputWatcher {
     private var monitor: Any?
+    private var localMonitor: Any?
 
     private static let watched: NSEvent.EventTypeMask = [
         .mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .scrollWheel, .keyDown,
@@ -22,11 +25,19 @@ final class InputWatcher {
                 onInput(why)
             }
         }
+        // Only moves: a click or a key that reaches Wield is the user working in the panel.
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
+            MainActor.assumeIsolated {
+                if let why = Self.pause(for: event) { onInput(why) }
+            }
+            return event
+        }
     }
 
     func stop() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
+        for watching in [monitor, localMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(watching) }
         monitor = nil
+        localMonitor = nil
     }
 
     /// Nil for Wield's own events, which carry the marker, and for a move over a Wield window.

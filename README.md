@@ -135,7 +135,8 @@ graph TD
 - **Carbon hotkeys, plus a global monitor only from a send until its run
   ends, not an event tap.** An event tap sees every keystroke. A hotkey sees
   only its own key combination. The monitor notes that input happened and
-  never reads which key.
+  never reads which key. For the same span a local monitor watches pointer
+  moves, because macOS sends some moves over other apps to Wield.
 - **Actions as a tagged block of text, not tool calls.** The model ends its
   reply with one `<wield_actions>` JSON block. Every connection returns text,
   so API and command connections share one parser, and Wield hosts no tool
