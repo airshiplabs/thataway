@@ -138,3 +138,43 @@ struct PointerArrivalTests {
         #expect(!Self.button().matchesAfterPointerArrived(row.second, sameElement: true))
     }
 }
+
+/// A press that falls back to a click reads the control's centre as a click reads its point.
+/// The click posts only where that read shows the scanned control as the gate judged it.
+struct PressFallbackTests {
+    struct Row: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let found: StepTarget?
+        let sameControl: Bool
+        let pointerAt: CGPoint?
+        let why: String?
+    }
+
+    static let frame = PointerArrivalTests.frame
+    static let centre = CGPoint(x: frame.midX, y: frame.midY)
+    static let gated = PointerArrivalTests.button("Item 5")
+
+    static let rows: [Row] = [
+        Row(testDescription: "the scanned control, read as the gate saw it, shows the control",
+            found: gated, sameControl: true, pointerAt: nil, why: nil),
+        Row(testDescription: "another control at the centre, such as a nested Delete button, does not, even with equal fields",
+            found: gated, sameControl: false, pointerAt: nil, why: "control"),
+        Row(testDescription: "the scanned control with another label does not",
+            found: PointerArrivalTests.button("Delete"), sameControl: true, pointerAt: nil, why: "fields"),
+        Row(testDescription: "no target read at the centre does not",
+            found: nil, sameControl: true, pointerAt: nil, why: "fields"),
+        Row(testDescription: "before the pointer moves, a control that moved since the gate still shows the control",
+            found: PointerArrivalTests.button("Item 5", frame: frame.offsetBy(dx: 0, dy: 40)), sameControl: true, pointerAt: nil, why: nil),
+        Row(testDescription: "with the pointer there, a hover style that grows the box around the same centre shows the control",
+            found: PointerArrivalTests.button("Item 5", frame: frame.insetBy(dx: -2, dy: -1)), sameControl: true, pointerAt: centre,
+            why: nil),
+        Row(testDescription: "with the pointer there, a box whose centre moved does not",
+            found: PointerArrivalTests.button("Item 5", frame: frame.offsetBy(dx: 0, dy: 4)), sameControl: true, pointerAt: centre,
+            why: "centre"),
+    ]
+
+    @Test(arguments: rows)
+    func aFallbackClickPostsOnlyWhereTheReadShowsTheScannedControl(_ row: Row) {
+        #expect(Self.gated.pressMismatch(row.found, sameControl: row.sameControl, pointerAt: row.pointerAt) == row.why)
+    }
+}

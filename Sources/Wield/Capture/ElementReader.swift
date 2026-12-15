@@ -569,33 +569,45 @@ final class ElementReader: @unchecked Sendable {
         case cancelled
     }
 
-    /// The pointer fallback for a press that Accessibility could not do. The control's centre
-    /// must show the control itself, so the click lands on it. The gate sees the same step
-    /// again with the point, so a Wield window there pauses the run. With the pointer at the
-    /// centre, Wield reads the control again as `pointerArrived` reads a point, and asks the
-    /// gate again before the click: a control can change its label when the pointer arrives.
+    /// The pointer fallback for a press that Accessibility could not do. It judges the
+    /// control's centre as a click judges its point: `pointRead` reads what is there, and the
+    /// control that read finds must be the scanned control itself, read as the gate saw it.
+    /// That read stops at the nearest control of a kind Wield knows, so a control nested at
+    /// the centre, or a window over it, is what it finds, and the click does not post. Wield
+    /// reads the centre before the pointer moves and again with the pointer there, and asks
+    /// the gate before each: a control can change its label when the pointer arrives.
     private func clickInstead(
         _ id: Int, of step: ActionStep, at index: Int, target: StepTarget?, targets: ActionTargets, appName: String,
         gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
     ) async -> Fallback {
         var note = StepNote(kind: "press")
-        let centre: CGPoint
-        switch await onQueue({ self.uncoveredCentre(of: id, targets: targets) }) {
-        case let .success(point):
-            centre = point
-        case let .failure(failure):
-            note.check = failure.check
-            return .done(StepOutcome(result: .failed(reason: failure.reason), note: note))
+        func failed(_ reason: String, check: String) -> Fallback {
+            note.check = check
+            return .done(StepOutcome(result: .failed(reason: reason), note: note))
         }
+        guard let target, let control = targets.controls[id]?.element,
+              let centre = await onQueue({ self.frame(of: control.element).map { CGPoint(x: $0.midX, y: $0.midY) } })
+        else { return failed(Self.noSuchControl, check: "no-control-target") }
+        func mismatch(_ found: PointerRead, pointerThere: Bool) -> String? {
+            target.pressMismatch(found.target, sameControl: found.element == control, pointerAt: pointerThere ? centre : nil)
+        }
+        let before = await onQueue { PointerRead(self.pointRead(at: centre)) }
         guard !Task.isCancelled else { return .cancelled }
+        if before.wieldOnTop { return .halt(.pause(.wieldWindow)) }
+        if let why = mismatch(before, pointerThere: false) {
+            Log.app.notice("pointer-press before=\(why, privacy: .public)")
+            return failed(Self.notTheControl, check: "covered")
+        }
+        // The read matched the gate's target in every field but the frame, and the gate does
+        // not judge a press by its frame, so the gate sees the target it judged, and an
+        // approval of that target still holds.
         switch await gate(index, step, target, centre) {
         case .go:
             break
         case let .halt(halt):
             return .halt(halt)
         case let .fail(reason, check):
-            note.check = check
-            return .done(StepOutcome(result: .failed(reason: reason), note: note))
+            return failed(reason, check: check)
         }
         // A type with no control after this press needs the focus from before the click, so it
         // types only into a field that the click focused.
@@ -603,39 +615,30 @@ final class ElementReader: @unchecked Sendable {
         do throws(InputPoster.Failure) {
             if try await InputPoster.move(to: centre) == .cancelled { return .cancelled }
         } catch {
-            note.check = error.check
-            return .done(StepOutcome(result: .failed(reason: error.reason), note: note))
+            return failed(error.reason, check: error.check)
         }
-        // The control must still show at its centre with the pointer there, as for a click at a
-        // point, and read as it did before the gate: read it again up to `rereadAttempts` times,
-        // and click right after a read that finds it so.
+        // Read the centre again with the pointer there, up to `rereadAttempts` times, and click
+        // right after a read that still shows the control.
         try? await Task.sleep(for: Self.pointerSettle)
         let outcome = await Reread.untilMatch(
             attempts: Self.rereadAttempts,
-            read: { await self.onQueue { self.controlAtCentre(id, centre: centre, targets: targets, appName: appName) } },
+            read: { await self.onQueue { PointerRead(self.pointRead(at: centre)) } },
             matches: { found in
-                let why = switch found {
-                // The control is the scanned element itself, so only its frame may differ.
-                case let .success(second): target?.matchesAfterPointerArrived(second, sameElement: true) == true ? nil : "fields"
-                case let .failure(failure): failure.check
-                }
-                guard let why else { return true }
+                guard let why = mismatch(found, pointerThere: true) else { return true }
                 Log.app.notice("pointer-reread press=\(why, privacy: .public)")
                 return false
             },
-            stops: { _ in false },
+            stops: \.wieldOnTop,
             isCancelled: { Task.isCancelled },
             pause: { try? await Task.sleep(for: Self.rereadGap) }
         )
         switch outcome {
         case .matched:
             break
-        case .changed(.success), .stopped:
-            note.check = "changed-under-pointer"
-            return .done(StepOutcome(result: .failed(reason: Self.changedUnderPointer(at: centre, verb: "click")), note: note))
-        case let .changed(.failure(failure)):
-            note.check = failure.check
-            return .done(StepOutcome(result: .failed(reason: failure.reason), note: note))
+        case .stopped:
+            return .halt(.pause(.wieldWindow))
+        case .changed:
+            return failed(Self.changedUnderPointer(at: centre, verb: "click"), check: "changed-under-pointer")
         case .cancelled:
             return .cancelled
         }
@@ -646,8 +649,7 @@ final class ElementReader: @unchecked Sendable {
         case let .halt(halt):
             return .halt(halt)
         case let .fail(reason, check):
-            note.check = check
-            return .done(StepOutcome(result: .failed(reason: reason), note: note))
+            return failed(reason, check: check)
         }
         guard let clicked = await Self.click(at: centre) else { return .cancelled }
         guard case .done = clicked.result else { return .done(clicked) }
@@ -656,59 +658,7 @@ final class ElementReader: @unchecked Sendable {
         ))
     }
 
-    /// The control read again with the pointer at `centre`: it must still be uncovered there,
-    /// with the same centre, and read as the scan did.
-    private func controlAtCentre(
-        _ id: Int, centre: CGPoint, targets: ActionTargets, appName: String
-    ) -> Result<StepTarget, StepFailure> {
-        switch uncoveredCentre(of: id, targets: targets) {
-        case let .failure(failure):
-            return .failure(failure)
-        case let .success(now) where now != centre:
-            return .failure(StepFailure(Self.changedUnderPointer(at: centre, verb: "click"), check: "changed-under-pointer"))
-        case .success:
-            break
-        }
-        switch controlTarget(id, targets: targets, appName: appName) {
-        case let .target(found?):
-            return .success(found)
-        case let .failed(failure):
-            return .failure(failure)
-        case .target(nil), .focus, .pointTarget, .wieldOnTop, .wieldHasKeys:
-            return .failure(StepFailure(Self.noSuchControl, check: "no-control-target"))
-        }
-    }
-
-    /// The control's frame centre, read again, when the element the window server finds there
-    /// is the control or lies inside it within `editAncestorLimit` parents. The system-wide hit
-    /// test comes first for the reason `target(at:)` gives. With no answer there, or a Wield
-    /// window on top, the topmost other window must be the control's app, because the per-app
-    /// hit test that decides then cannot see another app's window over the control. A Wield
-    /// window on top is left to the gate.
-    private func uncoveredCentre(of id: Int, targets: ActionTargets) -> Result<CGPoint, StepFailure> {
-        let covered = StepFailure("Something covers the control, so Wield did not click it.", check: "covered")
-        guard let control = targets.controls[id], let frame = frame(of: control.element.element) else {
-            return .failure(StepFailure(Self.noSuchControl, check: "no-control-target"))
-        }
-        let centre = CGPoint(x: frame.midX, y: frame.midY)
-        var hit: AXUIElement?
-        var pid: pid_t = 0
-        let systemError = AXUIElementCopyElementAtPosition(systemWide, Float(centre.x), Float(centre.y), &hit)
-        if systemError != .success || hit.map({ AXUIElementGetPid($0, &pid) }) != .success || pid == ownPID {
-            guard topWindow(at: centre)?.pid == targets.pid else { return .failure(covered) }
-            hit = nil
-            let error = AXUIElementCopyElementAtPosition(appElement(for: targets.pid), Float(centre.x), Float(centre.y), &hit)
-            guard error == .success else { return .failure(covered) }
-            pid = targets.pid
-        }
-        guard pid == targets.pid, var current = hit else { return .failure(covered) }
-        for _ in 0...Self.editAncestorLimit {
-            if CFEqual(current, control.element.element) { return .success(centre) }
-            guard let parent = element(current, kAXParentAttribute) else { break }
-            current = parent
-        }
-        return .failure(covered)
-    }
+    private static let notTheControl = "Something else is at the control's centre, so Wield did not click it."
 
     private static func type(_ text: String, into app: pid_t) async -> StepOutcome {
         var note = StepNote(kind: "typeAt")
@@ -770,9 +720,11 @@ final class ElementReader: @unchecked Sendable {
     /// Moves the pointer onto a coordinate step's point, then reads the point again and asks the
     /// gate again. A page can put something else under the pointer when the pointer arrives,
     /// so the step's button or wheel event posts only right after a read that matches `first`,
-    /// within `rereadAttempts` reads. A read matches when it equals `first`, or when the point
-    /// still hits `firstElement` and only the frame differs, as a hover style can make it. A
-    /// Stop or a pause during the wait or the reads keeps the step from posting.
+    /// within `rereadAttempts` reads. A read matches when it equals `first`, or when it found
+    /// `firstElement` again and only the frame differs, as a hover style can make it. That
+    /// element is the control the read found, so a hover that adds a child inside the control
+    /// still matches, and a different control under the point never does. A Stop or a pause
+    /// during the wait or the reads keeps the step from posting.
     private func pointerArrived(
         at point: CGPoint, step: ActionStep, index: Int, read first: StepTarget?, at firstElement: AXElementBox?,
         gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
@@ -881,7 +833,7 @@ final class ElementReader: @unchecked Sendable {
                 guard let field = targets.edit?.element.element else {
                     return .target(StepTarget.unread(appPID: targets.pid, appName: appName))
                 }
-                return .target(self.describeTarget(field, pid: targets.pid, appName: appName))
+                return .target(self.describeTarget(field, pid: targets.pid, appName: appName).target)
             case let .press(id), let .type(_, id?):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return self.controlTarget(id, targets: targets, appName: appName)
@@ -913,7 +865,8 @@ final class ElementReader: @unchecked Sendable {
            let hit, AXUIElementGetPid(hit, &pid) == .success {
             guard pid != ownPID else { return .wieldOnTop }
             let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
-            return .pointTarget(describeTarget(hit, pid: pid, appName: appName), element: AXElementBox(element: hit), hitTestFailed: false)
+            let (target, control) = describeTarget(hit, pid: pid, appName: appName)
+            return .pointTarget(target, element: AXElementBox(element: control ?? hit), hitTestFailed: false)
         }
         let (target, element) = windowListTarget(at: point)
         return .pointTarget(target, element: element, hitTestFailed: true)
@@ -924,7 +877,8 @@ final class ElementReader: @unchecked Sendable {
         var found: AXUIElement?
         let error = AXUIElementCopyElementAtPosition(appElement(for: window.pid), Float(point.x), Float(point.y), &found)
         guard error == .success, let found else { return (StepTarget.unread(appPID: window.pid, appName: window.name), nil) }
-        return (describeTarget(found, pid: window.pid, appName: window.name), AXElementBox(element: found))
+        let (target, control) = describeTarget(found, pid: window.pid, appName: window.name)
+        return (target, AXElementBox(element: control ?? found))
     }
 
     /// The app's focused element and what Wield read there. A step that acts at the focus
@@ -935,7 +889,7 @@ final class ElementReader: @unchecked Sendable {
         guard let focused = focusedElement(in: pid) else {
             return .focus(StepTarget.unread(appPID: pid, appName: appName), FocusPin(pid: pid, element: nil))
         }
-        return .focus(describeTarget(focused, pid: pid, appName: appName), FocusPin(pid: pid, element: AXElementBox(element: focused)))
+        return .focus(describeTarget(focused, pid: pid, appName: appName).target, FocusPin(pid: pid, element: AXElementBox(element: focused)))
     }
 
     /// True while the app's focused element is the one `pin` holds. Two failed reads match, so
@@ -950,14 +904,15 @@ final class ElementReader: @unchecked Sendable {
     }
 
     /// Walks up from the hit element to the nearest kind Wield knows, within `editAncestorLimit`
-    /// parents, and reads its label the way the scan does.
+    /// parents, and reads its label the way the scan does. Returns that control's element too,
+    /// nil when the walk found none or a read failed.
     ///
     /// A failed read on that walk of an attribute the gate uses makes the target `unread`: a
     /// role, subrole, or label that Wield could not read could hide a password field or a
     /// Delete button. `NodeFields.gateUnread(asControlOf:)` names those attributes.
-    private func describeTarget(_ hit: AXUIElement, pid: pid_t, appName: String) -> StepTarget {
+    private func describeTarget(_ hit: AXUIElement, pid: pid_t, appName: String) -> (target: StepTarget, control: AXUIElement?) {
         beginFailedReads()
-        let unread = StepTarget.unread(appPID: pid, appName: appName)
+        let unread = (target: StepTarget.unread(appPID: pid, appName: appName), control: AXUIElement?.none)
         guard let hitFields = readFields(of: hit).fields, !hitFields.kindUnread else {
             logUnread("hit-fields")
             return unread
@@ -995,7 +950,7 @@ final class ElementReader: @unchecked Sendable {
             fields = parentFields
         }
         let isSecure = hitFields.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
-        return StepTarget(
+        let target = StepTarget(
             appPID: pid,
             appName: appName,
             kind: control?.kind,
@@ -1005,6 +960,7 @@ final class ElementReader: @unchecked Sendable {
             frame: control.map { frame(of: $0.element) } ?? frame(of: hit),
             place: place(of: hit)
         )
+        return (target, control?.element)
     }
 
     /// Where the element sits: in a web page, outside any, or `unread` when a read on the
@@ -2101,8 +2057,9 @@ private enum TargetRead {
     case target(StepTarget?)
     /// A step that acts at the keyboard focus: what Wield read there, and the element.
     case focus(StepTarget, FocusPin)
-    /// A coordinate step's target, and the element the hit test found at the point.
-    /// `hitTestFailed` is true when the window list named it.
+    /// A coordinate step's target, and the control `describeTarget` found from the point's
+    /// hit element, or the hit element itself where it found none. `hitTestFailed` is true
+    /// when the window list named it.
     case pointTarget(StepTarget?, element: AXElementBox?, hitTestFailed: Bool)
     /// The window server found one of Wield's own windows on top at the point.
     case wieldOnTop

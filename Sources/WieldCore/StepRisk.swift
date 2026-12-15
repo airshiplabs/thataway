@@ -71,6 +71,18 @@ public struct StepTarget: Sendable, Equatable {
             && isSecure == second.isSecure && takesText == second.takesText && place == second.place
     }
 
+    /// Why `found`, read at this pressed control's centre, does not show this control, or nil
+    /// when it does. A press that falls back to a click posts only where it does. The read must
+    /// have found the scanned control itself, `sameControl`, so a control nested at the centre
+    /// stops the click whatever it reads as. Every field but the frame must equal this one's.
+    /// With the pointer at `pointerAt`, the frame must also keep that centre.
+    public func pressMismatch(_ found: StepTarget?, sameControl: Bool, pointerAt centre: CGPoint?) -> String? {
+        guard sameControl else { return "control" }
+        guard let found, matchesAfterPointerArrived(found, sameElement: true) else { return "fields" }
+        guard let centre else { return nil }
+        return found.frame.map { CGPoint(x: $0.midX, y: $0.midY) } == centre ? nil : "centre"
+    }
+
     /// The field an approval of text into it names: a web target on a page whose address can
     /// name the page. A `replace`, a `type`, and a `typeAt` into one field give the same field.
     public var webField: WebField? {

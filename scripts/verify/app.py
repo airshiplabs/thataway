@@ -1730,6 +1730,26 @@ def act_accessibility_first(run):
     )
     close_panel(run)
 
+    # A pointer press judges the control's centre as a click judges a point. Item 5 has a Delete
+    # button nested at its centre, so the read there finds Delete, not Item 5, and nothing gets a
+    # click. The pick points at Item 5's left edge, off Delete, so the scan lists Item 5.
+    item = fixture_frame(run, "nestedItem")
+    write_script(run, [{"reply": actions('{"action": "press", "control": {control:Item 5}}')}, {"reply": "Done."}])
+    item_before, delete_before = clicks(run, "nestedItem"), clicks(run, "nestedDelete")
+    pick_frame(run, name, {"x": item["x"], "y": item["y"], "width": 12, "height": item["height"]})
+    run.ask(name, "Press Item 5.")
+    run.expect(
+        name, "a pointer press on a button with a Delete button nested at its centre fails, and neither button gets a click",
+        lambda s: (runs_of(s)[0].get("summary") or "").startswith("Step 1 of 1 failed:")
+        and "Something else is at the control's centre" in (runs_of(s)[0].get("summary") or "")
+        and clicks(run, "nestedItem") == item_before and clicks(run, "nestedDelete") == delete_before,
+        'a summary starting "Step 1 of 1 failed:" that names something else at the centre, 0 clicks on Item 5 and Delete',
+        lambda s: '"%s", %d clicks on Item 5, %d on Delete' % (
+            runs_of(s)[0].get("summary"), clicks(run, "nestedItem") - item_before, clicks(run, "nestedDelete") - delete_before),
+        timeout=8,
+    )
+    close_panel(run)
+
     # A type with no control after a pointer press types only into a field that the click focused.
     run.click(*center(run.frame("textView")))
     write_script(run, [{"reply": actions('{"action": "press", "control": {control:Pointer Only}}', '{"action": "type", "text": "x"}')}])

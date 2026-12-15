@@ -81,6 +81,16 @@ final class HoverRenameButton: PointerOnlyButton {
     override func mouseExited(with event: NSEvent) { title = Self.restingTitle }
 }
 
+/// A pointer-only button labeled Item 5 with a pointer-only Delete button at its centre, as a
+/// list row with a delete control inside it. A press on Item 5 that falls back to a click at
+/// its centre would hit Delete.
+enum NestedItem {
+    static let title = "Item 5"
+    static let deleteTitle = "Delete"
+    /// Delete's frame inside Item 5, centred on it.
+    static let delete = CGRect(x: 12, y: 6, width: 48, height: 20)
+}
+
 /// The group that holds Hover Rename, so a check can point at it with the pointer off the button.
 final class HoverBox: NSView {
     static let label = "Hover Box"
@@ -231,6 +241,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     private let pointerOnly = PointerOnlyButton()
     private let hoverBox = HoverBox()
     private let hoverRename = HoverRenameButton()
+    private let nestedItem = PointerOnlyButton()
+    private let nestedDelete = PointerOnlyButton()
     private let noFocus = NoFocusField(string: "")
     private let slider = NSSlider(value: 20, minValue: 0, maxValue: 100, target: nil, action: nil)
     private let titleField = NSTextField(string: "")
@@ -251,7 +263,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     })
     private var timesResignedActive = 0
     /// Clicks each button got, so a check can tell a click Wield posted from none.
-    private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0, "pointerOnly": 0, "hoverRename": 0]
+    private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0, "pointerOnly": 0, "hoverRename": 0, "nestedItem": 0,
+                          "nestedDelete": 0]
 
     init(framesURL: URL) {
         self.framesURL = framesURL
@@ -296,6 +309,20 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             self?.writeFrames()
         }
         hoverBox.addSubview(hoverRename)
+        // Right of Under Cover's cover window, which ends at x 544.
+        nestedItem.frame = CGRect(x: 552, y: 472, width: 72, height: 32)
+        nestedItem.title = NestedItem.title
+        nestedItem.onClick = { [weak self] in
+            self?.clicks["nestedItem", default: 0] += 1
+            self?.writeFrames()
+        }
+        nestedDelete.frame = NestedItem.delete
+        nestedDelete.title = NestedItem.deleteTitle
+        nestedDelete.onClick = { [weak self] in
+            self?.clicks["nestedDelete", default: 0] += 1
+            self?.writeFrames()
+        }
+        nestedItem.addSubview(nestedDelete)
         noFocus.frame = CGRect(x: 240, y: 524, width: 160, height: 24)
         noFocus.placeholderString = "No Focus"
         noFocus.setAccessibilityLabel("No Focus")
@@ -326,7 +353,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         webViewTwo = WKWebView(frame: CGRect(origin: CGPoint(x: 64, y: 696), size: WebPageTwo.size), configuration: configuration)
         webViewTwo.loadHTMLString(WebPageTwo.html, baseURL: WebPageTwo.address)
         [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider, titleField, openNotes,
-         hoverBox, webView, webViewTwo]
+         hoverBox, nestedItem, webView, webViewTwo]
             .forEach(content.addSubview)
 
         window.title = "Wield Fixture"
@@ -448,6 +475,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             "pointerOnly": element(screenFrame(of: pointerOnly), text: PointerOnlyButton.title),
             "hoverBox": element(screenFrame(of: hoverBox), text: HoverBox.label),
             "hoverRename": element(screenFrame(of: hoverRename), text: hoverRename.title),
+            "nestedItem": element(screenFrame(of: nestedItem), text: NestedItem.title),
+            "nestedDelete": element(screenFrame(of: nestedDelete), text: NestedItem.deleteTitle),
             "noFocus": element(screenFrame(of: noFocus), text: noFocus.stringValue),
             "slider": element(screenFrame(of: slider), text: ""),
             "title": element(screenFrame(of: titleField), text: titleField.stringValue),

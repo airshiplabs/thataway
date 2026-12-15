@@ -39,9 +39,11 @@ The session holds:
   (that window's Delete button, present while it shows), and `pointerOnly` (a
   button that Accessibility lists with no press action), `noFocus` (a field
   Accessibility can edit that never takes keyboard focus), `slider`,
-  `hoverBox` (a group around the next button), and `hoverRename` (a button
+  `hoverBox` (a group around the next button), `hoverRename` (a button
   with no press action labeled Archive that renames itself Delete while the
-  pointer is over it).
+  pointer is over it), `nestedItem` (a button with no press action labeled
+  Item 5), and `nestedDelete` (a button with no press action labeled Delete
+  at Item 5's centre).
   `scrollText` is the text view's text and `sliderValue` the slider's value,
   both live. `clicks` counts the
   clicks each button got.

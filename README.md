@@ -196,10 +196,12 @@ graph TD
   Wield scans in the pointed element, and only when the card can name it
   alone. Right before it acts, Wield reads the control's role and label again
   and stops when either changed. A `press` on a control with no press action
-  that Accessibility can use moves the pointer to the control's centre, reads
-  the control again as a click at a point does, and asks the gate again
-  before it clicks, so a control that changes its label under the pointer
-  gets no click.
+  that Accessibility can use clicks the control's centre with the pointer. It
+  reads the centre as a click at a point does, before the pointer moves and
+  again with the pointer there, and clicks only when the control that read
+  finds is the scanned control itself, read as before. So a control nested at
+  the centre, a window over it, or a control that changes its label under the
+  pointer gets no click.
 - A click at a point acts on whatever app window is at that point. Right
   before it, Wield reads the element there. That reading decides whether the
   step runs or waits for you. A window of an app you did not point at always
@@ -207,8 +209,9 @@ graph TD
   again, up to 3 times, 100 ms apart. It asks the gate again and presses the
   button, or scrolls, right after a read that matches the first, because a
   page can swap what is under the pointer when the pointer arrives. A read
-  matches when it equals the first, or when the point still hits the same
-  element and only its frame changed, as a hover style can make it. When no
+  matches when it equals the first, or when the read finds the same control,
+  or the same element where it finds no control, and only its frame changed,
+  as a hover style can make it. When no
   read matches, the step fails.
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
