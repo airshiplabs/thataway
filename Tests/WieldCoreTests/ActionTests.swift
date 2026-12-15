@@ -1013,3 +1013,30 @@ extension ActionRunTests {
         #expect(key.keyCode == UInt16(carbonCode))
     }
 }
+
+/// Whether the chat panel draws a bubble for an assistant reply: only when text shows once
+/// the action blocks are gone. A reply of steps alone shows its step card and no bubble.
+@Suite struct VisibleTextTests {
+    struct Row: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let reply: String
+        let hasText: Bool
+    }
+
+    static let rows: [Row] = [
+        Row(testDescription: "a reply of one block alone has no text",
+            reply: #"<wield_actions>[{"action":"look"}]</wield_actions>"#, hasText: false),
+        Row(testDescription: "a block in a code fence with blank lines around it has no text",
+            reply: "\n```\n<wield_actions>[{\"action\":\"look\"}]</wield_actions>\n```\n\n", hasText: false),
+        Row(testDescription: "a reply cut at an open tag with nothing before it has no text",
+            reply: #"<wield_actions>[{"action":"#, hasText: false),
+        Row(testDescription: "text before a block is text",
+            reply: #"Opening it.<wield_actions>[{"action":"look"}]</wield_actions>"#, hasText: true),
+        Row(testDescription: "a reply with no block is text", reply: "It means the build failed.", hasText: true),
+    ]
+
+    @Test(arguments: rows)
+    func aReplyHasTextOnlyWhenTextShowsWithoutItsBlocks(_ row: Row) {
+        #expect(ActionReply.hasVisibleText(row.reply) == row.hasText)
+    }
+}

@@ -244,6 +244,12 @@ public enum ActionReply {
         return visible + rest
     }
 
+    /// True when the bubble would show more than white space. A reply of steps alone draws
+    /// its step card and no bubble.
+    public static func hasVisibleText(_ reply: String) -> Bool {
+        !visibleText(reply).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// The steps the reply proposes, checked against what Wield can act on. A reply with no
     /// list, or an empty list, finishes the task with no steps. `picture` is the screenshot the
     /// request carried, which a coordinate step's pixels refer to.

@@ -96,7 +96,11 @@ struct ChatView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(model.messages) { message in
-                        MessageBubble(message: message, isWaiting: model.isStreaming && message.text.isEmpty)
+                        let isWaiting = model.isStreaming && message.text.isEmpty
+                        // A reply of steps alone shows its card and no empty bubble.
+                        if isWaiting || message.role == .user || ActionReply.hasVisibleText(message.text) {
+                            MessageBubble(message: message, isWaiting: isWaiting)
+                        }
                         if let run = model.actionRuns[message.id] {
                             ActionCard(
                                 run: run,
