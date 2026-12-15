@@ -128,6 +128,7 @@ struct ChatView: View {
                 #endif
                 Button("Continue", action: model.continueRun)
                     .buttonStyle(.borderedProminent)
+                    .disabled(!model.canContinue)
                 #if WIELD_TEST_HOOKS
                     .recordsFrame(as: "status.Continue", in: ButtonFrameRecorder(model: model))
                 #endif

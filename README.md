@@ -75,7 +75,8 @@ Screen Recording, because it has no text.
    how many steps it took. Esc in any app stops the task.
 9. While Wield works, moving the pointer, clicking, scrolling, or pressing a
    key outside the panel pauses the task before its next step. Continue takes
-   a new screenshot and asks the model again. Stop ends the task. Typing in
+   a new screenshot and asks the model again. It is off until the step Wield
+   was taking has ended. Stop ends the task. Typing in
    the panel does not pause it. Typing that Wield does stops between
    characters, and the card says how many it typed.
 8. Wield can also type at the cursor of a field, such as the reply box that a

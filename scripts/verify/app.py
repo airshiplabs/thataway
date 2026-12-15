@@ -1503,6 +1503,95 @@ def act_interrupt(run):
     )
 
 
+def act_continue_waits(run):
+    name = "act_continue_waits"
+    if not acting_possible(run, name):
+        return
+    away = run.point("label")
+
+    def phase_of_run(index):
+        return lambda s: runs_of(s)[index].get("phase") if len(runs_of(s)) > index else None
+
+    write_script(run, [
+        {"reply": actions(CLICK_CENTER)}, {"reply": actions(CLICK_CENTER)},
+        {"reply": actions(CLICK_CENTER)}, {"reply": "Done."},
+    ])
+    clicks_before, requests_before = clicks(run, "button"), len(run.requests())
+    # Each target read takes 6 s, and a pause does not cut it short, as with a slow app. The
+    # first Continue comes early in that read, so on its own the next turn would start and
+    # reach its batch before the old step ends.
+    run.wield.send("target-read-delay", seconds=6)
+    try:
+        pick_frame(run, name, run.frame("button"))
+        run.ask(name, "Click this button.")
+        run.expect(
+            name, "the first step starts reading its target", lambda s: phase_of_run(0)(s) == "running",
+            'run 1 phase "running"', phase_of_run(0), timeout=3,
+        )
+        run.move(*away)
+        state = run.expect(
+            name, "a pointer move during the read pauses the loop while the step is still in flight",
+            lambda s: loop_of(s).get("pause") == "pointer" and phase_of_run(0)(s) == "stopping",
+            'pause "pointer", run 1 phase "stopping"', lambda s: "pause %s, run 1 %s" % (loop_of(s).get("pause"), phase_of_run(0)(s)),
+            timeout=2,
+        )
+        run.e.check(
+            name, "Continue is unavailable while the paused step is still in flight",
+            loop_of(state).get("canContinue") is False, "panel.loop.canContinue false", loop_of(state).get("canContinue"),
+        )
+        run.shot("continue-while-stopping")
+        run.click(*panel_button(state, "status.Continue"))
+        at_click = phase_of_run(0)(run.wield.state())
+        more, state = run.wield.wait(lambda _: len(run.requests()) > requests_before + 1, 1.5)
+        run.e.check(
+            name, "Continue while the paused step is still in flight starts no turn",
+            at_click == "stopping" and not more and loop_of(state).get("pause") == "pointer",
+            'run 1 "stopping" at the click, then 1 request and pause "pointer"',
+            "run 1 %s at the click, %d requests, pause %s" % (
+                at_click, len(run.requests()) - requests_before, loop_of(state).get("pause")),
+        )
+        state = run.expect(
+            name, "the paused step ends with no click, and Continue becomes available",
+            lambda s: runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step." and clicks(run, "button") == clicks_before
+            and loop_of(s).get("canContinue") is True,
+            '"Paused. Ran 0 of 1 step.", 0 clicks, canContinue true',
+            lambda s: '"%s", %d clicks, canContinue %s' % (
+                runs_of(s)[0].get("summary"), clicks(run, "button") - clicks_before, loop_of(s).get("canContinue")), timeout=8,
+        )
+        run.click(*panel_button(state, "status.Continue"))
+        run.expect(
+            name, "Continue after the step ended looks, asks again, and runs the next batch with the loop acting",
+            lambda s: phase_of_run(1)(s) == "running" and loop_of(s).get("phase") == "acting",
+            'run 2 phase "running", panel.loop.phase "acting"',
+            lambda s: "run 2 %s, %s" % (phase_of_run(1)(s), loop_of(s)), timeout=8,
+        )
+        run.move(*away)
+        run.expect(
+            name, "a pointer move during the resumed batch pauses it",
+            lambda s: loop_of(s).get("pause") == "pointer" and phase_of_run(1)(s) in ("stopping", "stopped"),
+            'pause "pointer", run 2 "stopping" or "stopped"',
+            lambda s: "pause %s, run 2 %s" % (loop_of(s).get("pause"), phase_of_run(1)(s)), timeout=2,
+        )
+        state = run.expect(
+            name, "the resumed batch's step ends with no click, and Continue becomes available",
+            lambda s: runs_of(s)[1].get("summary") == "Paused. Ran 0 of 1 step." and clicks(run, "button") == clicks_before
+            and loop_of(s).get("canContinue") is True,
+            '"Paused. Ran 0 of 1 step.", 0 clicks, canContinue true',
+            lambda s: '"%s", %d clicks, canContinue %s' % (
+                runs_of(s)[1].get("summary"), clicks(run, "button") - clicks_before, loop_of(s).get("canContinue")), timeout=8,
+        )
+    finally:
+        run.wield.send("target-read-delay", seconds=0)
+    run.click(*panel_button(state, "status.Continue"))
+    run.expect(
+        name, "Continue then runs a turn to its end: one click on the button, and the task ends done",
+        lambda s: loop_of(s).get("end") == "done" and clicks(run, "button") == clicks_before + 1,
+        'panel.loop.end "done", 1 click',
+        lambda s: "%s, %d clicks" % (loop_of(s), clicks(run, "button") - clicks_before), timeout=12,
+    )
+    close_panel(run)
+
+
 def first_step_result(state):
     """The first card's first result line. The click checks read fixture.json after the state,
     so a state that met one can predate the result Wield writes once the click has landed."""
@@ -1716,6 +1805,7 @@ SCENARIOS = [
     ("act_region_click", "stub", act_region_click),
     ("act_approval", "stub", act_approval),
     ("act_interrupt", "stub", act_interrupt),
+    ("act_continue_waits", "stub", act_continue_waits),
     ("act_accessibility_first", "stub", act_accessibility_first),
     ("act_type_after_press", "stub", act_type_after_press),
     ("act_unreadable_reply", "stub", act_unreadable_reply),

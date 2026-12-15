@@ -134,6 +134,14 @@ public struct TaskLoop: Sendable, Equatable {
         }
     }
 
+    /// True when Continue may start the next turn: the loop is paused, the reply the pause cut
+    /// off has stopped streaming, and no run is still stopping. A cancel cannot cut short a
+    /// step in flight, and that step's end must not land in the next turn.
+    public func canContinue(streaming: Bool, runs: some Sequence<ActionRun>) -> Bool {
+        guard case .paused = phase, !streaming else { return false }
+        return !runs.contains { if case .stopping = $0.phase { true } else { false } }
+    }
+
     /// Continue, rule C from paused. The first match wins.
     public mutating func resume(lookBlocker: LookBlocker?) {
         guard case .paused = phase else { return }

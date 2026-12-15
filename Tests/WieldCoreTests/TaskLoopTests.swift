@@ -33,6 +33,18 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
     }
 }
 
+struct ContinueRow: Sendable, CustomTestStringConvertible {
+    let testDescription: String
+    let canContinue: Bool
+    let act: @Sendable () -> (loop: TaskLoop, streaming: Bool, runs: [ActionRun])
+
+    init(_ testDescription: String, canContinue: Bool, act: @escaping @Sendable () -> (loop: TaskLoop, streaming: Bool, runs: [ActionRun])) {
+        self.testDescription = testDescription
+        self.canContinue = canContinue
+        self.act = act
+    }
+}
+
 @Suite struct TaskLoopTests {
     static let click = ActionStep.click(at: CGPoint(x: 10, y: 10))
     static let replyWithSteps = ActionPlan(steps: [click], markedByModel: [], finishesTask: false)
@@ -242,6 +254,48 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
         let loop = row.act()
         #expect(loop.phase == row.phase)
         #expect(loop.stepsTaken == row.stepsTaken)
+    }
+
+    static func runningRun() -> ActionRun {
+        ActionRun(plan: replyWithSteps, replacing: nil)
+    }
+
+    /// A run that a pause cut while its step was in flight, before or after that step returned.
+    static func pausedRun(returned: Bool) -> ActionRun {
+        var run = runningRun()
+        run.stop(.paused(.pointer))
+        if returned { run.chunkEnded(halt: nil) }
+        return run
+    }
+
+    static let continueRows: [ContinueRow] = [
+        ContinueRow("a loop paused during a batch whose step is still in flight cannot continue", canContinue: false) {
+            (pausedByPointer(), false, [pausedRun(returned: false)])
+        },
+        ContinueRow("a loop paused during a batch whose step returned can continue", canContinue: true) {
+            (pausedByPointer(), false, [pausedRun(returned: true)])
+        },
+        ContinueRow("a loop paused while its reply still streams cannot continue", canContinue: false) {
+            var loop = thinking(); loop.pause(.pointer); return (loop, true, [pausedRun(returned: true)])
+        },
+        ContinueRow("a loop paused after its reply stopped streaming can continue", canContinue: true) {
+            var loop = thinking(); loop.pause(.pointer); return (loop, false, [pausedRun(returned: true)])
+        },
+        ContinueRow("an older run that ended does not hold back a run still stopping", canContinue: false) {
+            (pausedByPointer(), false, [pausedRun(returned: true), pausedRun(returned: false)])
+        },
+        ContinueRow("a loop built paused, with its run stopped before any step, can continue", canContinue: true) {
+            var run = runningRun(); run.chunkEnded(halt: .pause(.keyboard))
+            return (TaskLoop(heldInput: .keyboard), false, [run])
+        },
+        ContinueRow("an acting loop cannot continue", canContinue: false) { (acting(), false, [runningRun()]) },
+        ContinueRow("a stopped loop cannot continue", canContinue: false) { (stopped(), false, [pausedRun(returned: true)]) },
+    ]
+
+    @Test(arguments: continueRows)
+    func continueWaitsUntilThePausedTurnsWorkReturns(_ row: ContinueRow) {
+        let (loop, streaming, runs) = row.act()
+        #expect(loop.canContinue(streaming: streaming, runs: runs) == row.canContinue)
     }
 
     static let liveAndEndedStatusRows: [StatusRow] = [

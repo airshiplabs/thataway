@@ -45,6 +45,10 @@ final class ChatViewModel {
     }
     @ObservationIgnored private var lookTask: Task<Void, Never>?
     @ObservationIgnored private var loopTurns = 0
+    /// The number of the newest turn: the reply to a user message, or a look and its reply.
+    /// A task keeps the number of the turn that started it, and changes the loop only while
+    /// that turn is the newest, so a cancelled task that returns late leaves a newer turn alone.
+    @ObservationIgnored private var currentTurn = 0
     @ObservationIgnored private var loopTurnWatch: Stopwatch?
     /// Where the chunk that waits at an ask runs again on Approve.
     @ObservationIgnored private var waitingAt: ResumePoint?
@@ -130,6 +134,7 @@ final class ChatViewModel {
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
+        let turnNumber = startTurn()
         let turn = beginReply()
         // Weak, so a monitor left running never keeps a closed panel's model alive.
         let onInput: @MainActor (TaskLoop.Pause) -> Void = { [weak self] in self?.userInput($0) }
@@ -138,8 +143,17 @@ final class ChatViewModel {
             // With a pointed context the reply can hold steps, so input from now on counts.
             // It is held until the reply ends, because a plain answer must not be cut off.
             if context?.pointedArea != nil, !Task.isCancelled { watcher.start(onInput: onInput) }
-            await streamReply(turn, context: context)
+            await streamReply(turn, context: context, turnNumber: turnNumber)
         }
+    }
+
+    private func startTurn() -> Int {
+        currentTurn += 1
+        return currentTurn
+    }
+
+    private func isCurrent(_ turnNumber: Int) -> Bool {
+        turnNumber == currentTurn
     }
 
     /// Adds the empty reply bubble and sets `isStreaming` before any await, so the spinner
@@ -175,8 +189,11 @@ final class ChatViewModel {
     }
 
     /// Streams one reply to the transcript so far, then runs its steps. A loop turn's request
-    /// ends with the look note, which `PromptComposer.history` adds.
-    private func streamReply(_ turn: (reply: ChatMessage, history: [ChatMessage]), context: PointContext?) async {
+    /// ends with the look note, which `PromptComposer.history` adds. The reply's own bubble is
+    /// always tidied. The loop and the panel state change only while `turnNumber` is current.
+    private func streamReply(
+        _ turn: (reply: ChatMessage, history: [ChatMessage]), context: PointContext?, turnNumber: Int
+    ) async {
         let (reply, history) = turn
         guard let (connection, connectionID, sendsPictures) = taskConnection else { return }
         let watch = Stopwatch("send-to-first-token")
@@ -196,23 +213,24 @@ final class ChatViewModel {
                     append(piece, to: reply.id)
                 }
             }
-            if !Task.isCancelled {
+            if !Task.isCancelled, isCurrent(turnNumber) {
                 ended = true
                 replyEnded(reply.id, context: context, picture: sendsPictures ? context?.picture : nil)
             }
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled, isCurrent(turnNumber) {
                 errorText = error.localizedDescription
                 loop?.fail(error.localizedDescription)
                 dropHeldInput()
             }
         }
-        loopTurnWatch?.stop()
-        loopTurnWatch = nil
         if !ended, let index = messages.lastIndex(where: { $0.id == reply.id }), !messages[index].text.isEmpty {
             messages[index].notRun = .cutShort
         }
         messages.removeAll { $0.id == reply.id && $0.text.isEmpty }
+        guard isCurrent(turnNumber) else { return }
+        loopTurnWatch?.stop()
+        loopTurnWatch = nil
         isStreaming = false
     }
 
@@ -283,9 +301,13 @@ final class ChatViewModel {
         }
     }
 
+    var canContinue: Bool {
+        loop?.canContinue(streaming: isStreaming, runs: actionRuns.values) ?? false
+    }
+
     /// Continue on the status line: rule C. Looking takes a new screenshot and asks again.
     func continueRun() {
-        guard let current = loop, case .paused = current.phase else { return }
+        guard canContinue else { return }
         loop?.resume(lookBlocker: lookBlocker)
         guard loop?.phase == .looking else { return }
         onReleaseKeyboard()
@@ -338,6 +360,7 @@ final class ChatViewModel {
         let allowed = Array(plan.steps.prefix(first + (loop?.stepsLeft ?? TaskLoop.stepLimit)))
         let cut = allowed.count < plan.steps.count
         let appName = actionAppName
+        let turnNumber = currentTurn
         runTask = Task {
             // A Stop during the wait cancels the task, and run then takes no step.
             if wait > .zero { try? await Task.sleep(for: wait) }
@@ -360,6 +383,7 @@ final class ChatViewModel {
             actionRuns[messageID]?.chunkEnded(halt: end.halt ?? (cut && !failed ? .limit : nil))
             guard let ended = actionRuns[messageID] else { return }
             runChunkEnded(ended)
+            guard isCurrent(turnNumber) else { return }
             let resume = ResumePoint(batch: batch, afterPress: end.afterPress)
             chunkEnded(ended, resume: resume, finishesTask: plan.finishesTask && !cut)
         }
@@ -395,6 +419,7 @@ final class ChatViewModel {
 
     /// Waits for the screen to settle, takes a screenshot of the whole display, and asks again.
     private func lookAgain() {
+        let turnNumber = startTurn()
         loopTurnWatch = Stopwatch("loop-turn")
         lookTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
@@ -406,7 +431,7 @@ final class ChatViewModel {
                 nil
             }
             lookWatch.stop()
-            guard !Task.isCancelled, loop?.phase == .looking else { return }
+            guard !Task.isCancelled, isCurrent(turnNumber), loop?.phase == .looking else { return }
             guard let picture else {
                 loop?.fail("Wield could not take a screenshot.")
                 return
@@ -416,7 +441,7 @@ final class ChatViewModel {
             loopTurns += 1
             let context = capture?.context
             let turn = beginReply()
-            streamTask = Task { await streamReply(turn, context: context) }
+            streamTask = Task { await streamReply(turn, context: context, turnNumber: turnNumber) }
         }
     }
 

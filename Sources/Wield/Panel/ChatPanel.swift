@@ -226,6 +226,7 @@ extension ChatPanelController {
         if let loop = model.loop {
             var entry: [String: Any] = [
                 "phase": Self.caseName(loop.phase), "stepsTaken": loop.stepsTaken, "status": loop.status,
+                "canContinue": model.canContinue,
             ]
             if case let .ended(end) = loop.phase { entry["end"] = Self.caseName(end) }
             if case let .paused(why) = loop.phase { entry["pause"] = Self.caseName(why) }
