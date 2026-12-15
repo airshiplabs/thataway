@@ -524,8 +524,10 @@ final class ElementReader: @unchecked Sendable {
 
     /// The control's frame centre, read again, when the element the window server finds there
     /// is the control or lies inside it within `editAncestorLimit` parents. The system-wide hit
-    /// test comes first for the reason `target(at:)` gives. A Wield window on top is left to
-    /// the gate, so the per-app hit test decides then.
+    /// test comes first for the reason `target(at:)` gives. With no answer there, or a Wield
+    /// window on top, the topmost other window must be the control's app, because the per-app
+    /// hit test that decides then cannot see another app's window over the control. A Wield
+    /// window on top is left to the gate.
     private func uncoveredCentre(of id: Int, targets: ActionTargets) -> Result<CGPoint, StepFailure> {
         let covered = StepFailure("Something covers the control, so Wield did not click it.", check: "covered")
         guard let control = targets.controls[id], let frame = frame(of: control.element.element) else {
@@ -536,6 +538,7 @@ final class ElementReader: @unchecked Sendable {
         var pid: pid_t = 0
         let systemError = AXUIElementCopyElementAtPosition(systemWide, Float(centre.x), Float(centre.y), &hit)
         if systemError != .success || hit.map({ AXUIElementGetPid($0, &pid) }) != .success || pid == ownPID {
+            guard topWindow(at: centre)?.pid == targets.pid else { return .failure(covered) }
             hit = nil
             let error = AXUIElementCopyElementAtPosition(appElement(for: targets.pid), Float(centre.x), Float(centre.y), &hit)
             guard error == .success else { return .failure(covered) }
