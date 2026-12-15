@@ -90,6 +90,12 @@ def pointed_block(text):
     return "<pointed_content>\n%s\n</pointed_content>" % text
 
 
+def window_block(title):
+    """The window lines of a system prompt for a window with no document address. The title is
+    untrusted, so it sits in its own tag."""
+    return "<pointed_window>\nWindow: %s\n</pointed_window>" % title
+
+
 def user_text(message):
     content = message["content"]
     if isinstance(content, str):
@@ -412,7 +418,7 @@ def point_and_ask(run):
         request["headers"].get("Authorization") == "Bearer " + harness.STUB_API_KEY,
         "Bearer " + harness.STUB_API_KEY, request["headers"].get("Authorization"),
     )
-    context = ["App: " + FIXTURE, "Window: " + FIXTURE_WINDOW, pointed_block(label)]
+    context = ["App: " + FIXTURE, window_block(FIXTURE_WINDOW), pointed_block(label)]
     run.e.check(
         name, "the system prompt carries the app, the window title, and the label's text",
         system.startswith("You are Wield") and all(line in system for line in context),
@@ -612,7 +618,7 @@ def command_connection(run):
     number = commands[-1].name.split(".")[0]
     stdin = commands[-1].read_text()
     wanted = [
-        "You are Wield", "App: " + FIXTURE, "Window: " + FIXTURE_WINDOW, pointed_block(button),
+        "You are Wield", "App: " + FIXTURE, window_block(FIXTURE_WINDOW), pointed_block(button),
         "<conversation>\nUser: %s\n</conversation>" % question, "Reply to the last user message.",
     ]
     run.e.check(
