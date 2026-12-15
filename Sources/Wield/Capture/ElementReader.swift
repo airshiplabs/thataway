@@ -567,18 +567,37 @@ final class ElementReader: @unchecked Sendable {
             note.check = error.check
             return .done(StepOutcome(result: .failed(reason: error.reason), note: note))
         }
-        // The control must still show at its centre with the pointer there, as for a click at a point.
+        // The control must still show at its centre with the pointer there, as for a click at a
+        // point: read it again up to `rereadAttempts` times, and click right after a read that
+        // finds it there.
         try? await Task.sleep(for: Self.pointerSettle)
-        guard !Task.isCancelled else { return .cancelled }
-        switch await onQueue({ self.uncoveredCentre(of: id, targets: targets) }) {
-        case let .success(point) where point == centre:
+        let outcome = await Reread.untilMatch(
+            attempts: Self.rereadAttempts,
+            read: { await self.onQueue { self.uncoveredCentre(of: id, targets: targets) } },
+            matches: { found in
+                guard found != .success(centre) else { return true }
+                let why = switch found {
+                case .success: "moved"
+                case let .failure(failure): failure.check
+                }
+                Log.app.notice("pointer-reread press=\(why, privacy: .public)")
+                return false
+            },
+            stops: { _ in false },
+            isCancelled: { Task.isCancelled },
+            pause: { try? await Task.sleep(for: Self.rereadGap) }
+        )
+        switch outcome {
+        case .matched:
             break
-        case .success:
+        case .changed(.success), .stopped:
             note.check = "changed-under-pointer"
             return .done(StepOutcome(result: .failed(reason: Self.changedUnderPointer(at: centre, verb: "click")), note: note))
-        case let .failure(failure):
+        case let .changed(.failure(failure)):
             note.check = failure.check
             return .done(StepOutcome(result: .failed(reason: failure.reason), note: note))
+        case .cancelled:
+            return .cancelled
         }
         guard !Task.isCancelled else { return .cancelled }
         let clicked = await Self.click(at: centre)
@@ -653,11 +672,32 @@ final class ElementReader: @unchecked Sendable {
     /// Time for the app under the point to act on the pointer's arrival before Wield reads the
     /// point again.
     private static let pointerSettle: Duration = .milliseconds(50)
+    /// How many times Wield reads the point after the pointer arrived, and the wait between
+    /// reads, before it calls the point changed. A page can redraw for a moment as the
+    /// pointer arrives, and one read can fail under load.
+    private static let rereadAttempts = 3
+    private static let rereadGap: Duration = .milliseconds(100)
+
+    /// One read of a coordinate step's point after the pointer arrived.
+    private struct PointerRead: Equatable {
+        let target: StepTarget?
+        let hitTestFailed: Bool
+        let wieldOnTop: Bool
+
+        init(_ read: TargetRead) {
+            switch read {
+            case let .pointTarget(found, hitTestFailed): (target, self.hitTestFailed, wieldOnTop) = (found, hitTestFailed, false)
+            case .wieldOnTop: (target, hitTestFailed, wieldOnTop) = (nil, false, true)
+            case .wieldHasKeys, .target, .focus, .failed: (target, hitTestFailed, wieldOnTop) = (nil, false, false)
+            }
+        }
+    }
 
     /// Moves the pointer onto a coordinate step's point, then reads the point again and asks the
     /// gate again. A page can put something else under the pointer when the pointer arrives,
-    /// so the step's button or wheel event posts only when the second read equals `first`. A
-    /// Stop or a pause during the wait or the reads keeps the step from posting.
+    /// so the step's button or wheel event posts only right after a read that equals `first`,
+    /// within `rereadAttempts` reads. A Stop or a pause during the wait or the reads keeps the
+    /// step from posting.
     private func pointerArrived(
         at point: CGPoint, step: ActionStep, index: Int, read first: StepTarget?,
         gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
@@ -668,25 +708,34 @@ final class ElementReader: @unchecked Sendable {
             return .fail(reason: error.reason, check: error.check)
         }
         try? await Task.sleep(for: Self.pointerSettle)
-        guard !Task.isCancelled else { return .cancelled }
-        let second: StepTarget?
-        var windowCheckPoint: CGPoint?
-        switch await onQueue({ self.pointRead(at: point) }) {
-        case let .pointTarget(found, hitTestFailed):
-            second = found
-            windowCheckPoint = hitTestFailed ? point : nil
-        case .wieldOnTop:
-            return .halt(.pause(.wieldWindow))
-        case .wieldHasKeys, .target, .focus, .failed:
-            second = nil
-        }
         let verb = if case .scroll = step { "scroll" } else { "click" }
-        guard second == first else {
-            Log.app.notice("""
-                pointer-reread changed=\(Self.changedFields(first, second), privacy: .public) \
-                hitTestFailed=\(windowCheckPoint != nil, privacy: .public)
-                """)
+        let outcome = await Reread.untilMatch(
+            attempts: Self.rereadAttempts,
+            read: { await self.onQueue { PointerRead(self.pointRead(at: point)) } },
+            matches: { found in
+                guard found.target != first else { return true }
+                Log.app.notice("""
+                    pointer-reread changed=\(Self.changedFields(first, found.target), privacy: .public) \
+                    hitTestFailed=\(found.hitTestFailed, privacy: .public)
+                    """)
+                return false
+            },
+            stops: \.wieldOnTop,
+            isCancelled: { Task.isCancelled },
+            pause: { try? await Task.sleep(for: Self.rereadGap) }
+        )
+        let second: StepTarget?
+        let windowCheckPoint: CGPoint?
+        switch outcome {
+        case let .matched(found):
+            second = found.target
+            windowCheckPoint = found.hitTestFailed ? point : nil
+        case .stopped:
+            return .halt(.pause(.wieldWindow))
+        case .changed:
             return .fail(reason: Self.changedUnderPointer(at: point, verb: verb), check: "changed-under-pointer")
+        case .cancelled:
+            return .cancelled
         }
         guard !Task.isCancelled else { return .cancelled }
         switch await gate(index, step, second, windowCheckPoint) {
@@ -1928,7 +1977,7 @@ private enum EditFinding {
     case notEditable
 }
 
-private struct StepFailure: Error {
+private struct StepFailure: Error, Equatable {
     let reason: String
     let check: String
 
