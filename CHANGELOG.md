@@ -84,6 +84,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A click, a scroll, or typing at a point no longer lands on something a page
+  put under the pointer as the pointer arrived. Wield reads the point again
+  with the pointer there, and when the element changed, the step fails and
+  nothing is clicked.
 - A scroll on a web page's own scroll bar asks before the first step on that
   page, as a scroll inside the page does. Wield read the scroll bar as outside
   the page, or as part of the page that holds a frame, so the scroll ran with

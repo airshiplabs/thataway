@@ -2208,6 +2208,57 @@ def act_web_scroll_bar(run):
     close_panel(run)
 
 
+POINTER_CHANGED = "changed when the pointer moved there, so Wield did not click"
+
+
+def act_hover_swap(run):
+    """Fixture page two shows Skip in place of Next while the pointer is over Next. The first step
+    scrolls up on page two, which asks for the page; Approve covers the page. The second step
+    clicks Next. Wield reads Next, moves the pointer there, reads again, finds Skip, and clicks
+    nothing: the step fails, and neither Skip nor anything else on page two gets a click."""
+    name = "act_hover_swap"
+    if not acting_possible(run, name):
+        return
+    search, next_button = fixture_frame(run, "webSearch"), fixture_frame(run, "webNext")
+    # Page two's content, right of Next and left of its scroll bar.
+    content = (next_button["x"] + next_button["width"] + 120, next_button["y"] + next_button["height"] / 2)
+
+    def events(kind):
+        return run.fixture_now()["webEvents"]["two"][kind]
+
+    def waiting(state):
+        return (runs_of(state)[-1].get("waiting") if runs_of(state) else None) or ""
+
+    # The first picture shows only Search, so the steps come after a look at the whole window.
+    write_script(run, [
+        {"reply": actions(LOOK)},
+        {"reply": actions(scroll_point(*content, 1, "up"), click_point(*center(next_button)))},
+    ], pointed_frame=search)
+    pick_frame(run, name, search)
+    page_clicks, skips = events("click"), events("skip")
+    run.ask(name, "Go to the next page.")
+    state = run.expect(
+        name, "the scroll on page two asks for the page first",
+        lambda s: PAGE_ASK in waiting(s) and "two.wield.test" in waiting(s),
+        'an ask with "%s" naming two.wield.test' % PAGE_ASK, waiting, timeout=8,
+    )
+    run.click(*panel_button(state, "ask.Approve"))
+    state = run.expect(
+        name, "after Approve, the click at Next fails because Skip took its place under the pointer",
+        lambda s: loop_of(s).get("end") == "failed" and POINTER_CHANGED in (runs_of(s)[-1].get("summary") or ""),
+        'panel.loop.end "failed", a summary with "%s"' % POINTER_CHANGED,
+        lambda s: "end %s, summary %s" % (loop_of(s).get("end"), runs_of(s)[-1].get("summary") if runs_of(s) else None),
+        timeout=10,
+    )
+    run.e.check(
+        name, "Skip and the rest of page two got no click",
+        (events("skip"), events("click")) == (skips, page_clicks), "0 clicks on Skip, 0 clicks on page two",
+        "%d clicks on Skip, %d clicks on page two" % (events("skip") - skips, events("click") - page_clicks),
+    )
+    run.shot("hover-swap-not-clicked")
+    close_panel(run)
+
+
 OTHER_APP_ASK = "That window is not in the screenshot the model saw."
 
 
@@ -2422,6 +2473,7 @@ SCENARIOS = [
     ("act_web_field", "stub", act_web_field),
     ("act_web_page", "stub", act_web_page),
     ("act_web_scroll_bar", "stub", act_web_scroll_bar),
+    ("act_hover_swap", "stub", act_hover_swap),
     ("act_other_app", "stub", act_other_app),
     ("first_run", "empty", first_run),
     ("shipped_build", None, shipped_build),

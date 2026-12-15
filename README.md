@@ -197,7 +197,10 @@ graph TD
 - A click at a point acts on whatever app window is at that point. Right
   before it, Wield reads the element there. That reading decides whether the
   step runs or waits for you. A window of an app you did not point at always
-  waits for you.
+  waits for you. Wield then moves the pointer there, reads the element again,
+  and asks the gate again. It presses the button, or scrolls, only when the
+  second read equals the first, because a page can swap what is under the
+  pointer when the pointer arrives.
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
   types into a password field or a control that takes no text.
@@ -284,6 +287,9 @@ has not been measured yet.
   when another field there has the same label. Neither uses a control when
   the area has more controls than Wield lists. Point at the control you mean.
   A click at a point has none of these limits.
+- Wield reads a point again 50 ms after the pointer arrives there, right
+  before it clicks or scrolls. A page that swaps the element under the
+  pointer after that read still gets the click.
 - A task takes at most 20 steps. Wield then stops and says so.
 - Wield decides when to ask from English labels. A button labeled in another
   language gets no ask from its label.

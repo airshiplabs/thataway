@@ -15,16 +15,20 @@ enum InputPoster {
 
     private static let gap: Duration = .milliseconds(12)
 
-    /// Moves the pointer to the point, then clicks it. Once the mouse down posts, the mouse up
-    /// posts too, so a cancel never leaves the button held.
+    /// Moves the pointer onto the point, from one point above and left of it, as a hand
+    /// arrives. A click or a scroll posts this first, so Wield can read the point again with
+    /// the pointer there.
+    static func move(to point: CGPoint) async throws(Failure) {
+        for event in try [mouse(.mouseMoved, at: CGPoint(x: point.x - 1, y: point.y - 1)), mouse(.mouseMoved, at: point)] {
+            event.post(tap: .cghidEventTap)
+            try? await Task.sleep(for: gap)
+        }
+    }
+
+    /// Clicks at the point, where `move(to:)` put the pointer. Once the mouse down posts, the
+    /// mouse up posts too, so a cancel never leaves the button held.
     static func click(at point: CGPoint) async throws(Failure) {
-        let events = try [
-            mouse(.mouseMoved, at: CGPoint(x: point.x - 1, y: point.y - 1)),
-            mouse(.mouseMoved, at: point),
-            mouse(.leftMouseDown, at: point),
-            mouse(.leftMouseUp, at: point),
-        ]
-        for event in events {
+        for event in try [mouse(.leftMouseDown, at: point), mouse(.leftMouseUp, at: point)] {
             event.post(tap: .cghidEventTap)
             try? await Task.sleep(for: gap)
         }
@@ -85,13 +89,9 @@ enum InputPoster {
         return nil
     }
 
-    /// Moves the pointer to the point, then scrolls there by whole lines. Positive lines
+    /// Scrolls at the point, where `move(to:)` put the pointer, by whole lines. Positive lines
     /// scroll down.
     static func scroll(at point: CGPoint, lines: Int) async throws(Failure) {
-        for move in [CGPoint(x: point.x - 1, y: point.y - 1), point] {
-            try mouse(.mouseMoved, at: move).post(tap: .cghidEventTap)
-            try? await Task.sleep(for: gap)
-        }
         // A positive wheel value scrolls up.
         guard let event = CGEvent(
             scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(-lines), wheel2: 0, wheel3: 0

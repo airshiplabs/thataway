@@ -374,6 +374,22 @@ final class ElementReader: @unchecked Sendable {
                 cancelled = true
                 break
             }
+            if let point = step.point {
+                switch await pointerArrived(at: point, step: step, index: index, read: target, gate: gate) {
+                case .same:
+                    break
+                case let .halt(halt):
+                    end.halt = halt
+                    break steps
+                case let .fail(reason, check):
+                    notes.append(StepNote(kind: step.logName, check: check))
+                    await report(index, target, .failed(reason: reason))
+                    break steps
+                case .cancelled:
+                    cancelled = true
+                    break steps
+                }
+            }
             let outcome: StepOutcome
             switch step {
             case let .replace(text):
@@ -545,6 +561,26 @@ final class ElementReader: @unchecked Sendable {
         // types only into a field that the click focused.
         let focusBefore = await onQueue { self.focusedElement(in: targets.pid).map(AXElementBox.init) }
         guard !Task.isCancelled else { return .cancelled }
+        do throws(InputPoster.Failure) {
+            try await InputPoster.move(to: centre)
+        } catch {
+            note.check = error.check
+            return .done(StepOutcome(result: .failed(reason: error.reason), note: note))
+        }
+        // The control must still show at its centre with the pointer there, as for a click at a point.
+        try? await Task.sleep(for: Self.pointerSettle)
+        guard !Task.isCancelled else { return .cancelled }
+        switch await onQueue({ self.uncoveredCentre(of: id, targets: targets) }) {
+        case let .success(point) where point == centre:
+            break
+        case .success:
+            note.check = "changed-under-pointer"
+            return .done(StepOutcome(result: .failed(reason: Self.changedUnderPointer(at: centre, verb: "click")), note: note))
+        case let .failure(failure):
+            note.check = failure.check
+            return .done(StepOutcome(result: .failed(reason: failure.reason), note: note))
+        }
+        guard !Task.isCancelled else { return .cancelled }
         let clicked = await Self.click(at: centre)
         guard case .done = clicked.result else { return .done(clicked) }
         return .done(StepOutcome(
@@ -603,6 +639,65 @@ final class ElementReader: @unchecked Sendable {
         var outcome = StepOutcome(result: .interrupted(typed: typed, of: total), note: note)
         outcome.typingStop = stop
         return outcome
+    }
+
+    /// How a coordinate step's point read after the pointer arrived there.
+    private enum PointerCheck {
+        /// The same target, and the gate still lets the step go.
+        case same
+        case halt(ActionRun.Halt)
+        case fail(reason: String, check: String)
+        case cancelled
+    }
+
+    /// Time for the app under the point to act on the pointer's arrival before Wield reads the
+    /// point again.
+    private static let pointerSettle: Duration = .milliseconds(50)
+
+    /// Moves the pointer onto a coordinate step's point, then reads the point again and asks the
+    /// gate again. A page can put something else under the pointer when the pointer arrives,
+    /// so the step's button or wheel event posts only when the second read equals `first`. A
+    /// Stop or a pause during the wait or the reads keeps the step from posting.
+    private func pointerArrived(
+        at point: CGPoint, step: ActionStep, index: Int, read first: StepTarget?,
+        gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
+    ) async -> PointerCheck {
+        do throws(InputPoster.Failure) {
+            try await InputPoster.move(to: point)
+        } catch {
+            return .fail(reason: error.reason, check: error.check)
+        }
+        try? await Task.sleep(for: Self.pointerSettle)
+        guard !Task.isCancelled else { return .cancelled }
+        let second: StepTarget?
+        var windowCheckPoint: CGPoint?
+        switch await onQueue({ self.pointRead(at: point) }) {
+        case let .pointTarget(found, hitTestFailed):
+            second = found
+            windowCheckPoint = hitTestFailed ? point : nil
+        case .wieldOnTop:
+            return .halt(.pause(.wieldWindow))
+        case .wieldHasKeys, .target, .focus, .failed:
+            second = nil
+        }
+        let verb = if case .scroll = step { "scroll" } else { "click" }
+        guard second == first else {
+            return .fail(reason: Self.changedUnderPointer(at: point, verb: verb), check: "changed-under-pointer")
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        switch await gate(index, step, second, windowCheckPoint) {
+        case .go:
+            break
+        case let .halt(halt):
+            return .halt(halt)
+        case let .fail(reason, check):
+            return .fail(reason: reason, check: check)
+        }
+        return Task.isCancelled ? .cancelled : .same
+    }
+
+    private static func changedUnderPointer(at point: CGPoint, verb: String) -> String {
+        "What is at \(StepRisk.spot(point)) changed when the pointer moved there, so Wield did not \(verb)."
     }
 
     private static func click(at point: CGPoint) async -> StepOutcome {
