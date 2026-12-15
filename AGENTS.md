@@ -177,6 +177,10 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   the page. Approving another ask covers only its own step. A page whose
   address Wield cannot read is never approved. Page approval never covers
   typing into a field or any other ask.
+- After a step in a task that can change a form, every later click or press
+  on a button or a link in that task asks. Only the steps that
+  `TaskLoop.changesNoFormValue` lists change no form. The flag stays set
+  until the task ends, and a button click does not clear it.
 - Every picture sent to the model shows only the windows of the app the user
   pointed at. Never send a picture of the whole display. Wield asks before
   any step in another app, because the model did not see that app.

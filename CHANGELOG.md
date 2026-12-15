@@ -78,7 +78,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Unsubscribe, Check out, Shut Down, Restart, Install, or Uninstall.
 - Wield also asks before a click on a control labeled Sell, Withdraw, Trade,
   Bid, Approve, Reject, Sign, Revoke, Leave, Invite, Cancel subscription, or
-  with Public as a word. Sign in and Sign out do not ask. A button whose label
+  with Public as a word. A label that confirms something asks too: Confirm,
+  OK, Yes, Allow, Accept, Agree, Proceed, Execute, or Finalize. Sign in and
+  Sign out do not ask. A button whose label
   has a letter outside English asks, because the word list cannot judge it.
   A label with no letter or digit, such as "➤", asks too. A listed
   word after "re" or "un", such as "Repost" or "Unsend", asks. Wield judges
@@ -101,6 +103,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Text that a web page or an app sets now reaches the model inside tags that
+  mark it as untrusted: the app's name, the window title, the page address,
+  the element's role, and a step's failure reason, which can quote a
+  control's label. A page could write lines that read as Wield's own.
 - Typing at a point no longer types into another text field that took the
   keyboard on the click, such as one a page script focused. Wield types
   only once the field it read and judged before the click has the keyboard.
