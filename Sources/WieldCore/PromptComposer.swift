@@ -203,13 +203,35 @@ public enum PromptComposer {
         failureOpenTag + escaped(reason) + failureCloseTag
     }
 
-    // Screen text must not close its own tag or open an action block. A backslash after
-    // the "<" breaks each tag and still shows the text to the model.
+    /// The name of every tag the prompt uses.
+    private static let tagNames = ["pointed_window", "pointed_content", "pointed_controls", "step_failure", "conversation", "wield_actions"]
+
+    // Screen text must not open or close a tag the prompt uses, whatever the case of the
+    // tag's name and wherever spaces sit around a "/". A backslash after the "<" breaks each
+    // tag and still shows the text to the model.
     private static func escaped(_ text: String) -> String {
-        [windowCloseTag, contentCloseTag, controlsCloseTag, failureCloseTag, conversationCloseTag, ActionReply.openTagStart]
-            .reduce(text) { text, tag in
-                text.replacingOccurrences(of: tag, with: "<\\" + tag.dropFirst())
-            }
+        escaping(text, names: tagNames)
+    }
+
+    /// `text` with a backslash after each "<" that starts a tag named in `names`.
+    private static func escaping(_ text: String, names: [String]) -> String {
+        let scalars = Array(text.unicodeScalars)
+        var result = String.UnicodeScalarView()
+        for (index, scalar) in scalars.enumerated() {
+            result.append(scalar)
+            if scalar == "<", startsTag(scalars[(index + 1)...], names: names) { result.append("\\") }
+        }
+        return String(result)
+    }
+
+    /// True when `rest`, which follows a "<", is spaces, an optional "/", spaces, and then one
+    /// of `names` in any case.
+    private static func startsTag(_ rest: ArraySlice<Unicode.Scalar>, names: [String]) -> Bool {
+        var name = rest.drop { $0.properties.isWhitespace }
+        if name.first == "/" { name = name.dropFirst().drop { $0.properties.isWhitespace } }
+        let longest = names.map { $0.unicodeScalars.count }.max() ?? 0
+        let start = String(String.UnicodeScalarView(name.prefix(longest))).lowercased()
+        return names.contains { start.hasPrefix($0) }
     }
 
     public static func transcript(for request: ChatRequest, imagePath: String?) -> String {
