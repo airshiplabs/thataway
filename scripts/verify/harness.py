@@ -227,9 +227,9 @@ def take_desktop(what=None, wait=DESKTOP_WAIT, lock_file=DESKTOP_LOCK):
     Returns the open lock file. The lock is held until every process that
     has that file open closes it or exits, however it exits.
 
-    Refuses the real desktop unless WIELD_TAKE_DESKTOP=1 is set, so a check
+    Refuses unless WIELD_TAKE_DESKTOP=1 is set, so a check
     never takes the pointer and keyboard from the person using this Mac."""
-    if lock_file == DESKTOP_LOCK and os.environ.get(DESKTOP_PERMIT) != "1":
+    if os.environ.get(DESKTOP_PERMIT) != "1":
         raise DesktopUnavailable(
             "this takes the Mac's pointer and keyboard, so it does not run here. The Desktop checks "
             "workflow runs it on a GitHub Mac: gh workflow run desktop-checks.yml --ref <pushed branch>. "

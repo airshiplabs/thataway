@@ -3,7 +3,7 @@
 
 Checks the release scripts against a throwaway git repository in a temporary
 directory, checks that every script parses, and checks the desktop lock
-against a lock file of its own and that the real one is refused by default. Writes an evidence folder under
+against a lock file of its own and that it refuses by default. Writes an evidence folder under
 build/verify/evidence/. Nothing is fetched, tagged, or pushed in this
 repository, and the pointer is not touched.
 
@@ -239,11 +239,11 @@ def desktop_permit(evidence, directory):
     marker = directory / "ran"
     environment = {key: value for key, value in os.environ.items() if key != harness.DESKTOP_PERMIT}
     result = subprocess.run(
-        [SCRIPTS / "verify/with-desktop", "--wait", "0", "touch", marker],
+        [SCRIPTS / "verify/with-desktop", "--lock", directory / "lock", "touch", marker],
         env=environment, capture_output=True, text=True,
     )
     evidence.check(
-        "desktop-permit", "without WIELD_TAKE_DESKTOP=1 nothing drives this Mac's desktop",
+        "desktop-permit", "without WIELD_TAKE_DESKTOP=1 nothing runs, whichever lock file is named",
         result.returncode == 2 and not marker.exists() and "does not run here" in result.stderr,
         "exit 2, the command not run, and the reason on stderr",
         "exit %d, command ran=%s: %s" % (result.returncode, marker.exists(), result.stderr.strip()),
@@ -254,7 +254,9 @@ def desktop_lock(evidence, directory):
     name = "desktop-lock"
     directory.mkdir(parents=True)
     lock, log = directory / "lock", directory / "log"
-    with_desktop = [str(SCRIPTS / "verify/with-desktop"), "--lock", str(lock)]
+    with_desktop = [
+        "env", "%s=1" % harness.DESKTOP_PERMIT, str(SCRIPTS / "verify/with-desktop"), "--lock", str(lock),
+    ]
 
     step = 'echo "start $0" >> "$1"; sleep 0.5; echo "end $0" >> "$1"'
     runs = [
