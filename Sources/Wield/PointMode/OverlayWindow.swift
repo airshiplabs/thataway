@@ -43,14 +43,23 @@ final class OverlayWindow: NSPanel {
     override var canBecomeMain: Bool { false }
 
     // The overlay covers the screen, so an accessibility hit test on Wield itself would
-    // land here. Answer for the Settings window beneath so it can be pointed at.
+    // land here. Answer for the Settings window beneath so it can be pointed at. Wield's own
+    // hover read runs this on ElementReader's queue, as macOS answers an app's Accessibility
+    // read of itself on the reading thread, so the answer is read on the main thread.
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        let window = MainActor.assumeIsolated {
-            NSApp.orderedWindows
-                .first { $0.level == .normal && $0.isVisible && $0.frame.contains(point) }
+        let read = { @MainActor in
+            HitTestAnswer(element: NSApp.orderedWindows
+                .first { $0.level == .normal && $0.isVisible && $0.frame.contains(point) }?
+                .accessibilityHitTest(point))
         }
-        return window?.accessibilityHitTest(point)
+        if Thread.isMainThread { return MainActor.assumeIsolated(read).element }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated(read) }.element
     }
+}
+
+/// An Accessibility element carried from the main thread to the thread that asked for it.
+private struct HitTestAnswer: @unchecked Sendable {
+    let element: Any?
 }
 
 final class OverlayView: NSView {
