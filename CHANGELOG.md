@@ -80,6 +80,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Bid, Approve, Reject, Sign, Revoke, Leave, Invite, Cancel subscription, or
   with Public as a word. Sign in and Sign out do not ask. A button whose label
   has a letter outside English asks, because the word list cannot judge it.
+  A label with no letter or digit, such as "➤", asks too. A listed
+  word after "re" or "un", such as "Repost" or "Unsend", asks. Wield judges
+  every label a control has, such as an arrow button whose description is
+  Send, and the ask names the label that matched.
   A label with an invisible character inside a word, such as a
   zero-width space in "Send", still matches the list.
 - Wield asks before it types into a web page field for the first time in a

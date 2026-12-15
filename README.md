@@ -317,11 +317,15 @@ has not been measured yet.
   says so while it lasts. Moving the pointer still pauses the task, and Esc
   still stops it.
 - A task takes at most 20 steps. Wield then stops and says so.
-- Wield decides when to ask from a list of English words. A click on any
-  control that takes no text, such as a button, link, or checkbox, always
-  asks when its label has a letter outside English, such as "Löschen",
-  because the list cannot judge it. A label in another language that uses
-  only English letters, such as "Envoyer", gets no ask from its label.
+- Wield decides when to ask from a list of English words. A word that starts
+  with "re" or "un" before a listed word, such as "Repost" or "Unsend",
+  matches too. Wield judges each label a control has: its value, title,
+  description, and first child text, and the ask names the one that matched.
+  A click on any control that takes no text, such as a button, link, or
+  checkbox, always asks when a label has a letter outside English, such as
+  "Löschen", or when no label has a letter or a digit, such as "➤", because
+  the list cannot judge it. A label in another language that uses only
+  English letters, such as "Envoyer", gets no ask from its label.
 - A key step goes to the app that macOS names as in front, and Wield reads
   and checks that app. A panel of another app that takes the keyboard without
   coming to the front, such as Spotlight, gets the key instead.

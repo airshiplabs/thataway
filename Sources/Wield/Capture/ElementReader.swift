@@ -786,6 +786,7 @@ final class ElementReader: @unchecked Sendable {
         guard let first, let second else { return "read first=\(first != nil) second=\(second != nil)" }
         let fields: [(String, Bool)] = [
             ("app", first.appPID == second.appPID), ("kind", first.kind == second.kind), ("label", first.label == second.label),
+            ("labels", first.labels == second.labels),
             ("secure", first.isSecure == second.isSecure), ("takesText", first.takesText == second.takesText),
             ("frame", first.frame == second.frame), ("place", first.place == second.place),
         ]
@@ -950,11 +951,13 @@ final class ElementReader: @unchecked Sendable {
             fields = parentFields
         }
         let isSecure = hitFields.subrole == kAXSecureTextFieldSubrole || control?.fields.subrole == kAXSecureTextFieldSubrole
+        let labels = control.map { controlLabels(of: $0.element, kind: $0.kind, fields: $0.fields) } ?? []
         let target = StepTarget(
             appPID: pid,
             appName: appName,
             kind: control?.kind,
-            label: control.flatMap { controlLabel(of: $0.element, kind: $0.kind, fields: $0.fields) },
+            label: labels.first,
+            labels: labels,
             isSecure: isSecure,
             takesText: editableElement(from: hit).map(takesText) ?? false,
             frame: control.map { frame(of: $0.element) } ?? frame(of: hit),
@@ -992,8 +995,9 @@ final class ElementReader: @unchecked Sendable {
         guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
             return .failed(StepFailure(Self.noSuchControl, check: "no-control-target"))
         }
+        let fields: NodeFields
         do throws(StepFailure) {
-            _ = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
+            fields = try checkedFields(of: control, kind: kind, name: Self.cardName(of: control, kind: kind), appName: appName)
         } catch {
             return .failed(error)
         }
@@ -1003,6 +1007,7 @@ final class ElementReader: @unchecked Sendable {
             appName: appName,
             kind: kind,
             label: control.fullLabel,
+            labels: controlLabels(of: element, kind: kind, fields: fields),
             isSecure: false,
             takesText: takesText(element),
             frame: frame(of: element),
@@ -1186,6 +1191,16 @@ final class ElementReader: @unchecked Sendable {
             pending.append(contentsOf: fields.children.reversed())
         }
         return scan
+    }
+
+    /// Every label source of a control, in the order `controlLabel` takes its label from, none
+    /// blank, so the first is that label. The gate judges each, because a control can show one
+    /// word and name its effect in another source, such as an arrow titled "Send".
+    private func controlLabels(of element: AXUIElement, kind: PointControl.Kind, fields: NodeFields) -> [String] {
+        let sources = kind.takesText
+            ? [fields.title, fields.description, fields.placeholder]
+            : [fields.value, fields.title, fields.description, firstChildText(of: element)]
+        return sources.compactMap { $0 }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     /// The one label rule for the scan and for the check before a control step. A control that

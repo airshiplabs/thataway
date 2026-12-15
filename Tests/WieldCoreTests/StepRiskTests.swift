@@ -676,6 +676,65 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.ask(reason: "It clicks a link after an earlier step in this task that can change a form, so the click can submit it."))),
     ]
 
+    /// A control whose label sources read differently: the first is what the card names, and
+    /// Wield judges each of them.
+    static func control(_ kind: PointControl.Kind, sources: [String]) -> StepTarget {
+        StepTarget(
+            appPID: 501, appName: "Mail", kind: kind, label: sources.first, labels: sources, isSecure: false, takesText: false,
+            frame: spot, place: .native
+        )
+    }
+
+    static func noWordAsk(_ noun: String, _ label: String) -> RiskRow.Expected {
+        .verdict(.ask(reason: "The label of the \(noun) \"\(label)\" has no letter or digit, so Wield cannot tell what it does."))
+    }
+
+    /// A list word after "re" or "un" still asks, a label with no letter or digit asks, and every
+    /// label source Wield reads is judged, with the one that matched shown.
+    static let labelRows: [RiskRow] = [
+        labelAsk("Repost", "send or submit something"),
+        labelAsk("Resend", "send or submit something"),
+        labelAsk("Unsend", "send or submit something"),
+        labelAsk("Reorder", "buy or pay"),
+        labelAsk("Reshare", "send or submit something"),
+        labelAsk("Resubmit", "send or submit something"),
+        labelAsk("Reinstall", "change your Mac or an account"),
+        labelAsk("Unsubscribe", "change your Mac or an account"),
+        labelAsk("Remove", "delete something"),
+        RiskRow("a click on the button Reply runs", click, at: control(.button, "Reply"), gives: .verdict(.run)),
+        RiskRow("a click on the button Return runs", click, at: control(.button, "Return"), gives: .verdict(.run)),
+        RiskRow("a click on the button Under runs", click, at: control(.button, "Under"), gives: .verdict(.run)),
+        RiskRow("a click on the button Unread runs", click, at: control(.button, "Unread"), gives: .verdict(.run)),
+        RiskRow("a click on the button Record runs", click, at: control(.button, "Record"), gives: .verdict(.run)),
+        RiskRow("a click on the button Reading runs", click, at: control(.button, "Reading"), gives: .verdict(.run)),
+        RiskRow("a click on the button Re runs", click, at: control(.button, "Re"), gives: .verdict(.run)),
+        RiskRow("a click on the button \u{27A4} asks", click, at: control(.button, "\u{27A4}"), gives: noWordAsk("button", "\u{27A4}")),
+        RiskRow("a click on the button \u{1F5D1} asks", click, at: control(.button, "\u{1F5D1}"), gives: noWordAsk("button", "\u{1F5D1}")),
+        RiskRow("a click on the link \u{2713} asks", click, at: control(.link, "\u{2713}"), gives: noWordAsk("link", "\u{2713}")),
+        RiskRow("a click on the button \u{00D7} asks", click, at: control(.button, "\u{00D7}"), gives: noWordAsk("button", "\u{00D7}")),
+        RiskRow("a click on the button 4 runs, because a digit is a word Wield can judge", click, at: control(.button, "4"),
+                gives: .verdict(.run)),
+        RiskRow("a click on the button Next \u{2192} still runs", click, at: control(.button, "Next \u{2192}"), gives: .verdict(.run)),
+        RiskRow("a click on a button titled \u{27A4} whose description is Send asks and names Send", click,
+                at: control(.button, sources: ["\u{27A4}", "Send"]),
+                gives: .verdict(.ask(reason: "The button \"Send\" can send or submit something."))),
+        RiskRow("a click on a button whose value is Next and whose child text is Delete asks and names Delete", click,
+                at: control(.button, sources: ["Next", "Delete"]),
+                gives: .verdict(.ask(reason: "The button \"Delete\" can delete something."))),
+        RiskRow("a click on a button titled Next whose description has letters outside English asks and names it", click,
+                at: control(.button, sources: ["Next", "L\u{00F6}schen"]),
+                gives: .verdict(.ask(reason: "The label of the button \"L\u{00F6}schen\" has letters outside English, so Wield cannot tell what it does."))),
+        RiskRow("a click on a button titled \u{27A4} whose description is Next runs", click,
+                at: control(.button, sources: ["\u{27A4}", "Next"]), gives: .verdict(.run)),
+        RiskRow("on an approved page, a click on the button Repost asks", click, at: webButton("Repost", on: pageOne),
+                approvedPages: [pageOne], gives: .verdict(.ask(reason: "The button \"Repost\" can send or submit something."))),
+    ]
+
+    @Test(arguments: labelRows)
+    func everyLabelSourceIsJudgedAndALabelWithNoWordAsks(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
+
     @Test(arguments: wordListRows)
     func aClickThatCannotBeTakenBackOrSubmitsAFormAsks(_ row: RiskRow) {
         theFirstMatchingRuleDecidesEachStep(row)

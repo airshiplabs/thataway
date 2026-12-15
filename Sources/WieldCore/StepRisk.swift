@@ -21,7 +21,11 @@ public struct StepTarget: Sendable, Equatable {
     public let appName: String
     /// The nearest kind Wield knows within 3 parents of the element, nil for none.
     public let kind: PointControl.Kind?
+    /// The label the card names: the first of `labels`, as the scan reads it.
     public let label: String?
+    /// Every label source Wield read, in order, none of them blank: for a control that takes no
+    /// text, its value, title, description, and first child text. The gate judges each one.
+    public let labels: [String]
     public let isSecure: Bool
     /// The element or one of its 3 nearest parents is editable and holds a string value or
     /// a selection.
@@ -41,6 +45,7 @@ public struct StepTarget: Sendable, Equatable {
         appName: String,
         kind: PointControl.Kind?,
         label: String?,
+        labels: [String]? = nil,
         isSecure: Bool,
         takesText: Bool,
         frame: CGRect?,
@@ -50,6 +55,7 @@ public struct StepTarget: Sendable, Equatable {
         self.appName = appName
         self.kind = kind
         self.label = label
+        self.labels = (labels ?? [label].compactMap { $0 }).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         self.isSecure = isSecure
         self.takesText = takesText
         self.frame = frame
@@ -68,7 +74,7 @@ public struct StepTarget: Sendable, Equatable {
         if self == second { return true }
         guard sameElement, (frame == nil) == (second.frame == nil) else { return false }
         return appPID == second.appPID && appName == second.appName && kind == second.kind && label == second.label
-            && isSecure == second.isSecure && takesText == second.takesText && place == second.place
+            && labels == second.labels && isSecure == second.isSecure && takesText == second.takesText && place == second.place
     }
 
     /// Why `found`, read at this pressed control's centre, does not show this control, or nil
@@ -135,7 +141,10 @@ public enum StepRisk {
     /// One entry of the word list: a word, or a phrase of words in order. A label word matches
     /// an entry word when it starts with it, or, for a `whole` entry, when it is that word, so
     /// "Bid" asks and "Bidirectional" does not. `unlessNext` names the label words that, right
-    /// after the entry, make it a harmless label: "Sign in" signs nothing.
+    /// after the entry, make it a harmless label: "Sign in" signs nothing. With `afterPrefix`,
+    /// the label word where the match starts must start with "re" or "un", and the rest of it
+    /// must match the entry word, so "Repost" and "Unsend" match, and "Reply" and "Unread" match
+    /// nothing.
     private struct Entry {
         let parts: [Substring]
         let whole: Bool
@@ -151,10 +160,15 @@ public enum StepRisk {
 
         var text: String { parts.joined(separator: " ") }
 
-        func matches(_ words: [Substring], at start: Int) -> Bool {
+        func matches(_ words: [Substring], at start: Int, afterPrefix: Bool) -> Bool {
             let end = start + parts.count
             guard end <= words.count else { return false }
-            let partsMatch = zip(words[start..<end], parts).allSatisfy { word, part in whole ? word == part : word.hasPrefix(part) }
+            var labelWords = Array(words[start..<end])
+            if afterPrefix {
+                guard let first = labelWords.first, first.count > 2, first.hasPrefix("re") || first.hasPrefix("un") else { return false }
+                labelWords[0] = first.dropFirst(2)
+            }
+            let partsMatch = zip(labelWords, parts).allSatisfy { word, part in whole ? word == part : word.hasPrefix(part) }
             return partsMatch && !(end < words.count && unlessNext.contains(words[end]))
         }
     }
@@ -402,20 +416,23 @@ public enum StepRisk {
         "\(Int(point.x.rounded())), \(Int(point.y.rounded()))"
     }
 
+    /// Judges every label source Wield read, and names in the ask the source that decided it.
     private static func pointerAsk(for step: ActionStep, target: StepTarget?, formChangedThisTask: Bool) -> Ask? {
         guard let target, target.place != .unread else { return Ask(reason: unreadReason(for: step, target: target)) }
         if target.kind?.takesText == true || (target.kind == nil && target.takesText) { return nil }
-        guard let kind = target.kind, let label = target.label, !label.trimmingCharacters(in: .whitespaces).isEmpty else {
-            return Ask(reason: unknownEffect)
-        }
-        let shownLabel = TextFlattening.snippet(label, limit: PointControl.labelLimit)
-        if let outcome = outcome(of: label) {
-            return Ask(reason: "The \(kind.noun) \"\(shownLabel)\" can \(outcome).")
+        guard let kind = target.kind, let first = target.labels.first else { return Ask(reason: unknownEffect) }
+        func shown(_ label: String) -> String { TextFlattening.snippet(label, limit: PointControl.labelLimit) }
+        for label in target.labels {
+            if let outcome = outcome(of: label) { return Ask(reason: "The \(kind.noun) \"\(shown(label))\" can \(outcome).") }
         }
         // The list holds English words only, so it cannot judge a label in another language,
         // or a label that spells a listed word with a letter from another alphabet.
-        if label.contains(where: { $0.isLetter && !$0.isASCII }) {
-            return Ask(reason: "The label of the \(kind.noun) \"\(shownLabel)\" has letters outside English, so Wield cannot tell what it does.")
+        if let foreign = target.labels.first(where: { $0.contains { $0.isLetter && !$0.isASCII } }) {
+            return Ask(reason: "The label of the \(kind.noun) \"\(shown(foreign))\" has letters outside English, so Wield cannot tell what it does.")
+        }
+        // A label of symbols only, such as an arrow or a bin, holds no word the list can judge.
+        if !target.labels.contains(where: { $0.contains { $0.isLetter || $0.isNumber } }) {
+            return Ask(reason: "The label of the \(kind.noun) \"\(shown(first))\" has no letter or digit, so Wield cannot tell what it does.")
         }
         if (kind == .button || kind == .link) && formChangedThisTask {
             return Ask(reason: "It clicks a \(kind.noun) after an earlier step in this task that can change a form, so the click can submit it.")
@@ -430,8 +447,15 @@ public enum StepRisk {
             $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
         })
         let labelWords = String(kept).lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
-        return outcomes.first { group in
-            group.entries.contains { entry in labelWords.indices.contains { entry.matches(labelWords, at: $0) } }
-        }?.outcome
+        // A word as written wins over one read after a prefix, so "Unsubscribe" is the entry
+        // "unsubscribe", not "subscribe" after "un".
+        func outcome(afterPrefix: Bool) -> String? {
+            outcomes.first { group in
+                group.entries.contains { entry in
+                    labelWords.indices.contains { entry.matches(labelWords, at: $0, afterPrefix: afterPrefix) }
+                }
+            }?.outcome
+        }
+        return outcome(afterPrefix: false) ?? outcome(afterPrefix: true)
     }
 }
