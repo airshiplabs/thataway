@@ -513,12 +513,14 @@ public struct ActionRun: Sendable, Equatable {
         case user
         /// The task reached `TaskLoop.stepLimit` before this run's last step.
         case limit
+        case paused(TaskLoop.Pause)
     }
 
     /// Why a chunk ended before its last step.
     public enum Halt: Sendable, Equatable {
         case ask(reason: String, target: StepTarget?)
         case limit
+        case pause(TaskLoop.Pause)
     }
 
     /// The user's yes to one step and the target Wield showed in the ask.
@@ -595,6 +597,8 @@ public struct ActionRun: Sendable, Equatable {
             phase = .waiting(step: next, reason: reason, target: target)
         case (.running, .limit?):
             phase = .stopped(.limit)
+        case let (.running, .pause(why)?):
+            phase = .stopped(.paused(why))
         case (.running, nil):
             phase = .finished
         case let (.stopping(reason), _):
@@ -641,6 +645,8 @@ public struct ActionRun: Sendable, Equatable {
             return firstFailure.map { "\(stopped) Step \($0.number) failed: \($0.reason)" } ?? stopped
         case .stopped(.limit):
             return "Stopped at the limit. Ran \(doneCount) of \(stepCount)."
+        case .stopped(.paused):
+            return "Paused. Ran \(doneCount) of \(stepCount)."
         }
     }
 
@@ -655,10 +661,21 @@ public struct ActionRun: Sendable, Equatable {
             return "(\(ran), then the user stopped the run.)"
         case .stopped(.limit):
             return "(\(ran), then Wield stopped at its limit of \(TaskLoop.stepLimit) steps.)"
+        case let .stopped(.paused(why)):
+            return "(\(ran), then the run paused because \(Self.pauseCause(why)).)"
         case let .blocked(reason):
             return "(\(ran). \(reason))"
         case .running, .stopping, .waiting:
             return "(\(ran) so far.)"
+        }
+    }
+
+    private static func pauseCause(_ why: TaskLoop.Pause) -> String {
+        switch why {
+        case .pointer: "the user moved the pointer"
+        case .keyboard: "the user pressed a key"
+        case .wieldWindow: "a Wield window covered the spot the next step needed"
+        case .wieldHasKeys: "Wield's panel had keyboard focus and the next step types"
         }
     }
 

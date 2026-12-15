@@ -6,7 +6,8 @@ public struct TaskLoop: Sendable, Equatable {
     /// The most steps one task takes, counted across turns. A `look` counts.
     public static let stepLimit = 20
 
-    // Placeholder so the acceptance tests build. Nothing pauses a loop yet.
+    /// Why a task paused: the user's own pointer or key input, a Wield window over the point
+    /// a step needs, or Wield's panel holding the keyboard before a typing step.
     public enum Pause: Sendable, Equatable { case pointer, keyboard, wieldWindow, wieldHasKeys }
 
     /// Why Wield cannot look at the screen after a batch.
@@ -22,7 +23,10 @@ public struct TaskLoop: Sendable, Equatable {
     /// then asks, because that is how a form gets submitted.
     public private(set) var typedSinceButton = false
 
-    public init(heldInput: Pause? = nil) {}
+    /// Starts acting, or paused when the user's input came while the first reply streamed.
+    public init(heldInput: Pause? = nil) {
+        if let heldInput { phase = .paused(heldInput) }
+    }
 
     public var stepsLeft: Int { max(0, Self.stepLimit - stepsTaken) }
 
@@ -121,9 +125,26 @@ public struct TaskLoop: Sendable, Equatable {
         phase = plan.steps.isEmpty ? .ended(.done) : .acting
     }
 
-    // Placeholders so the acceptance tests build. Not implemented: change nothing.
-    public mutating func pause(_ why: Pause) {}
-    public mutating func resume(lookBlocker: LookBlocker?) {}
+    /// Acting, looking, or thinking to paused. Asking watches no input, and the first reason
+    /// of a paused loop stays.
+    public mutating func pause(_ why: Pause) {
+        switch phase {
+        case .acting, .looking, .thinking: phase = .paused(why)
+        case .asking, .paused, .ended: return
+        }
+    }
+
+    /// Continue, rule C from paused. The first match wins.
+    public mutating func resume(lookBlocker: LookBlocker?) {
+        guard case .paused = phase else { return }
+        if stepsLeft == 0 {
+            phase = .ended(.stepLimit)
+        } else if let lookBlocker {
+            phase = .ended(.cannotLook(lookBlocker))
+        } else {
+            phase = .looking
+        }
+    }
 
     public mutating func stop() {
         switch phase {

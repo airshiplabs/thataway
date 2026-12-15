@@ -78,9 +78,10 @@ display.
 | `pointMode.active`, `.outline`, `.chip`, `.role`, `.widenedLevels` | The overlay: on or off, the outlined frame, the label above it |
 | `panel.open`, `.frame`, `.chipTitle`, `.chipSnippet` | The chat panel and its header |
 | `panel.draft`, `.messages`, `.streaming`, `.error`, `.inputMode` | What the panel shows |
-| `panel.loop` | The task loop: `phase`, `end` once it ended (such as `done` or `stepLimit`), and `stepsTaken` |
+| `panel.loop` | The task loop: `phase`, `pause` while paused (such as `pointer`), `end` once it ended (such as `done` or `stepLimit`), `stepsTaken`, and `status` |
+| `panel.wieldKeyWindow` | True when a Wield window has keyboard focus |
 | `panel.runs` | One entry per step card: `phase`, `waiting` (the ask row), `summary`, and `steps` with `line`, `state`, `result` |
-| `panel.buttons` | Top-left screen frames of the ask-row and input-bar buttons, such as `ask.Stop` |
+| `panel.buttons` | Top-left screen frames of the ask-row, status-line, and input-bar buttons, such as `ask.Approve`, `ask.Stop`, `status.Continue` |
 | `connections`, `selectedConnection` | The profile's connections |
 | `pointShortcut`, `askShortcut`, `shortcutError` | Registered shortcuts |
 | `settingsVisible`, `settingsFrame` | The Settings window |

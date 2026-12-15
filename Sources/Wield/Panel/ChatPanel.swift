@@ -57,6 +57,12 @@ final class ChatPanel: NSPanel {
     }
 }
 
+/// The panel gives up keyboard focus while a task runs, so its first click must reach the
+/// button under it: Stop, Approve, or Continue. Otherwise that click only makes the panel key.
+private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 @MainActor
 final class ChatPanelController {
     private static let tallestPanel: CGFloat = ChatView.tallestTranscript + 160
@@ -98,6 +104,7 @@ final class ChatPanelController {
         model.onClose = { [weak self] in self?.close() }
         model.onOpenSettings = onOpenSettings
         model.onTakeKeyboard = { [weak self] in self?.takeKeyboard() }
+        model.onReleaseKeyboard = { [weak self] in self?.releaseKeyboard() }
 
         let panel = ChatPanel()
         panel.onCancel = { [weak self, weak model] in
@@ -114,7 +121,7 @@ final class ChatPanelController {
         background.layer?.borderWidth = 0.5
         background.layer?.borderColor = NSColor.separatorColor.cgColor
 
-        let hosting = NSHostingView(rootView: ChatView(model: model) { [weak self] height in
+        let hosting = FirstClickHostingView(rootView: ChatView(model: model) { [weak self] height in
             self?.resize(toHeight: height)
         })
         hosting.sizingOptions = []
@@ -156,6 +163,19 @@ final class ChatPanelController {
     /// takes the keyboard without activating Wield, so this never calls `NSApp.activate`.
     func takeKeyboard() {
         panel?.makeKey()
+    }
+
+    /// Gives the keyboard back to the app in front while a task acts: orders the panel out and
+    /// back without making it key, so the user's keys reach that app and pause the task.
+    func releaseKeyboard() {
+        guard let panel else { return }
+        // With the default behavior the panel fades back in, and a click during the fade does
+        // not reach its buttons.
+        let behavior = panel.animationBehavior
+        panel.animationBehavior = .none
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+        panel.animationBehavior = behavior
     }
 
     func close() {
@@ -208,8 +228,10 @@ extension ChatPanelController {
                 "phase": Self.caseName(loop.phase), "stepsTaken": loop.stepsTaken, "status": loop.status,
             ]
             if case let .ended(end) = loop.phase { entry["end"] = Self.caseName(end) }
+            if case let .paused(why) = loop.phase { entry["pause"] = Self.caseName(why) }
             result["loop"] = entry
         }
+        result["wieldKeyWindow"] = NSApp.windows.contains { $0.isKeyWindow }
         result["runs"] = model.messages.compactMap { model.actionRuns[$0.id] }.map { runProbe($0, model: model) }
         let origin = ScreenGeometry.flipped(panel.frame, primaryScreenHeight: Probe.primaryScreenHeight).origin
         result["buttons"] = model.buttonFrames.mapValues { Probe.json($0.offsetBy(dx: origin.x, dy: origin.y)) }

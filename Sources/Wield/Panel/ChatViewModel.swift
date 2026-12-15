@@ -29,6 +29,7 @@ final class ChatViewModel {
     @ObservationIgnored var onClose: () -> Void = {}
     @ObservationIgnored var onOpenSettings: () -> Void = {}
     @ObservationIgnored var onTakeKeyboard: () -> Void = {}
+    @ObservationIgnored var onReleaseKeyboard: () -> Void = {}
     @ObservationIgnored private let captureTask: Task<PointCapture?, Never>
     @ObservationIgnored private let reader: ElementReader
     @ObservationIgnored private var capture: PointCapture?
@@ -47,12 +48,16 @@ final class ChatViewModel {
     @ObservationIgnored private var loopTurnWatch: Stopwatch?
     /// The batch whose run waits at an ask, for Approve to run on.
     @ObservationIgnored private var waitingBatch: Batch?
+    /// The connection the task started on, which every loop turn uses.
+    @ObservationIgnored private var taskConnection: (connection: any Connection, sendsPictures: Bool)?
+    @ObservationIgnored private let watcher = InputWatcher()
+    /// The first input from the user while the reply to a user message streams.
+    @ObservationIgnored private var heldInput: TaskLoop.Pause?
+    @ObservationIgnored private var loopStartedPaused = false
 
     private struct Batch {
         let messageID: UUID
         let plan: ActionPlan
-        /// Starts the look after the batch, through the connection the task uses.
-        let look: @MainActor () -> Void
     }
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private var dictationBase = ""
@@ -113,14 +118,18 @@ final class ChatViewModel {
         }
         errorText = nil
         loop = nil
-        let sendsPictures = appState.settings.selected?.sendsPictures ?? false
+        heldInput = nil
+        taskConnection = (connection, appState.settings.selected?.sendsPictures ?? false)
         messages.append(ChatMessage(role: .user, text: draft.trimmingCharacters(in: .whitespacesAndNewlines)))
         draft = ""
         if inputMode == .speech { startDictation() }
         let turn = beginReply()
         streamTask = Task {
             let context = await loadCapture()?.context
-            await streamReply(turn, through: connection, sendsPictures: sendsPictures, context: context)
+            // With a pointed context the reply can hold steps, so input from now on counts.
+            // It is held until the reply ends, because a plain answer must not be cut off.
+            if context?.pointedArea != nil, !Task.isCancelled { watcher.start { [weak self] in self?.userInput($0) } }
+            await streamReply(turn, context: context)
         }
     }
 
@@ -136,6 +145,8 @@ final class ChatViewModel {
 
     func stop() {
         waitingBatch = nil
+        heldInput = nil
+        watcher.stop()
         streamTask?.cancel()
         lookTask?.cancel()
         runTask?.cancel()
@@ -156,11 +167,9 @@ final class ChatViewModel {
 
     /// Streams one reply to the transcript so far, then runs its steps. A loop turn's request
     /// ends with the look note, which `PromptComposer.history` adds.
-    private func streamReply(
-        _ turn: (reply: ChatMessage, history: [ChatMessage]),
-        through connection: any Connection, sendsPictures: Bool, context: PointContext?
-    ) async {
+    private func streamReply(_ turn: (reply: ChatMessage, history: [ChatMessage]), context: PointContext?) async {
         let (reply, history) = turn
+        guard let (connection, sendsPictures) = taskConnection else { return }
         let connectionID = appState.settings.selected?.id
         let watch = Stopwatch("send-to-first-token")
         var sawFirstToken = false
@@ -179,14 +188,13 @@ final class ChatViewModel {
                 }
             }
             if !Task.isCancelled {
-                replyEnded(reply.id, context: context, picture: sendsPictures ? context?.picture : nil) {
-                    [weak self] in self?.lookAgain(through: connection, sendsPictures: sendsPictures)
-                }
+                replyEnded(reply.id, context: context, picture: sendsPictures ? context?.picture : nil)
             }
         } catch {
             if !Task.isCancelled {
                 errorText = error.localizedDescription
                 loop?.fail(error.localizedDescription)
+                dropHeldInput()
             }
         }
         loopTurnWatch?.stop()
@@ -197,9 +205,7 @@ final class ChatViewModel {
 
     /// Parses the reply's steps and runs them at once. `picture` is the screenshot the request
     /// carried, which a click's pixels refer to. A reply with no steps ends the loop done.
-    private func replyEnded(
-        _ messageID: UUID, context: PointContext?, picture: ScreenPicture?, look: @escaping @MainActor () -> Void
-    ) {
+    private func replyEnded(_ messageID: UUID, context: PointContext?, picture: ScreenPicture?) {
         guard let reply = messages.last(where: { $0.id == messageID }) else { return }
         let plan: ActionPlan
         do {
@@ -207,20 +213,72 @@ final class ChatViewModel {
         } catch {
             errorText = error.localizedDescription
             loop?.fail(error.localizedDescription)
+            dropHeldInput()
             return
         }
-        if loop == nil {
-            guard !plan.steps.isEmpty else { return }
-            loopTurns = 1
-            loop = TaskLoop()
-        } else {
+        guard loop == nil else {
             loop?.planArrived(plan)
+            if !plan.steps.isEmpty, loop?.phase == .acting { runBatch(plan, in: messageID, replacing: context?.text) }
+            return
         }
-        guard !plan.steps.isEmpty else { return }
-        runBatch(plan, in: messageID, replacing: context?.text, look: look)
+        guard !plan.steps.isEmpty else {
+            dropHeldInput()
+            return
+        }
+        loopTurns = 1
+        loopStartedPaused = heldInput != nil
+        if let held = heldInput {
+            // Input came while the reply streamed: the run starts paused, with no step run.
+            heldInput = nil
+            var run = ActionRun(plan: plan, replacing: context?.text)
+            run.chunkEnded(halt: .pause(held))
+            actionRuns[messageID] = run
+            loop = TaskLoop(heldInput: held)
+            return
+        }
+        loop = TaskLoop()
+        onReleaseKeyboard()
+        runBatch(plan, in: messageID, replacing: context?.text)
     }
 
-    private func runBatch(_ plan: ActionPlan, in messageID: UUID, replacing: String?, look: @escaping @MainActor () -> Void) {
+    /// No loop starts from this reply, so input held during it no longer matters.
+    private func dropHeldInput() {
+        heldInput = nil
+        if loop == nil { watcher.stop() }
+    }
+
+    /// The watcher's callback: held while the first reply streams, a pause once a loop runs.
+    private func userInput(_ why: TaskLoop.Pause) {
+        guard let loop else {
+            heldInput = heldInput ?? why
+            return
+        }
+        guard loop.watchesInput else { return }
+        pause(why)
+    }
+
+    /// Cancels the stream, the look, or the chunk, with the same path as Stop. The steps not
+    /// run are never run.
+    private func pause(_ why: TaskLoop.Pause) {
+        loop?.pause(why)
+        streamTask?.cancel()
+        lookTask?.cancel()
+        runTask?.cancel()
+        for (id, run) in actionRuns where Self.canStop(run) {
+            actionRuns[id]?.stop(.paused(why))
+        }
+    }
+
+    /// Continue on the status line: rule C. Looking takes a new screenshot and asks again.
+    func continueRun() {
+        guard let current = loop, case .paused = current.phase else { return }
+        loop?.resume(lookBlocker: lookBlocker)
+        guard loop?.phase == .looking else { return }
+        onReleaseKeyboard()
+        lookAgain()
+    }
+
+    private func runBatch(_ plan: ActionPlan, in messageID: UUID, replacing: String?) {
         var run = ActionRun(plan: plan, replacing: replacing)
         runWatch = runWatch ?? Stopwatch("action-run")
         let postsInput = plan.steps.contains { if case .click = $0 { true } else { false } }
@@ -233,7 +291,7 @@ final class ChatViewModel {
             return
         }
         actionRuns[messageID] = run
-        runChunk(Batch(messageID: messageID, plan: plan, look: look), from: 0, on: targets)
+        runChunk(Batch(messageID: messageID, plan: plan), from: 0, on: targets)
     }
 
     /// Approve on the ask row: runs the chunk again from the step Wield asked about.
@@ -243,6 +301,7 @@ final class ChatViewModel {
         waitingBatch = nil
         actionRuns[messageID]?.approve()
         loop?.approved()
+        onReleaseKeyboard()
         runChunk(batch, from: step, on: capture?.targets, after: Self.approveSettle)
     }
 
@@ -262,8 +321,9 @@ final class ChatViewModel {
             if wait > .zero { try? await Task.sleep(for: wait) }
             let end = await reader.run(
                 allowed, from: first, on: targets, appName: appName,
-                gate: { [weak self] index, step, target, _ in
-                    self?.gate(messageID, index: index, step: step, target: target) ?? .halt(.ask(reason: "", target: nil))
+                gate: { [weak self] index, step, target, point in
+                    self?.gate(messageID, index: index, step: step, target: target, point: point)
+                        ?? .halt(.ask(reason: "", target: nil))
                 },
                 report: { [weak self] index, target, result in
                     self?.report(messageID, index: index, target: target, result: result)
@@ -286,14 +346,21 @@ final class ChatViewModel {
     /// Moves the loop on from a chunk's end: an ask waits for Approve or Stop, anything else
     /// is rule B.
     private func chunkEnded(_ run: ActionRun, batch: Batch, finishesTask: Bool) {
-        if case .waiting = run.phase {
+        switch run.phase {
+        case .waiting:
             waitingBatch = batch
             loop?.asked()
             return
+        case let .stopped(.paused(why)):
+            // A pause from the user is already in the loop. A Wield window over the point is not.
+            loop?.pause(why)
+            return
+        default:
+            break
         }
         let failure = run.states.lazy.compactMap { if case let .failed(reason) = $0 { reason } else { nil } }.first
         loop?.batchEnded(finishesTask: finishesTask, failure: failure, lookBlocker: lookBlocker)
-        if loop?.phase == .looking { batch.look() }
+        if loop?.phase == .looking { lookAgain() }
     }
 
     /// Why Wield cannot look after a batch, or nil when it can.
@@ -304,7 +371,7 @@ final class ChatViewModel {
     }
 
     /// Waits for the screen to settle, takes a screenshot of the whole display, and asks again.
-    private func lookAgain(through connection: any Connection, sendsPictures: Bool) {
+    private func lookAgain() {
         loopTurnWatch = Stopwatch("loop-turn")
         lookTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
@@ -326,27 +393,34 @@ final class ChatViewModel {
             loopTurns += 1
             let context = capture?.context
             let turn = beginReply()
-            streamTask = Task { await streamReply(turn, through: connection, sendsPictures: sendsPictures, context: context) }
+            streamTask = Task { await streamReply(turn, context: context) }
         }
     }
 
-    /// Holds the run Esc hotkey while the loop holds Esc. At the loop end the panel takes the
-    /// keyboard, and one line per task goes to the log.
+    /// Holds the run Esc hotkey while the loop holds Esc, and watches input while the loop
+    /// watches it. At the loop end the panel takes the keyboard, and one line per task goes to
+    /// the log.
     private func loopChanged(from old: TaskLoop?) {
         if loop?.holdsEsc == true { takeRunEscape() } else { releaseRunEscape() }
+        if let loop {
+            if loop.watchesInput { watcher.start { [weak self] in self?.userInput($0) } } else { watcher.stop() }
+        } else {
+            watcher.stop()
+        }
         guard let loop, case let .ended(end) = loop.phase else { return }
         if let old, case .ended = old.phase { return }
         onTakeKeyboard()
+        let wasPaused = if let old, case .paused = old.phase { true } else { false }
         let outcome = switch end {
         case .done: "done"
         case .stepLimit: "stepLimit"
-        case .stopped: "stopped"
+        case .stopped: wasPaused ? "paused" : "stopped"
         case .failed: "failed"
         case .cannotLook: "cannotLook"
         }
         Log.app.notice("""
             act-loop turns=\(self.loopTurns, privacy: .public) steps=\(loop.stepsTaken, privacy: .public) \
-            outcome=\(outcome, privacy: .public)
+            outcome=\(outcome, privacy: .public) heldInput=\(self.loopStartedPaused ? "yes" : "no", privacy: .public)
             """)
     }
 
@@ -403,8 +477,12 @@ final class ChatViewModel {
     }
 
     /// Wield's own reading of the target decides whether the step runs, asks, or is refused.
-    private func gate(_ messageID: UUID, index: Int, step: ActionStep, target: StepTarget?) -> ElementReader.Gate {
+    private func gate(
+        _ messageID: UUID, index: Int, step: ActionStep, target: StepTarget?, point: CGPoint?
+    ) -> ElementReader.Gate {
         guard let run = actionRuns[messageID] else { return .halt(.ask(reason: "", target: target)) }
+        // Wield never posts input onto its own windows.
+        if let point, Self.wieldWindowCovers(point) { return .halt(.pause(.wieldWindow)) }
         let approved = run.approval?.step == index
         if approved, run.approval?.target != target {
             return .fail(
@@ -421,6 +499,15 @@ final class ChatViewModel {
         case .ask where approved: return .go
         case let .ask(reason): return .halt(.ask(reason: reason, target: target))
         case let .refuse(reason, check): return .fail(reason: reason, check: check)
+        }
+    }
+
+    /// True when a visible Wield window that takes mouse events covers the top-left point.
+    private static func wieldWindowCovers(_ point: CGPoint) -> Bool {
+        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
+        return NSApp.windows.contains { window in
+            window.isVisible && !window.ignoresMouseEvents
+                && ScreenGeometry.flipped(window.frame, primaryScreenHeight: screenHeight).contains(point)
         }
     }
 

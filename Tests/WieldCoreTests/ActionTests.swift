@@ -358,6 +358,20 @@ import Testing
         limited.chunkEnded(halt: .limit)
         #expect(limited.phase == .stopped(.limit))
         #expect(limited.summary == "Stopped at the limit. Ran 2 of 3 steps.")
+
+        // Input from the user while a run starts pauses it before any step: "Paused. Ran 0 of 1 step."
+        var heldPause = ActionRun(plan: plan([.press(control: 1)]), replacing: nil)
+        heldPause.chunkEnded(halt: .pause(.pointer))
+        #expect(heldPause.phase == .stopped(.paused(.pointer)))
+        #expect(heldPause.summary == "Paused. Ran 0 of 1 step.")
+
+        // A pause during a run stops it after the step in flight: "Paused. Ran 1 of 2 steps."
+        var pausedMidRun = ActionRun(plan: plan([.press(control: 1), .press(control: 2)]), replacing: nil)
+        pausedMidRun.stop(.paused(.keyboard))
+        pausedMidRun.record(.done(via: .accessibility))
+        pausedMidRun.chunkEnded(halt: nil)
+        #expect(pausedMidRun.phase == .stopped(.paused(.keyboard)))
+        #expect(pausedMidRun.summary == "Paused. Ran 1 of 2 steps.")
     }
 
     // Slice 4
@@ -434,6 +448,13 @@ import Testing
         var blocked = ActionRun(plan: twoPresses, replacing: nil)
         blocked.block(reason: accessibilityOff)
         #expect(blocked.historyNote.contains("Wield ran 0 of 2 proposed steps"))
+
+        // Paused: the note says why.
+        var paused = ActionRun(plan: twoPresses, replacing: nil)
+        paused.stop(.paused(.pointer))
+        paused.record(.done(via: .accessibility))
+        paused.chunkEnded(halt: nil)
+        #expect(paused.historyNote == "(Wield ran 1 of 2 proposed steps, then the run paused because the user moved the pointer.)")
     }
 }
 

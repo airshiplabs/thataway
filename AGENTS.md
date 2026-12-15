@@ -167,4 +167,5 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   buys, or submits, or a step whose target it cannot read. An approval covers
   one step and the target Wield showed.
 - Only what Wield reads itself decides an ask. The model can add an ask and
-  cannot remove one.
+  cannot remove one. User input outside the panel pauses a run, Esc stops it,
+  and Wield never posts input onto its own windows.

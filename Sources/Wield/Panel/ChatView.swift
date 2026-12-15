@@ -15,7 +15,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header
             if !model.messages.isEmpty { transcript }
-            if let loop = model.loop { statusRow(loop.status) }
+            if let loop = model.loop { statusRow(loop) }
             if let errorText = model.errorText { errorRow(errorText) }
             inputBar
         }
@@ -114,14 +114,29 @@ struct ChatView: View {
         .frame(height: min(max(transcriptHeight, 24), Self.tallestTranscript))
     }
 
-    private func statusRow(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
+    /// The task's status, with Stop and Continue while it is paused.
+    private func statusRow(_ loop: TaskLoop) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(loop.status)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if case .paused = loop.phase {
+                Button("Stop", action: model.stop)
+                #if WIELD_TEST_HOOKS
+                    .recordsFrame(as: "status.Stop", in: ButtonFrameRecorder(model: model))
+                #endif
+                Button("Continue", action: model.continueRun)
+                    .buttonStyle(.borderedProminent)
+                #if WIELD_TEST_HOOKS
+                    .recordsFrame(as: "status.Continue", in: ButtonFrameRecorder(model: model))
+                #endif
+            }
+        }
+        .font(.system(size: 12))
+        .controlSize(.small)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
     }
 
     private func errorRow(_ text: String) -> some View {

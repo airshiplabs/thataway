@@ -73,6 +73,10 @@ Screen Recording, because it has no text.
    Screen Recording, or on a connection that sends no pictures, Wield stops
    after the first batch. A line under the chat says what Wield is doing and
    how many steps it took. Esc in any app stops the task.
+9. While Wield works, moving the pointer, clicking, scrolling, or pressing a
+   key outside the panel pauses the task before its next step. Continue takes
+   a new screenshot and asks the model again. Stop ends the task. Typing in
+   the panel does not pause it.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. A click on a button after
    Wield typed asks first, because that is how a form gets submitted.
@@ -127,8 +131,10 @@ graph TD
   The picture covers canvas content that has no accessibility text.
 - **A shell command as a connection type, not a plugin system.** Any agent
   CLI works with one line of setup.
-- **Carbon hotkeys, not an event tap.** An event tap sees every keystroke.
-  A hotkey sees only its own key combination.
+- **Carbon hotkeys, plus a global monitor only from a send until its run
+  ends, not an event tap.** An event tap sees every keystroke. A hotkey sees
+  only its own key combination. The monitor notes that input happened and
+  never reads which key.
 - **Actions as a tagged block of text, not tool calls.** The model ends its
   reply with one `<wield_actions>` JSON block. Every connection returns text,
   so API and command connections share one parser, and Wield hosts no tool
