@@ -1435,10 +1435,12 @@ def act_label_asks(run):
         run.ask(name, "Click this.")
         ask_then_stop(element, reason, shot)
 
-    # Typing at a point can change a form, so the click on Fixture Button after it asks.
+    # Typing at a point can change a form, so the click on Fixture Button in the next turn asks.
+    # That turn's screenshot shows the whole window, which the first one, of the title field
+    # alone, does not.
     clear_title(run)
     title, button = fixture_frame(run, "title"), fixture_frame(run, "button")
-    write_script(run, [{"reply": actions(type_center("Ann"), click_point(*center(button)))}], pointed_frame=title)
+    write_script(run, [{"reply": actions(type_center("Ann"))}, {"reply": actions(click_point(*center(button)))}], pointed_frame=title)
     pick_frame(run, name, title)
     run.ask(name, "Type Ann here, then click Fixture Button.")
     run.expect(
