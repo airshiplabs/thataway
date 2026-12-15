@@ -103,41 +103,61 @@ enum WebFields {
     }
 }
 
-/// What each fixture web page saw: the clicks and wheel events its document got. A page can
-/// learn from these what a model sees, so a check counts them.
+/// What each fixture web page saw: the clicks and wheel events its document got, and each
+/// scroll of the page. A page can learn from these what a model sees, so a check counts them.
 enum WebPages {
     static let names = ["one", "two"]
+    static let events = ["click", "wheel", "scroll"]
 
     static func counter(page: String) -> String {
         """
-        for (const kind of ["click", "wheel"]) {
-          document.addEventListener(kind, () =>
-            webkit.messageHandlers.\(WebFields.messageName).postMessage({page: "\(page)", event: kind}), true);
-        }
+        const post = (kind) => webkit.messageHandlers.\(WebFields.messageName).postMessage({page: "\(page)", event: kind});
+        for (const kind of ["click", "wheel"]) document.addEventListener(kind, () => post(kind), true);
+        window.addEventListener("scroll", () => post("scroll"));
         """
     }
 }
 
 /// A second web page with one button, at another address, so a check can show that approving
-/// one page does not approve another.
+/// one page does not approve another. Its content is taller than the view, and it draws a
+/// scroll bar that always shows, so a check can scroll at the page's own scroll bar. While the
+/// pointer is over Next, the page shows a Skip button in its place, as a page that swaps what
+/// is under the pointer when the pointer arrives.
 enum WebPageTwo {
     static let buttonTitle = "Next"
+    static let swappedTitle = "Skip"
     /// The button's frame inside the web view, in points.
     static let button = CGRect(x: 0, y: 8, width: 120, height: 32)
     static let size = CGSize(width: 512, height: 48)
+    static let scrollBarWidth: CGFloat = 15
+    /// The scroll bar's frame inside the web view, in points.
+    static var scrollBar: CGRect { CGRect(x: size.width - scrollBarWidth, y: 0, width: scrollBarWidth, height: size.height) }
     static let address = URL(string: "https://two.wield.test/next")!
 
     static var html: String {
-        """
-        <!doctype html>
-        <html><body style="margin:0;font:13px -apple-system,sans-serif;background:#fff;color:#000">
-        <button style="position:absolute;box-sizing:border-box;left:\(Int(button.minX))px;top:\(Int(button.minY))px;\
-        width:\(Int(button.width))px;height:\(Int(button.height))px">\(buttonTitle)</button>
-        <script>
-        \(WebPages.counter(page: "two"))
-        </script>
-        </body></html>
-        """
+        let place = """
+            position:fixed;box-sizing:border-box;left:\(Int(button.minX))px;top:\(Int(button.minY))px;\
+            width:\(Int(button.width))px;height:\(Int(button.height))px
+            """
+        return """
+            <!doctype html>
+            <html><head><style>
+            ::-webkit-scrollbar { width: \(Int(scrollBarWidth))px; background: #ddd }
+            ::-webkit-scrollbar-thumb { background: #888 }
+            </style></head>
+            <body style="margin:0;font:13px -apple-system,sans-serif;background:#fff;color:#000">
+            <button id="next" style="\(place)">\(buttonTitle)</button>
+            <button id="skip" style="\(place);display:none">\(swappedTitle)</button>
+            <div style="height:\(Int(size.height) * 8)px"></div>
+            <script>
+            \(WebPages.counter(page: "two"))
+            const next = document.getElementById("next"), skip = document.getElementById("skip");
+            next.addEventListener("mouseenter", () => { next.style.display = "none"; skip.style.display = "block"; });
+            skip.addEventListener("mouseleave", () => { skip.style.display = "none"; next.style.display = "block"; });
+            skip.addEventListener("click", () => post("skip"));
+            </script>
+            </body></html>
+            """
     }
 }
 
@@ -185,8 +205,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     private var webViewTwo: WKWebView!
     /// Each web field's text, as its page reports it on every input event.
     private var webValues = ["search": "", "comment": ""]
-    /// The clicks and wheel events each web page's document got.
-    private var webEvents = Dictionary(uniqueKeysWithValues: WebPages.names.map { ($0, ["click": 0, "wheel": 0]) })
+    /// The clicks, wheel events, and scrolls each web page got, and the clicks on page two's Skip.
+    private var webEvents = Dictionary(uniqueKeysWithValues: WebPages.names.map { page in
+        (page, Dictionary(uniqueKeysWithValues: (WebPages.events + (page == "two" ? ["skip"] : [])).map { ($0, 0) }))
+    })
     private var timesResignedActive = 0
     /// Clicks each button got, so a check can tell a click Wield posted from none.
     private var clicks = ["button": 0, "send": 0, "underCover": 0, "cover": 0, "pointerOnly": 0]
@@ -391,6 +413,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             "webComment": webElement(WebFields.frames["comment"]!, text: webValues["comment"] ?? ""),
             "webNext": element(WebPageTwo.button.offsetBy(dx: screenFrame(of: webViewTwo).minX, dy: screenFrame(of: webViewTwo).minY),
                                text: WebPageTwo.buttonTitle),
+            "webTwoScrollBar": element(
+                WebPageTwo.scrollBar.offsetBy(dx: screenFrame(of: webViewTwo).minX, dy: screenFrame(of: webViewTwo).minY), text: ""
+            ),
             "webEvents": webEvents,
         ]
         if let cover {
