@@ -143,7 +143,6 @@ public enum StepRisk {
             return .refuse(reason: "That key is a Wield shortcut, so Wield did not press it.", check: "wield-hotkey")
         }
         if case let .typeAt(_, point) = step, let refusal = typeAtRefusal(at: point, target: target) { return refusal }
-        if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
         let asks = [
             otherAppTextAsk(for: step, target: target, pointedPID: pointedPID),
             notShownAsk(for: step, target: target, pointedPID: pointedPID),
@@ -151,14 +150,18 @@ public enum StepRisk {
             placeAsk(for: step, target: target, approvedWebFields: approvedWebFields, approvedPages: approvedPages),
         ].compactMap { $0 }
         // Only the last rule's asks grant, so an ask that grants is Wield's one reason, and
-        // Approve never covers a reason the card did not show.
-        guard let first = asks.first else { return .run }
-        return shown(first)
+        // Approve never covers a reason the card did not show. A model mark always asks and
+        // grants nothing, and Wield's own reason, when it has one, says what the step does.
+        guard let first = asks.first else { return markedByModel ? .ask(reason: markedReason) : .run }
+        return shown(first, granting: !markedByModel)
     }
 
+    static let markedReason = "The model says this step sends, deletes, buys, or submits."
+
     /// The ask as the card shows it: with the sentence that says what Approve covers.
-    private static func shown(_ ask: Ask) -> Verdict {
+    private static func shown(_ ask: Ask, granting: Bool) -> Verdict {
         guard let grant = ask.grant else { return .ask(reason: ask.reason) }
+        guard granting else { return .ask(reason: "\(ask.reason) \(onlyThisStep)") }
         return .ask(reason: "\(ask.reason) \(grant.sentence)", grants: grant)
     }
 

@@ -37,7 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sent, and asks first before a step that sends, deletes, buys, or submits,
   or a step at something it cannot read, such as typing when it cannot read
   what has the keyboard. Text on the screen cannot remove
-  an ask.
+  an ask. When the model marks a step that Wield asks about for its own
+  reason, the ask shows Wield's reason, and Approve covers only that step.
 - After each batch of steps, Wield looks at the screen again and asks
   the model for the next steps, until the task is done. A status line shows
   what Wield is doing, Esc in any app stops the task, and a task stops at

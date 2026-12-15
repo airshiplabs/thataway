@@ -467,6 +467,27 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("a press on the button Next Wield read outside a web area runs", .press(control: 1), at: next, gives: .verdict(.run)),
     ]
 
+    /// A mark from the model always asks and never grants. When Wield has its own reason, the
+    /// card shows Wield's reason, which says what the step does.
+    static let modelMarkRows: [RiskRow] = [
+        RiskRow("a click the model marked on the button Send shows Wield's reason", click, at: control(.button, "Send"), marked: true,
+                gives: .verdict(.ask(reason: "The button \"Send\" can send or submit something."))),
+        RiskRow("a click the model marked in another app shows that the model did not see that app", click, at: next, marked: true,
+                pointed: 502, gives: .verdict(.ask(reason: notShownAsk("Mail")))),
+        RiskRow("a typeAt the model marked into an unapproved web field shows the field reason and grants no field", typeAt,
+                at: webSearch, marked: true, gives: webAskForThisStep("Q3 plan")),
+        RiskRow("a scroll the model marked where Wield cannot read the target shows Wield's reason", .scroll(at: point, lines: 5),
+                at: noElement, marked: true, gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("a tab the model marked on an approved page asks with the model's reason", .key(.tab, modifiers: []), at: webSearch,
+                marked: true, approvedPages: [pageOne],
+                gives: .verdict(.ask(reason: "The model says this step sends, deletes, buys, or submits."))),
+    ]
+
+    @Test(arguments: modelMarkRows)
+    func aModelMarkAlwaysAsksAndShowsWieldsOwnReasonFirst(_ row: RiskRow) {
+        theFirstMatchingRuleDecidesEachStep(row)
+    }
+
     @Test(arguments: positiveRuleRows)
     func aStepRunsWithNoAskOnlyAtATargetWieldReadAndPlaced(_ row: RiskRow) {
         theFirstMatchingRuleDecidesEachStep(row)
@@ -561,9 +582,11 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 gives: .verdict(.ask(reason: typedSinceButton))),
         RiskRow("on an approved page, a return key still asks as a key that can send", .key(.return, modifiers: []),
                 at: webSearch, approvedPages: [pageOne], gives: .asks(endingWith: keyAsk)),
-        RiskRow("on an unapproved page, a click the model marked asks with the model's reason and grants no page", click,
+        RiskRow("on an unapproved page, a click the model marked shows Wield's page reason and grants no page", click,
                 at: webKey(pageOne), marked: true,
-                gives: .verdict(.ask(reason: "The model says this step sends, deletes, buys, or submits."))),
+                gives: .verdict(.ask(
+                    reason: "The web page at mail.example.com can see each click, scroll, and key. Approve covers only this step."
+                ))),
         RiskRow("on an approved page, the first typeAt into a field still asks as a web field", typeAt, at: webSearch,
                 approvedPages: [pageOne], gives: webAsk("Q3 plan")),
         RiskRow("a click on a page with no host asks and grants that page", click, at: webKey("file:///Users/ana/page.html"),
