@@ -859,6 +859,7 @@ def drag_around(run, scenario, region):
         scenario, "the point-mode shortcut shows the overlay",
         lambda s: s["pointMode"]["active"], "overlay active", lambda s: s["pointMode"],
     )
+    hover_until_outlined(run, region["x"], region["y"])
     run.wield.drag(region["x"], region["y"], region["x"] + region["width"], region["y"] + region["height"])
     return run.expect(
         scenario, "dragging a rectangle opens the panel for the selected area",
