@@ -15,6 +15,7 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header
             if !model.messages.isEmpty { transcript }
+            if let loop = model.loop { statusRow(loop.status) }
             if let errorText = model.errorText { errorRow(errorText) }
             inputBar
         }
@@ -110,6 +111,16 @@ struct ChatView: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(height: min(max(transcriptHeight, 24), Self.tallestTranscript))
+    }
+
+    private func statusRow(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
     }
 
     private func errorRow(_ text: String) -> some View {

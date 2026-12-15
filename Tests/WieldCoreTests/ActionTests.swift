@@ -350,6 +350,14 @@ import Testing
         var blockedAfterAStep = started
         blockedAfterAStep.block(reason: accessibilityOff)
         #expect(blockedAfterAStep == started)
+
+        // The step limit cuts a run after 2 of 3 steps: "Stopped at the limit. Ran 2 of 3 steps."
+        var limited = ActionRun(plan: plan([.press(control: 1), .press(control: 2), .press(control: 3)]), replacing: nil)
+        limited.record(.done(via: .pointer))
+        limited.record(.done(via: .pointer))
+        limited.chunkEnded(halt: .limit)
+        #expect(limited.phase == .stopped(.limit))
+        #expect(limited.summary == "Stopped at the limit. Ran 2 of 3 steps.")
     }
 
     // Slice 4

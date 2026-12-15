@@ -28,6 +28,7 @@ final class ChatViewModel {
 
     @ObservationIgnored var onClose: () -> Void = {}
     @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onTakeKeyboard: () -> Void = {}
     @ObservationIgnored private let captureTask: Task<PointCapture?, Never>
     @ObservationIgnored private let reader: ElementReader
     @ObservationIgnored private var capture: PointCapture?
@@ -39,7 +40,7 @@ final class ChatViewModel {
     @ObservationIgnored private var runEscToken: HotKeyCenter.Token?
     /// The task the last user message started, once its reply had steps.
     private(set) var loop: TaskLoop? {
-        didSet { logLoopEnd(from: oldValue) }
+        didSet { loopChanged(from: oldValue) }
     }
     @ObservationIgnored private var lookTask: Task<Void, Never>?
     @ObservationIgnored private var loopTurns = 0
@@ -128,7 +129,6 @@ final class ChatViewModel {
         streamTask?.cancel()
         lookTask?.cancel()
         runTask?.cancel()
-        releaseRunEscape()
         loop?.stop()
         for (id, run) in actionRuns where Self.canStop(run) {
             stopWatch = stopWatch ?? Stopwatch("action-stop")
@@ -225,15 +225,13 @@ final class ChatViewModel {
             return
         }
         actionRuns[messageID] = run
-        do {
-            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
-        } catch {
-            Log.app.error("\(error.localizedDescription, privacy: .public)")
-        }
+        // A batch runs at most the steps the task has left. A cut batch ends with the limit.
+        let allowed = Array(plan.steps.prefix(loop?.stepsLeft ?? TaskLoop.stepLimit))
+        let cut = allowed.count < plan.steps.count
         let appName = actionAppName
         runTask = Task {
             let end = await reader.run(
-                plan.steps, from: 0, on: targets, appName: appName,
+                allowed, from: 0, on: targets, appName: appName,
                 gate: { [weak self] index, step, target, _ in
                     self?.gate(messageID, index: index, step: step, target: target) ?? .halt(.ask(reason: "", target: nil))
                 },
@@ -241,15 +239,15 @@ final class ChatViewModel {
                     self?.report(messageID, index: index, target: target, result: result)
                 }
             )
-            // No await between these calls: a new run must find the new targets and a free Esc
-            // once chunkEnded ends the acting phase.
+            // No await between these calls: a new run must find the new targets once
+            // chunkEnded ends the acting phase.
             capture?.targets = end.targets
             if let original = end.targets.edit?.original { capture?.context.text = original }
-            releaseRunEscape()
-            actionRuns[messageID]?.chunkEnded(halt: end.halt)
+            let failed = actionRuns[messageID]?.states.contains { if case .failed = $0 { true } else { false } } ?? false
+            actionRuns[messageID]?.chunkEnded(halt: end.halt ?? (cut && !failed ? .limit : nil))
             guard let ended = actionRuns[messageID] else { return }
             runChunkEnded(ended)
-            batchEnded(ended, finishesTask: plan.finishesTask, look: look)
+            batchEnded(ended, finishesTask: plan.finishesTask && !cut, look: look)
         }
     }
 
@@ -298,10 +296,13 @@ final class ChatViewModel {
         }
     }
 
-    /// One line per task, with no screen content.
-    private func logLoopEnd(from old: TaskLoop?) {
+    /// Holds the run Esc hotkey while the loop holds Esc. At the loop end the panel takes the
+    /// keyboard, and one line per task goes to the log.
+    private func loopChanged(from old: TaskLoop?) {
+        if loop?.holdsEsc == true { takeRunEscape() } else { releaseRunEscape() }
         guard let loop, case let .ended(end) = loop.phase else { return }
         if let old, case .ended = old.phase { return }
+        onTakeKeyboard()
         let outcome = switch end {
         case .done: "done"
         case .stepLimit: "stepLimit"
@@ -401,6 +402,15 @@ final class ChatViewModel {
         guard run.summary != nil else { return }
         runWatch?.stop()
         runWatch = nil
+    }
+
+    private func takeRunEscape() {
+        guard runEscToken == nil else { return }
+        do {
+            runEscToken = try HotKeyCenter.shared.register(.escape) { [weak self] in self?.stop() }
+        } catch {
+            Log.app.error("\(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func releaseRunEscape() {

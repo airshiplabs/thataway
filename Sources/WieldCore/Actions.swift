@@ -504,11 +504,14 @@ public struct ActionRun: Sendable, Equatable {
 
     public enum StopReason: Sendable, Equatable {
         case user
+        /// The task reached `TaskLoop.stepLimit` before this run's last step.
+        case limit
     }
 
     /// Why a chunk ended before its last step.
     public enum Halt: Sendable, Equatable {
         case ask(reason: String, target: StepTarget?)
+        case limit
     }
 
     // Placeholder so the acceptance tests build. Not implemented: nothing sets `approval`.
@@ -577,6 +580,8 @@ public struct ActionRun: Sendable, Equatable {
                 return
             }
             phase = .waiting(step: next, reason: reason, target: target)
+        case (.running, .limit?):
+            phase = .stopped(.limit)
         case (.running, nil):
             phase = .finished
         case let (.stopping(reason), _):
@@ -620,6 +625,8 @@ public struct ActionRun: Sendable, Equatable {
         case .stopped(.user):
             let stopped = "Stopped. Ran \(doneCount) of \(stepCount)."
             return firstFailure.map { "\(stopped) Step \($0.number) failed: \($0.reason)" } ?? stopped
+        case .stopped(.limit):
+            return "Stopped at the limit. Ran \(doneCount) of \(stepCount)."
         }
     }
 
@@ -632,6 +639,8 @@ public struct ActionRun: Sendable, Equatable {
             return firstFailure.map { "(\(ran). Step \($0.number) failed: \($0.reason))" } ?? "(\(ran).)"
         case .stopped(.user):
             return "(\(ran), then the user stopped the run.)"
+        case .stopped(.limit):
+            return "(\(ran), then Wield stopped at its limit of \(TaskLoop.stepLimit) steps.)"
         case let .blocked(reason):
             return "(\(ran). \(reason))"
         case .running, .stopping, .waiting:

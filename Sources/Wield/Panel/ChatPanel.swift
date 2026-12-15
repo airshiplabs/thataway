@@ -97,6 +97,7 @@ final class ChatPanelController {
         model.errorText = notice
         model.onClose = { [weak self] in self?.close() }
         model.onOpenSettings = onOpenSettings
+        model.onTakeKeyboard = { [weak self] in self?.takeKeyboard() }
 
         let panel = ChatPanel()
         panel.onCancel = { [weak self, weak model] in
@@ -151,6 +152,12 @@ final class ChatPanelController {
         model.beginInput()
     }
 
+    /// Makes the panel key so the user's next keys reach the draft. A non-activating panel
+    /// takes the keyboard without activating Wield, so this never calls `NSApp.activate`.
+    func takeKeyboard() {
+        panel?.makeKey()
+    }
+
     func close() {
         model?.stop()
         model?.endDictation()
@@ -197,7 +204,9 @@ extension ChatPanelController {
         result["chipSnippet"] = model.chip?.snippet
         result["error"] = model.errorText
         if let loop = model.loop {
-            var entry: [String: Any] = ["phase": Self.caseName(loop.phase), "stepsTaken": loop.stepsTaken]
+            var entry: [String: Any] = [
+                "phase": Self.caseName(loop.phase), "stepsTaken": loop.stepsTaken, "status": loop.status,
+            ]
             if case let .ended(end) = loop.phase { entry["end"] = Self.caseName(end) }
             result["loop"] = entry
         }

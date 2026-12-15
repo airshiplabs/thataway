@@ -26,10 +26,47 @@ public struct TaskLoop: Sendable, Equatable {
 
     public var stepsLeft: Int { max(0, Self.stepLimit - stepsTaken) }
 
-    // Placeholders so the acceptance tests build. Not implemented yet.
-    public var watchesInput: Bool { false }
-    public var holdsEsc: Bool { false }
-    public var status: String { "Not implemented." }
+    /// True while a step, a look, or a request can run, so input from the user pauses it.
+    public var watchesInput: Bool {
+        switch phase {
+        case .acting, .looking, .thinking: true
+        case .asking, .paused, .ended: false
+        }
+    }
+
+    /// True while Wield holds Esc in every app to stop the task. A paused task holds none.
+    public var holdsEsc: Bool {
+        switch phase {
+        case .acting, .asking, .looking, .thinking: true
+        case .paused, .ended: false
+        }
+    }
+
+    /// The line under the transcript.
+    public var status: String {
+        let took = "Wield took \(stepsTaken) \(stepsTaken == 1 ? "step" : "steps")"
+        switch phase {
+        case .acting: return "Working. \(took)."
+        case .asking: return "Waiting for you. \(took)."
+        case .looking: return "Looking at the screen. \(took)."
+        case .thinking: return "Thinking. \(took)."
+        case .paused(.pointer): return "Paused because you moved the pointer."
+        case .paused(.keyboard): return "Paused because you pressed a key."
+        case .paused(.wieldWindow): return "A Wield window covers the spot Wield needs. Move it, then click Continue."
+        case .paused(.wieldHasKeys): return "Paused because Wield's panel has keyboard focus and the next step types."
+        case .ended(.done): return "Done. \(took)."
+        case .ended(.stepLimit): return "Wield stopped at its limit of \(Self.stepLimit) steps."
+        case .ended(.stopped): return "Stopped. \(took)."
+        case let .ended(.failed(reason)): return "Failed after \(stepsTaken) \(stepsTaken == 1 ? "step" : "steps"): \(reason)"
+        case .ended(.cannotLook(.screenRecording)):
+            return "\(took). Turn on Screen Recording so Wield can look at the screen and go on."
+        case .ended(.cannotLook(.connection)):
+            return """
+                \(took). This connection does not send screenshots, so Wield cannot look at the screen and go on. \
+                Turn on "Model accepts images" for it in Settings if its model reads images.
+                """
+        }
+    }
 
     /// Counts a step that started, and keeps the typed-then-button flag.
     public mutating func stepTaken(_ step: ActionStep, target: StepTarget?) {

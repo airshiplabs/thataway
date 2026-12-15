@@ -69,7 +69,8 @@ Screen Recording, because it has no text.
    After each batch of steps, Wield takes a new screenshot of the whole screen
    and asks the model again, until the model replies with no steps. Without
    Screen Recording, or on a connection that sends no pictures, Wield stops
-   after the first batch.
+   after the first batch. A line under the chat says what Wield is doing and
+   how many steps it took. Esc in any app stops the task.
 8. Wield can also type at the cursor of a field, such as the reply box that a
    click opened. Typing adds text and replaces none. A click on a button after
    Wield typed asks first, because that is how a form gets submitted.
@@ -222,6 +223,7 @@ has not been measured yet.
   when another field there has the same label. Neither uses a control when
   the area has more controls than Wield lists. Point at the control you mean.
   A click at a point has none of these limits.
+- A task takes at most 20 steps. Wield then stops and says so.
 - Wield decides when to ask from English labels. A button labeled in another
   language gets no ask from its label.
 
