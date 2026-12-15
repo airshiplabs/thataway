@@ -1290,9 +1290,10 @@ final class ElementReader: @unchecked Sendable {
         return sources.compactMap { $0 }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    /// The one label rule for the scan and for the check before a control step. A control that
-    /// takes text never gets a label from its value or child text, because a type changes both.
-    /// A failed read of the child text gives no label.
+    /// The scan's label rule, which `controlLabels` also follows for its first label, so the
+    /// check before a control step compares the same label. A control that takes text never
+    /// gets a label from its value or child text, because a type changes both. A failed read of
+    /// the child text gives no label.
     private func controlLabel(of element: AXUIElement, kind: PointControl.Kind, fields: NodeFields) -> String? {
         let own = (kind.takesText
             ? [fields.title, fields.description, fields.placeholder]
@@ -1530,7 +1531,8 @@ final class ElementReader: @unchecked Sendable {
         guard let labels = controlLabels(of: element, kind: kind, fields: fields) else { throw unread }
         guard fields.role == control.role else { throw changed("role") }
         guard fields.subrole != kAXSecureTextFieldSubrole else { throw changed("subrole") }
-        guard controlLabel(of: element, kind: kind, fields: fields) == control.fullLabel else { throw changed("label") }
+        // The first label source is the scan's label, so one read of the child text serves both.
+        guard labels.first == control.fullLabel else { throw changed("label") }
         if let judged, labels != judged { throw changed("label") }
         return (fields, labels)
     }
