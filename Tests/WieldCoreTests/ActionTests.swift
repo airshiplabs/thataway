@@ -101,12 +101,12 @@ import Testing
             try ActionReply.plan(in: fix, scope: .element(text: .tooLong, controls: [], listCut: false), picture: nil).steps
         }
 
-        // Scope .unavailable and a nil scope give cannotAct.
-        let dragged = "a dragged area has no element that Wield can act on. Tell the user to point at the element instead"
-        let unavailable = #expect(throws: ActionReplyError.cannotAct(reason: dragged)) {
+        // Scope .unavailable gives elementStepUnavailable. A nil scope gives cannotAct.
+        let dragged = "a dragged area holds no single element"
+        let unavailable = #expect(throws: ActionReplyError.elementStepUnavailable(reason: dragged)) {
             try ActionReply.plan(in: fix, scope: .unavailable(reason: dragged), picture: nil).steps
         }
-        #expect(unavailable?.errorDescription == "Wield cannot act here: \(dragged).")
+        #expect(unavailable?.errorDescription == "Wield cannot use replace, press, or type with a control here: \(dragged).")
         let noContext = #expect(throws: ActionReplyError.self) {
             try ActionReply.plan(in: fix, scope: nil, picture: nil).steps
         }

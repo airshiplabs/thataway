@@ -130,7 +130,7 @@ public enum PromptComposer {
     private static func scopeLine(_ scope: ActionScope, hasText: Bool) -> String {
         switch scope {
         case let .unavailable(reason):
-            "Wield cannot act here: \(reason)."
+            "Wield cannot use replace, press, or type with a control here: \(reason)."
         case .element(text: .replaceable, _, _):
             hasText
                 ? "The text in <pointed_content> is editable. A replace swaps all of it."

@@ -62,7 +62,8 @@ Screen Recording, because it has no text.
    Wield runs the steps at once. A card lists each step, the exact new text,
    and how each step went.
 7. To click something, point at it or at an area that holds it and say what
-   to click, such as "click Reply". Wield clicks at a point in the screenshot
+   to click, such as "click Reply". A dragged rectangle works too, as long as
+   Screen Recording is on. Wield clicks at a point in the screenshot
    it sent, and the card names what it read there. Before a step that sends,
    deletes, buys, or submits, or a click on something Wield cannot read, the
    card asks first. Stop drops that step.

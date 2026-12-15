@@ -251,7 +251,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     struct RunEnd: Sendable {
-        var targets: ActionTargets
+        var targets: ActionTargets?
         var halt: ActionRun.Halt?
     }
 
@@ -263,7 +263,7 @@ final class ElementReader: @unchecked Sendable {
     func run(
         _ steps: [ActionStep],
         from first: Int,
-        on targets: ActionTargets,
+        on targets: ActionTargets?,
         appName: String,
         gate: @escaping @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate,
         report: @escaping @MainActor @Sendable (Int, StepTarget?, StepResult) -> Void
@@ -317,17 +317,21 @@ final class ElementReader: @unchecked Sendable {
             let outcome: StepOutcome
             switch step {
             case let .replace(text):
-                outcome = await onQueue { [targets = end.targets] in self.replace(with: text, edit: targets.edit, appName: appName) }
+                outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
+                    self.replace(with: text, edit: targets.edit, appName: appName)
+                }
             case let .press(id):
-                outcome = await onQueue { [targets = end.targets] in self.press(id, targets: targets, appName: appName) }
+                outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
+                    self.press(id, targets: targets, appName: appName)
+                }
                 focusBeforePress = outcome.focusBeforePress
             case let .type(text, id?):
-                outcome = await onQueue { [targets = end.targets] in
+                outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
                     self.type(text, intoControl: id, targets: targets, appName: appName)
                 }
             case let .type(text, nil):
-                if previousWasPress {
-                    switch await waitForNewField(after: focusBeforePress, targets: end.targets) {
+                if previousWasPress, let targets = end.targets {
+                    switch await waitForNewField(after: focusBeforePress, targets: targets) {
                     case .found:
                         break
                     case .cancelled:
@@ -346,7 +350,9 @@ final class ElementReader: @unchecked Sendable {
                         break steps
                     }
                 }
-                outcome = await onQueue { [targets = end.targets] in self.typeAtFocus(text, targets: targets, appName: appName) }
+                outcome = await onQueue(with: end.targets, kind: step.logName) { targets in
+                    self.typeAtFocus(text, targets: targets, appName: appName)
+                }
             case let .click(point):
                 outcome = await Self.click(at: point)
             case .look:
@@ -357,7 +363,7 @@ final class ElementReader: @unchecked Sendable {
                 preconditionFailure("not implemented")
             }
             previousWasPress = if case .press = step { true } else { false }
-            if let moved = outcome.movedEdit { end.targets.edit = moved }
+            if let moved = outcome.movedEdit { end.targets?.edit = moved }
             notes.append(outcome.note)
             await report(index, target, outcome.result)
             if case .failed = outcome.result { break }
@@ -374,6 +380,17 @@ final class ElementReader: @unchecked Sendable {
         return end
     }
 
+    /// Runs an Accessibility step on the reader queue. A dragged region has no targets, and the
+    /// parser refuses an Accessibility step there, so a nil fails the step as a missing control.
+    private func onQueue(
+        with targets: ActionTargets?, kind: String, _ body: @escaping @Sendable (ActionTargets) -> StepOutcome
+    ) async -> StepOutcome {
+        guard let targets else {
+            return StepOutcome(result: .failed(reason: Self.noSuchControl), note: StepNote(kind: kind, check: "no-control-target"))
+        }
+        return await onQueue { body(targets) }
+    }
+
     private static func click(at point: CGPoint) async -> StepOutcome {
         var note = StepNote(kind: "click")
         do throws(InputPoster.Failure) {
@@ -387,7 +404,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     /// Reads what a step will act on, right before the gate.
-    private func readTarget(of step: ActionStep, targets: ActionTargets, appName: String) async -> TargetRead {
+    private func readTarget(of step: ActionStep, targets: ActionTargets?, appName: String) async -> TargetRead {
         await onQueue {
             let watch = Stopwatch("target-read", quiet: true)
             defer { watch.stop() }
@@ -395,8 +412,10 @@ final class ElementReader: @unchecked Sendable {
             case .replace:
                 return .target(nil)
             case let .press(id), let .type(_, id?):
+                guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return self.controlTarget(id, targets: targets, appName: appName)
             case .type(_, nil):
+                guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return .target(self.focusTarget(of: targets.pid))
             case let .click(point):
                 return .target(self.target(at: point))

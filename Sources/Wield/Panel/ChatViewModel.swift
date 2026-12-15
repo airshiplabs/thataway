@@ -214,10 +214,8 @@ final class ChatViewModel {
         var run = ActionRun(plan: plan, replacing: replacing)
         runWatch = runWatch ?? Stopwatch("action-run")
         let postsInput = plan.steps.contains { if case .click = $0 { true } else { false } }
-        guard
-            Permissions.accessibilityGranted, !postsInput || Permissions.inputPostingGranted,
-            let targets = capture?.targets
-        else {
+        let targets = capture?.targets
+        guard Permissions.accessibilityGranted, !postsInput || Permissions.inputPostingGranted else {
             run.block(reason: Permissions.accessibilityNeededToAct)
             actionRuns[messageID] = run
             loop?.fail(Permissions.accessibilityNeededToAct)
@@ -241,8 +239,10 @@ final class ChatViewModel {
             )
             // No await between these calls: a new run must find the new targets once
             // chunkEnded ends the acting phase.
-            capture?.targets = end.targets
-            if let original = end.targets.edit?.original { capture?.context.text = original }
+            if let updated = end.targets {
+                capture?.targets = updated
+                if let original = updated.edit?.original { capture?.context.text = original }
+            }
             let failed = actionRuns[messageID]?.states.contains { if case .failed = $0 { true } else { false } } ?? false
             actionRuns[messageID]?.chunkEnded(halt: end.halt ?? (cut && !failed ? .limit : nil))
             guard let ended = actionRuns[messageID] else { return }

@@ -102,8 +102,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 notice = "Screen Recording is off, so Wield cannot see this area. Turn it on in Settings."
             }
             let reason = Permissions.accessibilityGranted
-                ? "a dragged area has no element that Wield can act on. Tell the user to point at the element instead"
-                : "the Accessibility permission is off. Tell the user to turn it on in Wield Settings, then point at the element again"
+                ? "a dragged area holds no single element"
+                : "the Accessibility permission is off. Tell the user to turn it on in Wield Settings, then ask again"
             captureTask = Task {
                 let context = PointContext(
                     appName: appName,

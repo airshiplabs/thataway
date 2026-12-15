@@ -200,11 +200,11 @@ public enum ActionReply {
             throw ActionReplyError.malformed("done must be the last step")
         }
         guard !entries.isEmpty else { return finished }
-        guard let scope, case let .element(text, controls, listCut) = scope else {
-            if case let .unavailable(reason) = scope { throw ActionReplyError.cannotAct(reason: reason) }
-            throw ActionReplyError.cannotAct(reason: noContextReason)
-        }
+        guard let scope else { throw ActionReplyError.cannotAct(reason: noContextReason) }
         guard entries.count <= stepLimit else { throw ActionReplyError.tooManySteps }
+        // A dragged region has no element, so only coordinate steps and look can run there.
+        let element: (text: EditableText, controls: [PointControl], listCut: Bool)? =
+            if case let .element(text, controls, listCut) = scope { (text, controls, listCut) } else { nil }
 
         var steps: [ActionStep] = []
         var marked: Set<Int> = []
@@ -214,6 +214,11 @@ public enum ActionReply {
                 throw ActionReplyError.malformed("step \(number) has no action")
             }
             if try isMarked(entry, step: number) { marked.insert(index) }
+            if case let .unavailable(reason) = scope, ["replace", "press", "type"].contains(action) {
+                throw ActionReplyError.elementStepUnavailable(reason: reason)
+            }
+            // Under a region the element steps threw above, so they never read these values.
+            let (text, controls, listCut) = element ?? (.readOnly, [], false)
             switch action {
             case "replace":
                 let newText = try stepText(of: entry, step: number).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -362,10 +367,10 @@ public enum ActionReplyError: LocalizedError, Equatable {
     case cannotAct(reason: String)
     case noPicture
     case outsidePicture(step: Int)
+    case elementStepUnavailable(reason: String)
     // Placeholders so the acceptance tests build. Nothing throws these yet.
     case unknownKey(String)
     case typedTextTooLong(step: Int)
-    case elementStepUnavailable(reason: String)
 
     public var errorDescription: String? {
         switch self {
@@ -405,7 +410,9 @@ public enum ActionReplyError: LocalizedError, Equatable {
             "Wield has no screenshot to place this step on. Screen Recording must be on, and the connection must accept images."
         case let .outsidePicture(step):
             "Step \(step) points outside the screenshot."
-        case .unknownKey, .typedTextTooLong, .elementStepUnavailable:
+        case let .elementStepUnavailable(reason):
+            "Wield cannot use replace, press, or type with a control here: \(reason)."
+        case .unknownKey, .typedTextTooLong:
             "Not implemented."
         }
     }
