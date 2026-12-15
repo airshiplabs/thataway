@@ -96,6 +96,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A key, a click, or a scroll no longer posts after a Stop or a pause that
   came while Wield got ready to post it, such as during its last check of
   the field that has the keyboard.
+- A key or typed character no longer goes to an app that came to the front
+  after Wield read the app it meant to type into. The step fails instead.
 - A pause that came right after a step failed no longer hides the failure.
   The task ends, and the card says why the step failed.
 - An edit in a field of more than 4,000 characters no longer fails as

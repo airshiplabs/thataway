@@ -213,7 +213,10 @@ graph TD
   already down still posts.
 - A key step goes to the app in front, which holds the keyboard. Wield never
   presses one of its own shortcuts, and asks first before Return, Delete,
-  Forward Delete, Space, or a key with Command, Option, or Control.
+  Forward Delete, Space, or a key with Command, Option, or Control. Right
+  before each key and each typed character posts, Wield checks that the app
+  in front is still the app it read. When another app came to the front, the
+  step fails.
 - A step runs with no ask only at a target Wield read: an element outside any
   web area, or on a page or in a field you approved in the task. `StepTarget`
   holds `unread` when Wield found no element, could not read its frame, or

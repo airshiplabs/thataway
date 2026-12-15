@@ -454,7 +454,7 @@ final class ElementReader: @unchecked Sendable {
                 }
                 switch await waitForFieldFocus(at: point, in: target.appPID) {
                 case .found:
-                    outcome = await Self.type(text)
+                    outcome = await Self.type(text, into: target.appPID)
                 case .cancelled:
                     outcome = Self.typingStopped(.cancelled, typed: 0, of: text.count)
                 case .wieldHasKeys:
@@ -470,13 +470,19 @@ final class ElementReader: @unchecked Sendable {
                 }
             case let .key(key, modifiers):
                 var note = StepNote(kind: "key")
-                if let focus, await !onQueue({ self.focusHeld(focus) }) {
+                // keyboardTarget reads the focus for every key step that reaches here.
+                guard let focus else {
+                    note.check = "no-key-app"
+                    outcome = StepOutcome(result: .failed(reason: Self.noKeyApp), note: note)
+                    break
+                }
+                if await !onQueue({ self.focusHeld(focus) }) {
                     note.check = "focus-changed"
                     outcome = StepOutcome(result: .failed(reason: Self.focusChanged), note: note)
                     break
                 }
                 do throws(InputPoster.Failure) {
-                    switch try await InputPoster.press(key, modifiers: modifiers) {
+                    switch try await InputPoster.press(key, modifiers: modifiers, into: focus.pid) {
                     case nil:
                         break
                     case .wieldHasKeys:
@@ -655,10 +661,10 @@ final class ElementReader: @unchecked Sendable {
         return .failure(covered)
     }
 
-    private static func type(_ text: String) async -> StepOutcome {
+    private static func type(_ text: String, into app: pid_t) async -> StepOutcome {
         var note = StepNote(kind: "typeAt")
         do throws(InputPoster.Failure) {
-            let (typed, stop) = try await InputPoster.type(text)
+            let (typed, stop) = try await InputPoster.type(text, into: app)
             if let stop { return typingStopped(stop, typed: typed, of: text.count) }
             note.via = .keyboard
             return StepOutcome(result: .done(via: .keyboard), note: note)
@@ -1042,12 +1048,13 @@ final class ElementReader: @unchecked Sendable {
         return Task.isCancelled ? .cancelled : .timedOut
     }
 
+    private static let noKeyApp = "Wield cannot tell which app has the keyboard, so Wield did not press the key."
+
     /// A key step's target: the focused element of the app that gets key events. With Wield
     /// holding the keyboard the run pauses, and with no app the step fails before the gate.
     private func keyboardTarget() async -> TargetRead {
         guard let pid = await keyboardApp() else {
-            let reason = "Wield cannot tell which app has the keyboard, so Wield did not press the key."
-            return .failed(StepFailure(reason, check: "no-key-app"))
+            return .failed(StepFailure(Self.noKeyApp, check: "no-key-app"))
         }
         if pid == ownPID { return .wieldHasKeys }
         return await onQueue { self.focusRead(of: pid) }

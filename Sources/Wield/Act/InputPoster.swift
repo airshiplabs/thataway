@@ -68,14 +68,40 @@ enum InputPoster {
         case wieldHasKeys
     }
 
-    /// Types the text one character per key event pair, as a keyboard would, with key code 0
-    /// and the character as the event's string. Before each character it checks for a Wield
-    /// key window, then for a cancel with no wait between that check and the key events, and
-    /// stops there.
-    static func type(_ text: String) async throws(Failure) -> (typed: Int, stop: Stop?) {
+    /// Who gets the next key event: Wield, `app`, or another app.
+    private enum KeyRecipient {
+        case wield
+        case app
+        case other
+    }
+
+    /// Reads, on the main actor, which app gets key events: Wield while one of its windows is
+    /// key, else the frontmost app.
+    private static func keyRecipient(_ app: pid_t) async -> KeyRecipient {
+        await MainActor.run {
+            if NSApp.windows.contains(where: \.isKeyWindow) { return .wield }
+            return NSWorkspace.shared.frontmostApplication?.processIdentifier == app ? .app : .other
+        }
+    }
+
+    private static func keyAppChanged(_ what: String) -> Failure {
+        Failure(
+            reason: "Another app came to the front, so Wield did not \(what). Point at the app again.", check: "key-app-changed"
+        )
+    }
+
+    /// Types the text into `app` one character per key event pair, as a keyboard would, with
+    /// key code 0 and the character as the event's string. Before each character it reads who
+    /// gets key events, then checks for a cancel with no wait between that check and the key
+    /// events. It stops at a Wield key window or a cancel, and fails when another app gets keys.
+    static func type(_ text: String, into app: pid_t) async throws(Failure) -> (typed: Int, stop: Stop?) {
         var typed = 0
         for character in text {
-            if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return (typed, .wieldHasKeys) }
+            switch await keyRecipient(app) {
+            case .wield: return (typed, .wieldHasKeys)
+            case .other: throw keyAppChanged("type the rest after \(typed) of \(text.count) characters")
+            case .app: break
+            }
             if Task.isCancelled { return (typed, .cancelled) }
             let units = Array(String(character).utf16)
             for keyDown in [true, false] {
@@ -93,11 +119,16 @@ enum InputPoster {
         return (typed, nil)
     }
 
-    /// Presses one key with its modifiers held. It reads Wield's key windows once before key
-    /// down, and posts nothing when one holds the keyboard. It then checks for a cancel with no
-    /// wait before key down. Once key down posts, key up posts too.
-    static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) async throws(Failure) -> Stop? {
-        if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return .wieldHasKeys }
+    /// Presses one key into `app` with its modifiers held. It reads who gets key events once
+    /// before key down, and posts nothing when a Wield window holds the keyboard or another app
+    /// gets keys. It then checks for a cancel with no wait before key down. Once key down
+    /// posts, key up posts too.
+    static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>, into app: pid_t) async throws(Failure) -> Stop? {
+        switch await keyRecipient(app) {
+        case .wield: return .wieldHasKeys
+        case .other: throw keyAppChanged("press the key")
+        case .app: break
+        }
         #if WIELD_TEST_HOOKS
         await waitForKeyPostDelay()
         #endif
