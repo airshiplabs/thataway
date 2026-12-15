@@ -155,7 +155,22 @@ final class ChatPanelController {
         self.model = model
         panel.orderFrontRegardless()
         panel.makeKey()
+        focusDraft(in: hosting, of: panel)
         model.beginInput()
+    }
+
+    /// Gives the draft field the keyboard before `show` returns. A SwiftUI focus request lands
+    /// only after the field is in the panel, which can be after the user's first keys, and the
+    /// panel drops keys that reach it with no text field focused.
+    private func focusDraft(in hosting: NSView, of panel: NSPanel) {
+        hosting.layoutSubtreeIfNeeded()
+        let focused = Self.firstEditableField(in: hosting).map { panel.makeFirstResponder($0) } ?? false
+        if !focused { Log.app.error("the chat panel's draft field did not take the keyboard") }
+    }
+
+    private static func firstEditableField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view.subviews.lazy.compactMap { firstEditableField(in: $0) }.first
     }
 
     /// Makes the panel key so the user's next keys reach the draft. A non-activating panel
