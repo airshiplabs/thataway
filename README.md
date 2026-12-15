@@ -341,6 +341,12 @@ has not been measured yet.
   front, not that the same field has the keyboard. When the field loses the
   keyboard partway through, the rest of the text goes to whatever has the
   keyboard in that app.
+- Typing into an ordinary field of an app, outside a web page, does not ask.
+  In a document shared with other people, such as a shared note, they can
+  see what Wield types.
+- A click into a window that is behind another window of the same app only
+  brings that window forward. A typing step there then stops with an error,
+  because the field did not get the keyboard.
 - A dragged rectangle shows only the app whose window is at its centre. Parts
   of other apps inside it are left out, and a rectangle with no app window at
   its centre sends no picture.
