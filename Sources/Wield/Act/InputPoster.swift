@@ -106,17 +106,13 @@ enum InputPoster {
             case .other: throw keyAppChanged("type the rest after \(typed) of \(text.count) characters")
             case .app: break
             }
-            if Task.isCancelled { return (typed, .cancelled) }
             let units = Array(String(character).utf16)
-            for keyDown in [true, false] {
-                guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown) else {
-                    throw Failure(reason: "macOS did not create the input event.", check: "no-event")
-                }
-                event.flags = []
-                event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-                event.setIntegerValueField(.eventSourceUserData, value: marker)
-                event.post(tap: .cghidEventTap)
-            }
+            let down = try keyEvent(0, down: true, flags: [])
+            let up = try keyEvent(0, down: false, flags: [])
+            for event in [down, up] { event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units) }
+            if Task.isCancelled { return (typed, .cancelled) }
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
             typed += 1
             try? await Task.sleep(for: gap)
         }
@@ -135,10 +131,6 @@ enum InputPoster {
         case .other: throw keyAppChanged("press the key")
         case .app: break
         }
-        #if WIELD_TEST_HOOKS
-        await waitForKeyPostDelay()
-        #endif
-        if Task.isCancelled { return .cancelled }
         let flags = modifiers.reduce(into: CGEventFlags()) { flags, modifier in
             switch modifier {
             case .shift: flags.insert(.maskShift)
@@ -147,15 +139,16 @@ enum InputPoster {
             case .control: flags.insert(.maskControl)
             }
         }
-        for keyDown in [true, false] {
-            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key.keyCode, keyDown: keyDown) else {
-                throw Failure(reason: "macOS did not create the input event.", check: "no-event")
-            }
-            event.flags = flags
-            event.setIntegerValueField(.eventSourceUserData, value: marker)
-            event.post(tap: .cghidEventTap)
-            try? await Task.sleep(for: gap)
-        }
+        let down = try keyEvent(key.keyCode, down: true, flags: flags)
+        let up = try keyEvent(key.keyCode, down: false, flags: flags)
+        #if WIELD_TEST_HOOKS
+        await waitForKeyPostDelay()
+        #endif
+        if Task.isCancelled { return .cancelled }
+        down.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: gap)
+        up.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: gap)
         return nil
     }
 
@@ -174,6 +167,17 @@ enum InputPoster {
         event.post(tap: .cghidEventTap)
         try? await Task.sleep(for: gap)
         return nil
+    }
+
+    /// A key event with Wield's marker. `type` and `press` build key down and key up before
+    /// key down posts, so a failed build never leaves a key held.
+    private static func keyEvent(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) throws(Failure) -> CGEvent {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+            throw Failure(reason: "macOS did not create the input event.", check: "no-event")
+        }
+        event.flags = flags
+        event.setIntegerValueField(.eventSourceUserData, value: marker)
+        return event
     }
 
     private static func mouse(_ type: CGEventType, at point: CGPoint) throws(Failure) -> CGEvent {
