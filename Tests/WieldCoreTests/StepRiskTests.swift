@@ -204,7 +204,14 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         RiskRow("end runs", .key(.end, modifiers: []), at: textArea, gives: .verdict(.run)),
         RiskRow("shift tab runs", .key(.tab, modifiers: [.shift]), at: textArea, gives: .verdict(.run)),
         RiskRow("a scroll runs", .scroll(at: point, lines: 5), at: textArea, gives: .verdict(.run)),
-        RiskRow("a scroll with no window at the point runs", .scroll(at: point, lines: -5), at: nil, gives: .verdict(.run)),
+        RiskRow("a scroll with no window at the point asks", .scroll(at: point, lines: -5), at: nil,
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300."))),
+        RiskRow("a scroll where Accessibility found no element asks and names the app", .scroll(at: point, lines: 5), at: noElement,
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("a tab while Wield cannot read the focused element asks", .key(.tab, modifiers: []), at: noElement,
+                gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard in Mail."))),
+        RiskRow("a down arrow with no keyboard target asks", .key(.down, modifiers: []), at: nil,
+                gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard."))),
         RiskRow("after a type, a return key leaves the flag set, so a click on the button Next asks", click, at: next,
                 after: [
                     RiskRow.Taken(step: .type(text: "Thanks!", control: nil), target: textArea),
@@ -417,6 +424,11 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
     ))
 
     static let scroll = ActionStep.scroll(at: point, lines: 5)
+    /// A web page whose element Accessibility could not read: no frame.
+    static let unreadableOnPage = StepTarget(
+        appPID: mailPID, appName: "Mail", kind: nil, label: nil, isSecure: false, takesText: false, frame: nil,
+        inWebArea: true, webPage: pageOne
+    )
     static let tab = ActionStep.key(.tab, modifiers: [])
     static let longHost = "a-very-long-host-name-that-a-page-could-pick-to-fill-the-ask.example.com"
 
@@ -473,6 +485,12 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
                 ))),
         RiskRow("the ask cuts a long host to 48 characters", click, at: webKey("https://\(longHost)/"),
                 gives: pageAsk(TextFlattening.snippet(longHost, limit: PointControl.labelLimit), grants: "https://\(longHost)/")),
+        RiskRow("on an approved page, a scroll where Accessibility found no element still asks", scroll,
+                at: unreadableOnPage, approvedPages: [pageOne],
+                gives: .verdict(.ask(reason: "Wield cannot tell what is at 412, 300 in Mail."))),
+        RiskRow("on an approved page, a tab while Wield cannot read the focused element still asks", tab,
+                at: unreadableOnPage, approvedPages: [pageOne],
+                gives: .verdict(.ask(reason: "Wield cannot tell what has the keyboard in Mail."))),
         RiskRow("a click on the button Next outside a web area runs", click, at: next, gives: .verdict(.run)),
         RiskRow("a scroll outside a web area runs", scroll, at: textArea, gives: .verdict(.run)),
         RiskRow("a tab outside a web area runs", tab, at: textArea, gives: .verdict(.run)),

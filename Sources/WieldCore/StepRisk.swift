@@ -113,6 +113,10 @@ public enum StepRisk {
         case let .key(key, modifiers) where keyAsks(key, modifiers: modifiers):
             return .ask(reason: "\(ActionKey.name(key, modifiers: modifiers)) can send, submit, or delete.")
         case .key:
+            // A key goes to the focused element, so an element Wield cannot read asks.
+            guard let target, target.frame != nil else {
+                return .ask(reason: "Wield cannot tell what has the keyboard\(target.map { " in \($0.appName)" } ?? "").")
+            }
             return .run
         case let .type(text, _) where text.contains(where: \.isNewline),
              let .typeAt(text, _) where text.contains(where: \.isNewline):
@@ -133,7 +137,9 @@ public enum StepRisk {
             return pointerVerdict(at: point, target: target, typedSinceButton: typedSinceButton)
         case .press:
             return pointerVerdict(at: nil, target: target, typedSinceButton: typedSinceButton)
-        case .scroll:
+        case let .scroll(point, _):
+            guard let target else { return .ask(reason: "Wield cannot tell what is at \(spot(point)).") }
+            guard target.frame != nil else { return .ask(reason: "Wield cannot tell what is at \(spot(point)) in \(target.appName).") }
             return .run
         }
     }
