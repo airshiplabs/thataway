@@ -91,9 +91,10 @@ def pointed_block(text):
 
 
 def window_block(title):
-    """The window lines of a system prompt for a window with no document address. The title is
-    untrusted, so it sits in its own tag."""
-    return "<pointed_window>\nWindow: %s\n</pointed_window>" % title
+    """The start of the window lines of a system prompt for a fixture window with no document
+    address, up to the element's role. The app name, title, and role are untrusted, so they sit
+    in their own tag."""
+    return "<pointed_window>\nApp: %s\nWindow: %s\nElement: " % (FIXTURE, title)
 
 
 def user_text(message):
@@ -1899,7 +1900,7 @@ def act_unreadable_reply(run):
     if not run.e.check(name, "the follow-up question sent a third request", request is not None and len(run.requests()) - requests_before == 3, 3, len(run.requests()) - requests_before):
         return
     unread = request["body"]["messages"][-2]
-    note = "(Wield ran none of the steps in this reply. %s)" % error
+    note = "(Wield ran none of the steps in this reply. <step_failure>%s</step_failure>)" % error
     run.e.check(
         name, "the next request says none of the unreadable reply's steps ran, and why",
         unread["role"] == "assistant" and user_text(unread) == unreadable + "\n" + note,

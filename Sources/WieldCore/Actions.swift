@@ -893,7 +893,7 @@ public struct ActionRun: Sendable, Equatable {
         let ran = "Wield ran \(doneCount) of \(steps.count) proposed \(steps.count == 1 ? "step" : "steps")"
         switch phase {
         case .finished:
-            return firstFailure.map { "(\(ran). Step \($0.number) failed: \($0.reason))" } ?? "(\(ran).)"
+            return firstFailure.map { "(\(ran). Step \($0.number) failed: \(PromptComposer.failureTagged($0.reason)))" } ?? "(\(ran).)"
         case .stopped(.user):
             return "(\(ran), then the user stopped the run.\(interruption.map { " \($0)" } ?? ""))"
         case .stopped(.limit):
