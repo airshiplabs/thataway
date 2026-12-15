@@ -1040,3 +1040,66 @@ extension ActionRunTests {
         #expect(ActionReply.hasVisibleText(row.reply) == row.hasText)
     }
 }
+
+struct FailedStepRow: Sendable, CustomTestStringConvertible {
+    let testDescription: String
+    let check: String
+    let acted: Bool
+    let cancelled: Bool
+    let pauses: Bool
+
+    init(_ testDescription: String, check: String, acted: Bool = false, cancelled: Bool = true, pauses: Bool) {
+        self.testDescription = testDescription
+        self.check = check
+        self.acted = acted
+        self.cancelled = cancelled
+        self.pauses = pauses
+    }
+}
+
+/// The user's own input cancels a run, and the same input can change what a step read right
+/// before it acted. One rule, by the failure's cause and not by the step's kind, decides
+/// whether a failed step in a cancelled run is the pause or a failure.
+@Suite struct FailedStepTests {
+    static let rows: [FailedStepRow] = [
+        FailedStepRow("a replace whose text the user changed, in a cancelled run, pauses", check: "stale-text", pauses: true),
+        FailedStepRow("a replace whose text changed while Wield wrote, in a cancelled run, pauses", check: "changed-while-working",
+                      pauses: true),
+        FailedStepRow("a type with a control whose label changed, in a cancelled run, pauses", check: "label", pauses: true),
+        FailedStepRow("a type with a control whose role changed, in a cancelled run, pauses", check: "role", pauses: true),
+        FailedStepRow("a type at the focus that moved, in a cancelled run, pauses", check: "focus-changed", pauses: true),
+        FailedStepRow("a type at the focus that moved to another window, in a cancelled run, pauses", check: "other-window",
+                      pauses: true),
+        FailedStepRow("a type after a press with no new field, in a cancelled run, pauses", check: "no-new-field", pauses: true),
+        FailedStepRow("a press whose centre something covered, in a cancelled run, pauses", check: "covered", pauses: true),
+        FailedStepRow("a press whose centre changed under the pointer, in a cancelled run, pauses", check: "changed-under-pointer",
+                      pauses: true),
+        FailedStepRow("a key at a focus that moved, in a cancelled run, pauses", check: "focus-changed", pauses: true),
+        FailedStepRow("a key after another app came to the front, in a cancelled run, pauses", check: "key-app-changed", pauses: true),
+        FailedStepRow("a click whose point changed under the pointer, in a cancelled run, pauses", check: "changed-under-pointer",
+                      pauses: true),
+        FailedStepRow("a scroll whose point changed under the pointer, in a cancelled run, pauses", check: "changed-under-pointer",
+                      pauses: true),
+        FailedStepRow("an approved click whose target changed, in a cancelled run, pauses", check: "changed-after-approval",
+                      pauses: true),
+        FailedStepRow("a typeAt that clicked and then saw no field focus, in a cancelled run, fails", check: "no-field-focus",
+                      acted: true, pauses: false),
+        FailedStepRow("a typeAt that typed some text before another app came to the front, in a cancelled run, fails",
+                      check: "key-app-changed", acted: true, pauses: false),
+        FailedStepRow("a replace whose text the user changed, in a run that goes on, fails", check: "stale-text", cancelled: false,
+                      pauses: false),
+        FailedStepRow("a key at a focus that moved, in a run that goes on, fails", check: "focus-changed", cancelled: false,
+                      pauses: false),
+        FailedStepRow("a press Accessibility cannot do, in a cancelled run, fails", check: "press-action", pauses: false),
+        FailedStepRow("a step with Accessibility turned off, in a cancelled run, fails", check: "ax-api-disabled", pauses: false),
+        FailedStepRow("a write whose result Wield did not expect, in a cancelled run, fails", check: "unexpected-result",
+                      pauses: false),
+        FailedStepRow("a click macOS made no event for, in a cancelled run, fails", check: "no-event", pauses: false),
+        FailedStepRow("a step the gate refused, in a cancelled run, fails", check: "own-window", pauses: false),
+    ]
+
+    @Test(arguments: rows)
+    func aFailureFromAChangeTheUsersInputCanCauseIsThePauseOfACancelledRun(_ row: FailedStepRow) {
+        #expect(FailedStep.isPause(check: row.check, acted: row.acted, cancelled: row.cancelled) == row.pauses)
+    }
+}

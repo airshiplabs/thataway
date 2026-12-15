@@ -121,13 +121,12 @@ enum InputPoster {
 
     /// Presses one key into `app` with its modifiers held. It reads who gets key events once
     /// before key down, and posts nothing when a Wield window holds the keyboard or another app
-    /// gets keys, and reports a cancel when one came with the other app. It then checks for a
-    /// cancel with no wait before key down. Once key down posts, key up posts too.
+    /// gets keys. `ElementReader.run` turns that failure into the pause when the user's input
+    /// cancelled the run. It then checks for a cancel with no wait before key down. Once key
+    /// down posts, key up posts too.
     static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>, into app: pid_t) async throws(Failure) -> Stop? {
         switch await keyRecipient(app) {
         case .wield: return .wieldHasKeys
-        // As in `type`: a cancel that came with the other app pauses the task.
-        case .other where Task.isCancelled: return .cancelled
         case .other: throw keyAppChanged("Wield did not press the key")
         case .app: break
         }

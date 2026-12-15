@@ -134,6 +134,15 @@ final class ElementReader: @unchecked Sendable {
         get { targetReadDelayLock.withLock { $0 } }
         set { targetReadDelayLock.withLock { $0 = newValue } }
     }
+
+    private let stepStartDelayLock = OSAllocatedUnfairLock(initialState: 0.0)
+
+    /// Seconds `run` waits after its last cancel check and right before a step starts, so a
+    /// check can change what the step reads after the run can no longer keep it from starting.
+    var stepStartDelay: Double {
+        get { stepStartDelayLock.withLock { $0 } }
+        set { stepStartDelayLock.withLock { $0 = newValue } }
+    }
     #endif
 
     func hover(atTopLeft point: CGPoint) async -> HoverResult {
@@ -285,7 +294,9 @@ final class ElementReader: @unchecked Sendable {
         var afterPress: PressFocus?
     }
 
-    /// Does the steps from index `first` in order and stops after the first failure. Before
+    /// Does the steps from index `first` in order and stops after the first failure. `record`
+    /// is the one place that records a step's outcome, and it decides when a failure in a
+    /// cancelled run is the pause instead (`FailedStep`). Before
     /// each step it reads the step's target and asks the gate. A Stop can land during either
     /// wait, so it checks for a cancel after each one, and no await comes between the last
     /// check and an Accessibility step. A step that posts input waits more on the way, so
@@ -307,6 +318,23 @@ final class ElementReader: @unchecked Sendable {
         var notes: [StepNote] = []
         var cancelled = false
         var afterPress = afterPress
+        /// The one place a step's outcome is recorded, for every step kind. A failure that
+        /// `FailedStep.isPause` names the pause of a cancelled run is not reported, so the run
+        /// ends paused, not failed. Returns false when the run stops after this step.
+        func record(_ outcome: StepOutcome, at index: Int, target: StepTarget?) async -> Bool {
+            if case .failed = outcome.result, let check = outcome.note.check,
+               FailedStep.isPause(check: check, acted: outcome.acted, cancelled: Task.isCancelled) {
+                var note = outcome.note
+                note.pausedByCancel = true
+                notes.append(note)
+                cancelled = true
+                return false
+            }
+            notes.append(outcome.note)
+            await report(index, target, outcome.result)
+            if case .failed = outcome.result { return false }
+            return true
+        }
         steps: for index in steps.indices.dropFirst(first) {
             let step = steps[index]
             guard !Task.isCancelled else {
@@ -323,8 +351,11 @@ final class ElementReader: @unchecked Sendable {
                     cancelled = true
                     break steps
                 case .timedOut:
-                    notes.append(StepNote(kind: "type", check: "no-new-field"))
-                    await report(index, nil, .failed(reason: "No new text field got focus after the click."))
+                    _ = await record(
+                        StepOutcome(result: .failed(reason: "No new text field got focus after the click."),
+                                    note: StepNote(kind: "type", check: "no-new-field")),
+                        at: index, target: nil
+                    )
                     break steps
                 }
             }
@@ -361,8 +392,10 @@ final class ElementReader: @unchecked Sendable {
                 end.halt = .pause(.wieldHasKeys)
                 break steps
             case let .failed(failure):
-                notes.append(StepNote(kind: step.logName, check: failure.check))
-                await report(index, nil, .failed(reason: failure.reason))
+                _ = await record(
+                    StepOutcome(result: .failed(reason: failure.reason), note: StepNote(kind: step.logName, check: failure.check)),
+                    at: index, target: nil
+                )
                 break steps
             }
             switch await gate(index, step, target, windowCheckPoint) {
@@ -372,8 +405,10 @@ final class ElementReader: @unchecked Sendable {
                 end.halt = halt
                 break steps
             case let .fail(reason, check):
-                notes.append(StepNote(kind: step.logName, check: check))
-                await report(index, target, .failed(reason: reason))
+                _ = await record(
+                    StepOutcome(result: .failed(reason: reason), note: StepNote(kind: step.logName, check: check)),
+                    at: index, target: target
+                )
                 break steps
             }
             // A closure already on the queue runs even after a cancel, so the send is the
@@ -391,14 +426,21 @@ final class ElementReader: @unchecked Sendable {
                     end.halt = halt
                     break steps
                 case let .fail(reason, check):
-                    notes.append(StepNote(kind: step.logName, check: check))
-                    await report(index, target, .failed(reason: reason))
+                    _ = await record(
+                        StepOutcome(result: .failed(reason: reason), note: StepNote(kind: step.logName, check: check)),
+                        at: index, target: target
+                    )
                     break steps
                 case .cancelled:
                     cancelled = true
                     break steps
                 }
             }
+            #if WIELD_TEST_HOOKS
+            let startDelay = stepStartDelay
+            // An unstructured task, so the run's cancel does not reach the sleep.
+            if startDelay > 0 { await Task { try? await Task.sleep(for: .seconds(startDelay)) }.value }
+            #endif
             let outcome: StepOutcome
             switch step {
             case let .replace(text):
@@ -462,7 +504,10 @@ final class ElementReader: @unchecked Sendable {
                 }
                 switch await waitForFieldFocus(at: point, in: target.appPID) {
                 case .found:
-                    outcome = await Self.type(text, into: target.appPID)
+                    // The click posted, so a failure from here on comes after the step acted.
+                    var typed = await Self.type(text, into: target.appPID)
+                    typed.acted = true
+                    outcome = typed
                 case .cancelled:
                     outcome = Self.typingStopped(.cancelled, typed: 0, of: text.count)
                 case .wieldHasKeys:
@@ -472,8 +517,9 @@ final class ElementReader: @unchecked Sendable {
                         Wield clicked \(StepRisk.spot(point)) in \(target.appName), but the text field there did not get \
                         the keyboard, so Wield did not type.
                         """
-                    notes.append(StepNote(kind: "typeAt", check: "no-field-focus"))
-                    await report(index, target, .failed(reason: reason))
+                    var failed = StepOutcome(result: .failed(reason: reason), note: StepNote(kind: "typeAt", check: "no-field-focus"))
+                    failed.acted = true
+                    _ = await record(failed, at: index, target: target)
                     break steps
                 }
             case let .key(key, modifiers):
@@ -485,11 +531,6 @@ final class ElementReader: @unchecked Sendable {
                     break
                 }
                 if await !onQueue({ self.focusHeld(focus) }) {
-                    // The user's own click both moves the focus and cancels the run: a pause.
-                    if Task.isCancelled {
-                        cancelled = true
-                        break steps
-                    }
                     note.check = "focus-changed"
                     outcome = StepOutcome(result: .failed(reason: Self.focusChanged), note: note)
                     break
@@ -525,9 +566,7 @@ final class ElementReader: @unchecked Sendable {
             }
             afterPress = if case .press = step { PressFocus(before: outcome.focusBeforePress) } else { nil }
             if let moved = outcome.movedEdit { end.targets?.edit = moved }
-            notes.append(outcome.note)
-            await report(index, target, outcome.result)
-            if case .failed = outcome.result { break }
+            guard await record(outcome, at: index, target: target) else { break }
             switch outcome.typingStop {
             case nil:
                 break
@@ -541,9 +580,11 @@ final class ElementReader: @unchecked Sendable {
         }
         end.afterPress = afterPress
         let kinds = steps[first...].map(\.logName).joined(separator: ",")
+        // A step whose failure became the pause did not run.
+        let ran = notes.filter { !$0.pausedByCancel }.count
         let outcome = notes.firstIndex { $0.failed }.map { "failed step \(first + $0 + 1)" }
-            ?? (end.halt != nil ? "halted before step \(first + notes.count + 1)" : nil)
-            ?? (cancelled ? "stopped before step \(first + notes.count + 1)" : "all done")
+            ?? (end.halt != nil ? "halted before step \(first + ran + 1)" : nil)
+            ?? (cancelled ? "stopped before step \(first + ran + 1)" : "all done")
         let details = notes.map(\.logLine).joined(separator: " ")
         Log.app.notice("""
             action-run steps=\(steps.count - first, privacy: .public) kinds=\(kinds, privacy: .public) \
@@ -1050,8 +1091,8 @@ final class ElementReader: @unchecked Sendable {
             if await onQueue({ self.hasNewFocusedField(after: before, targets: targets) }) { return .found }
             if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
         }
-        // A Stop during the last poll's read is a stop, not a step failure.
-        return Task.isCancelled ? .cancelled : .timedOut
+        // A timeout after a cancel during the last poll is the run's pause: `run` records it.
+        return .timedOut
     }
 
     /// Polls until the app that gets key events is the target app and its focused element takes
@@ -2142,8 +2183,10 @@ private struct StepNote {
     var via: StepVia?
     /// For typing cut short: `stop=<cancelled|wieldHasKeys> typed=<n>/<m>`.
     var typing: String?
+    /// The check failed in a cancelled run, and `run` recorded it as the pause.
+    var pausedByCancel = false
 
-    var failed: Bool { check != nil }
+    var failed: Bool { check != nil && !pausedByCancel }
 
     func via(_ how: StepVia) -> StepNote {
         var note = self
@@ -2157,7 +2200,7 @@ private struct StepNote {
             "verdict=\(verdict.map { "\($0)" } ?? "-")",
             "check=\(check ?? "-")",
             "via=\(via.map { "\($0)" } ?? "-")",
-        ] + (typing.map { [$0] } ?? [])
+        ] + (typing.map { [$0] } ?? []) + (pausedByCancel ? ["paused=cancel"] : [])
         return "\(kind)[\(fields.joined(separator: " "))]"
     }
 }
@@ -2168,6 +2211,8 @@ private struct StepOutcome {
     var focusBeforePress: AXElementBox?
     var movedEdit: EditTarget?
     var typingStop: InputPoster.Stop?
+    /// True when the step posted input or wrote before it failed, so its failure shows.
+    var acted = false
 }
 
 /// A text write that read as applied: the range it wrote over, the UTF-16 length it wrote,

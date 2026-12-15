@@ -98,8 +98,11 @@ Screen Recording, because it has no text.
 9. While Wield works, moving the pointer, clicking, scrolling, or pressing a
    key outside the panel pauses the task before its next step. Continue takes
    a new screenshot and asks the model again. The Continue button is off
-   until the step Wield was taking has ended. A step that failed before the
-   pause still ends the task, and the card says why. Stop ends the task.
+   until the step Wield was taking has ended. A step that failed because your
+   own input changed what it acts on, such as the field's text, the field
+   that has the keyboard, or the app in front, pauses the task too, when it
+   had done nothing yet. Any other step that failed before the pause still
+   ends the task, and the card says why. Stop ends the task.
    Typing in the panel does not pause it. Typing that Wield does stops between
    characters, and the card says how many it typed.
 
@@ -234,7 +237,9 @@ graph TD
   could not walk up from it to its window, and every step there asks.
 - A key, or a `type` with no control, acts at the element that has the
   keyboard. Wield reads that element before the gate and acts only while the
-  same element still has the keyboard. When it changed, the step fails.
+  same element still has the keyboard. When it changed, the step fails, or
+  the task pauses when your own input changed it. `ElementReader.run` decides
+  that in one place for every kind of step, with `FailedStep`.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies

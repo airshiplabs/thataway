@@ -1909,7 +1909,9 @@ def act_stale_edit(run):
     pointed. Then the field is empty when the user points, and gains text before a replace there
     runs: first from the user's typing while the task is paused, then from Wield's own typing at
     a point in an earlier turn. Each of those replaces fails as stale, and the field keeps the
-    text it gained."""
+    text it gained. When the user's own input changes the field's text, or moves the keyboard,
+    after Wield's last check before a replace or a type at the focused field, the task pauses
+    with Continue instead of failing."""
     name = "act_stale_edit"
     if not acting_possible(run, name):
         return
@@ -1970,6 +1972,69 @@ def act_stale_edit(run):
         name, "after Continue, the replace in the field the user typed into fails as stale, and the user's text stays",
         stale_and_title("Carol"), 'a summary with "%s", title "Carol"' % STALE_TEXT, observed, timeout=10,
     )
+    close_panel(run)
+
+    # The user types into the field after Wield's last check that can keep the replace from
+    # starting. The replace then finds the text changed, and the task pauses, not fails.
+    clear_title(run)
+    run.wield.type("Dave")
+    run.expect(
+        name, "typing fills the title field before the point", lambda _: title_text(run) == "Dave",
+        'title "Dave"', lambda _: "title %r" % title_text(run),
+    )
+    write_script(run, [{"reply": replace_bob}, {"reply": "Done."}])
+    run.wield.send("step-start-delay", seconds=3)
+    try:
+        pick_frame(run, name, title)
+        run.ask(name, "Replace this with Bob.")
+        run.expect(
+            name, "the replace starts", lambda s: bool(runs_of(s)) and runs_of(s)[0].get("phase") == "running",
+            'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
+        )
+        run.click(*center(title))
+        run.wield.type("Carol")
+        run.expect(
+            name, "the user's typing during the replace pauses the task with Continue, and the user's text stays",
+            lambda s: runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step." and loop_of(s).get("pause") is not None
+            and loop_of(s).get("canContinue") is True and title_text(run) == "DaveCarol",
+            '"Paused. Ran 0 of 1 step.", a pause, canContinue true, title "DaveCarol"',
+            lambda s: '"%s", pause %s, canContinue %s, end %s, title %r' % (
+                runs_of(s)[0].get("summary"), loop_of(s).get("pause"), loop_of(s).get("canContinue"), loop_of(s).get("end"),
+                title_text(run)), timeout=8,
+        )
+    finally:
+        run.wield.send("step-start-delay", seconds=0)
+    close_panel(run)
+
+    # The user clicks another field and types there after Wield's last check that can keep a
+    # type at the focused field from starting. The type then finds the keyboard moved, and the
+    # task pauses, not fails. Neither field gets Wield's text.
+    clear_title(run)
+    write_script(run, [{"reply": actions('{"action": "type", "text": "Wield"}')}, {"reply": "Done."}])
+    text_before = scroll_text(run)
+    run.wield.send("step-start-delay", seconds=3)
+    try:
+        pick_frame(run, name, title)
+        run.ask(name, "Type Wield here.")
+        run.expect(
+            name, "the type at the focused field starts", lambda s: bool(runs_of(s)) and runs_of(s)[0].get("phase") == "running",
+            'run 1 phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
+        )
+        run.click(*center(run.frame("textView")))
+        run.wield.type("Erin")
+        run.expect(
+            name, "the user's click and typing in another field during the type pauses the task with Continue",
+            lambda s: runs_of(s)[0].get("summary") == "Paused. Ran 0 of 1 step." and loop_of(s).get("pause") is not None
+            and loop_of(s).get("canContinue") is True and title_text(run) == ""
+            and len(scroll_text(run)) == len(text_before) + 4 and "Erin" in scroll_text(run),
+            '"Paused. Ran 0 of 1 step.", a pause, canContinue true, title "", text view gained only "Erin"',
+            lambda s: '"%s", pause %s, canContinue %s, end %s, title %r, text view gained %r' % (
+                runs_of(s)[0].get("summary"), loop_of(s).get("pause"), loop_of(s).get("canContinue"), loop_of(s).get("end"),
+                title_text(run), scroll_text(run)[len(text_before):] if scroll_text(run).startswith(text_before) else scroll_text(run)),
+            timeout=8,
+        )
+    finally:
+        run.wield.send("step-start-delay", seconds=0)
     close_panel(run)
 
     # Wield types into the empty field at a point in turn 1, then replaces there in turn 2.

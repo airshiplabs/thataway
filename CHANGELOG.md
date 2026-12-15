@@ -111,6 +111,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   same element and nothing else about it changed.
 - A pause that came right after a step failed no longer hides the failure.
   The task ends, and the card says why the step failed.
+- When your own typing or click changes the field, the field that has the
+  keyboard, or the app in front while Wield starts a step, the task now
+  pauses with Continue, for every kind of step. Before, a replace or a type
+  at the focused field ended the task as failed.
 - An edit in a field of more than 4,000 characters no longer fails as
   changed when an emoji sat about 4,000 characters from the edit and the
   field had not changed.

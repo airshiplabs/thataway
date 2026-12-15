@@ -563,6 +563,29 @@ public enum StepResult: Sendable, Equatable {
     case interrupted(typed: Int, of: Int)
 }
 
+/// What a step that came back failed means for its run. The user's own input cancels a run,
+/// and the same input can change what the step read right before it acted: the keyboard focus,
+/// the field's text, the target, or the app in front. Such a failure of a step that did
+/// nothing, in a run that was cancelled, is the pause: the run records no failure, so the task
+/// pauses with Continue. Every other failure shows and ends the task, so a real failure, and a
+/// step that acted in whole or in part, still show.
+public enum FailedStep {
+    /// The checks of a failure that a change by the user's input can cause before a step acts.
+    public static let changeChecks: Set<String> = [
+        // The keyboard focus or the app in front changed.
+        "focus-changed", "other-window", "no-new-field", "no-field-focus", "key-app-changed",
+        // The field's text changed.
+        "stale-text", "changed-while-working",
+        // The target changed.
+        "role", "subrole", "label", "covered", "changed-under-pointer", "changed-after-approval",
+    ]
+
+    /// True when the run records the failure as its pause, whatever the step's kind.
+    public static func isPause(check: String, acted: Bool, cancelled: Bool) -> Bool {
+        cancelled && !acted && changeChecks.contains(check)
+    }
+}
+
 public enum EditRange {
     public enum Paragraph: Sendable, Equatable {
         case range(NSRange)
