@@ -1392,8 +1392,7 @@ final class ElementReader: @unchecked Sendable {
             let typed = try typeText(text, into: field, appName: appName, note: &note)
             return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
-            note.check = error.check
-            return StepOutcome(result: .failed(reason: error.reason), note: note)
+            return Self.textStepFailed(error, note: note)
         }
     }
 
@@ -1416,9 +1415,19 @@ final class ElementReader: @unchecked Sendable {
             let typed = try typeText(text, into: field, appName: appName, note: &note)
             return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(targets.edit, by: typed, in: field))
         } catch {
-            note.check = error.check
-            return StepOutcome(result: .failed(reason: error.reason), note: note)
+            return Self.textStepFailed(error, note: note)
         }
+    }
+
+    /// A text step's failure. Once a write call returned success, which `note.path` records,
+    /// the step counts as acted: an app such as Chrome applies the write after the call
+    /// returns, so a later read can find the field changed by Wield's own write.
+    private static func textStepFailed(_ error: StepFailure, note: StepNote) -> StepOutcome {
+        var failed = note
+        failed.check = error.check
+        var outcome = StepOutcome(result: .failed(reason: error.reason), note: failed)
+        outcome.acted = note.path != nil
+        return outcome
     }
 
     /// Adds text at the cursor. When the field has selected text, the cursor is its end, so a
@@ -1599,8 +1608,7 @@ final class ElementReader: @unchecked Sendable {
             let written = AppliedWrite(range: edit.range, length: text.utf16.count, before: before, value: value)
             return StepOutcome(result: .done(via: .accessibility), note: note.via(.accessibility), movedEdit: Self.movedEdit(edit, by: written, in: element))
         } catch {
-            note.check = error.check
-            return StepOutcome(result: .failed(reason: error.reason), note: note)
+            return Self.textStepFailed(error, note: note)
         }
     }
 
@@ -2214,6 +2222,7 @@ private struct StepFailure: Error, Equatable {
 /// What the run log records about one step. It holds no text, labels, or app content.
 private struct StepNote {
     let kind: String
+    /// The text write path whose write call returned success last, nil while none did.
     var path: Int?
     var verdict: WriteVerdict?
     var check: String?

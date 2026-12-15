@@ -101,7 +101,9 @@ Screen Recording, because it has no text.
    until the step Wield was taking has ended. A step that failed because your
    own input changed what it acts on, such as the field's text, the field
    that has the keyboard, or the app in front, pauses the task too, when it
-   had done nothing yet. Any other step that failed before the pause still
+   had done nothing yet. A text write that the app took counts as done,
+   because an app such as Chrome can apply it after Wield's next read. Any
+   other step that failed before the pause still
    ends the task, and the card says why. Stop ends the task.
    Typing in the panel does not pause it. Typing that Wield does stops between
    characters, and the card says how many it typed.
