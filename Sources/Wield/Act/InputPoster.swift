@@ -34,8 +34,8 @@ enum InputPoster {
         }
     }
 
-    /// Why typing stopped before the last character.
-    enum TypeStop: Sendable {
+    /// Why Wield stopped posting before the last event.
+    enum Stop: Sendable {
         case cancelled
         /// A Wield window holds the keyboard, so the next key would land in it.
         case wieldHasKeys
@@ -44,7 +44,7 @@ enum InputPoster {
     /// Types the text one character per key event pair, as a keyboard would, with key code 0
     /// and the character as the event's string. Before each character it checks for a cancel
     /// and for a Wield key window, and stops there.
-    static func type(_ text: String) async throws(Failure) -> (typed: Int, stop: TypeStop?) {
+    static func type(_ text: String) async throws(Failure) -> (typed: Int, stop: Stop?) {
         var typed = 0
         for character in text {
             if Task.isCancelled { return (typed, .cancelled) }
@@ -67,7 +67,7 @@ enum InputPoster {
 
     /// Presses one key with its modifiers held. It reads Wield's key windows once before key
     /// down, and posts nothing when one holds the keyboard.
-    static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) async throws(Failure) -> TypeStop? {
+    static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) async throws(Failure) -> Stop? {
         if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return .wieldHasKeys }
         let flags = modifiers.reduce(into: CGEventFlags()) { flags, modifier in
             switch modifier {

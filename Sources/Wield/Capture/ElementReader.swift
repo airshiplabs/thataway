@@ -652,7 +652,7 @@ final class ElementReader: @unchecked Sendable {
     }
 
     /// A typeAt that a pause, a stop, or a Wield key window cut short. It is not a failure.
-    private static func typingStopped(_ stop: InputPoster.TypeStop, typed: Int, of total: Int) -> StepOutcome {
+    private static func typingStopped(_ stop: InputPoster.Stop, typed: Int, of total: Int) -> StepOutcome {
         var note = StepNote(kind: "typeAt")
         note.typing = "stop=\(stop) typed=\(typed)/\(total)"
         var outcome = StepOutcome(result: .interrupted(typed: typed, of: total), note: note)
@@ -2111,7 +2111,7 @@ private struct StepOutcome {
     let note: StepNote
     var focusBeforePress: AXElementBox?
     var movedEdit: EditTarget?
-    var typingStop: InputPoster.TypeStop?
+    var typingStop: InputPoster.Stop?
 }
 
 /// A text write that read as applied: the range it wrote over, the UTF-16 length it wrote,
