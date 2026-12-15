@@ -59,10 +59,19 @@ highlighted, then closes the fixture tab.
   again afterward if it was running. Your connections are not touched.
 - Results go to `build/e2e`: `report.md`, `trace.jsonl`, `prompt.txt`, and a
   screenshot per step. Exit status is 0 when every check passes.
-- To show a fix matters, build the app from the commit before it and run
-  `WIELD_APP=<that Wield.app> make e2e`. The same checks must fail.
+- To show a fix matters, build the commit before it in a detached worktree
+  and run the check against it, for example for the last commit:
+  `git worktree add --detach ../wield-before HEAD~1`,
+  `../wield-before/scripts/bundle.sh`, then
+  `WIELD_APP=../wield-before/build/Wield.app WIELD_E2E_OUT=build/e2e-before make e2e`.
+  The fix's checks must fail. Each run deletes its output folder first, so
+  `WIELD_E2E_OUT` keeps the before-run apart. A check that waits for a trace
+  event the old app never writes fails there too.
 - A change to pointing, the overlay label, or the captured text gets a case in
   `Tests/EndToEnd/fixture.html` and a check in `Sources/WieldE2E/main.swift`.
+- Mouse events a driver posts set `flags` to empty and pause between steps.
+  Otherwise the ⌃⌥ of the shortcut rides along: a drag selects one word and a
+  click arrives modified.
 - Run `make e2e` yourself before reporting a change to pointing, the overlay
   label, or the captured text as done. `make test` covers `WieldCore` only and
   passes while the running app is wrong. A pull request's test plan cites
@@ -163,3 +172,10 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   the accessibility tree the target app reports for that element and work
   from it. A tree's shape cannot be told from how the content looks: inline
   formatting, list markers, and wrapped text each change it.
+- A web page's selection is read through text markers:
+  `AXSelectedTextMarkerRange` with `AXStringForTextMarkerRange` and
+  `AXBoundsForTextMarkerRange`. Safari's web area has no `AXSelectedText`,
+  and Chrome answers `AXBoundsForRange` on a web area with an empty rect.
+- Try a setting or debug flag with a launch argument (`open build/Wield.app
+  --args -<Key> <value>`), not `defaults write com.airshiplabs.wield`. A key
+  written there stays for every later launch.
