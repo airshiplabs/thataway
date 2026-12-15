@@ -767,6 +767,51 @@ struct RiskRow: Sendable, CustomTestStringConvertible {
         #expect(!judged.isJudgedField(nil, sameElement: false))
     }
 
+    /// A typeAt at a target that read as a text field types only into the field the gate judged.
+    @Test func aTypeAtAtATextFieldKeepsTheJudgedFieldRule() {
+        let judged = Self.textArea
+        #expect(judged.typeAtMayType(into: Self.textArea, sameElement: false, at: Self.point))
+        #expect(judged.typeAtMayType(into: nil, sameElement: true, at: Self.point))
+        #expect(!judged.typeAtMayType(into: Self.control(.textArea, "Notes", takesText: true), sameElement: false, at: Self.point))
+        #expect(!judged.typeAtMayType(into: nil, sameElement: false, at: Self.point))
+    }
+
+    /// The user approved the ask that Wield cannot tell the point is a text field, such as a label
+    /// that turns into a field on a click. After the click, the field that got the keyboard takes
+    /// the text when it holds the point, in the same app and place, takes text, and is no
+    /// password field.
+    @Test func anApprovedTypeAtAtATargetThatIsNoTextFieldTypesIntoTheFieldTheClickFocused() {
+        let page = "https://mail.example/compose"
+        func target(_ kind: PointControl.Kind?, takesText: Bool, isSecure: Bool = false, pid: Int32 = Self.mailPID,
+                    frame: CGRect = Self.spot, place: StepTarget.Place = .web(page: page)) -> StepTarget {
+            StepTarget(appPID: pid, appName: "Mail", kind: kind, label: nil, isSecure: isSecure, takesText: takesText, frame: frame,
+                       place: place)
+        }
+        let webArea = target(nil, takesText: false, frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let field = target(.textField, takesText: true)
+        #expect(webArea.typeAtMayType(into: field, sameElement: false, at: Self.point))
+        #expect(webArea.typeAtMayType(into: target(nil, takesText: true), sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: nil, sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: field, sameElement: false, at: CGPoint(x: 700, y: 500)))
+        #expect(!webArea.typeAtMayType(into: target(.textField, takesText: true, frame: Self.spot.offsetBy(dx: 0, dy: 30)),
+                                       sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: target(.textField, takesText: true, pid: 600), sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: target(.textField, takesText: true, place: .web(page: "https://evil.example/")),
+                                       sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: target(.textField, takesText: true, place: .native), sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: target(.textField, takesText: false), sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: target(.textField, takesText: true, isSecure: true), sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: Self.unread(), sameElement: false, at: Self.point))
+        #expect(!webArea.typeAtMayType(into: nil, sameElement: true, at: Self.point))
+        let noAddress = target(nil, takesText: false, place: .web(page: nil))
+        #expect(!noAddress.typeAtMayType(into: target(.textField, takesText: true, place: .web(page: nil)), sameElement: false,
+                                         at: Self.point))
+        let label = target(nil, takesText: false, place: .native)
+        #expect(label.typeAtMayType(into: target(.textField, takesText: true, place: .native), sameElement: false, at: Self.point))
+    }
+
+    private static func unread() -> StepTarget { .unread(appPID: mailPID, appName: "Mail") }
+
     @Test func aTargetWithNoFrameIsUnreadWhateverPlaceItWasGiven() {
         let target = StepTarget(
             appPID: Self.mailPID, appName: "Mail", kind: .textField, label: "Subject", isSecure: false, takesText: true, frame: nil,

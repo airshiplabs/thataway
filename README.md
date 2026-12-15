@@ -224,6 +224,11 @@ graph TD
   field. Another field that takes the keyboard on the click, such as one a
   page script focuses, gets no text. It never types into a password field or
   a control that takes no text.
+- When Wield cannot tell that the point is a text field, such as a label that
+  turns into a field on a click, it asks first. After Approve, it types into
+  the field that has the keyboard after the click when that field holds the
+  point, is in the same app and the same web page, takes text, and is not a
+  password field.
 - A Stop or a pause keeps every later input event from posting. Wield checks
   for one right before each key, typed character, pointer move, click, and
   scroll, after its last wait. Only the mouse up or key up that ends a press

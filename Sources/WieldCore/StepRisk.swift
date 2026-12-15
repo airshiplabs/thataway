@@ -84,6 +84,20 @@ public struct StepTarget: Sendable, Equatable {
         sameElement || focused == self
     }
 
+    /// True when a typeAt at `point`, whose target the gate read as this, may type into
+    /// `focused`, the field that has the keyboard after its click. A target that takes text
+    /// keeps `isJudgedField`. A target that does not reached the click only through Approve on
+    /// the ask that Wield cannot tell the point is a text field, so the click can open a field
+    /// there: `focused` must hold the point, be in the same app and place, take text, and not
+    /// be a password field. In a web area the place is the page, so a page whose address Wield
+    /// cannot read never matches.
+    public func typeAtMayType(into focused: StepTarget?, sameElement: Bool, at point: CGPoint) -> Bool {
+        if takesText { return isJudgedField(focused, sameElement: sameElement) }
+        guard let focused, focused.takesText, !focused.isSecure, focused.frame?.contains(point) == true else { return false }
+        if case .web(page: nil) = place { return false }
+        return focused.appPID == appPID && focused.place == place
+    }
+
     /// Why `found`, read at this pressed control's centre, does not show this control, or nil
     /// when it does. A press that falls back to a click posts only where it does. The read must
     /// have found the scanned control itself, `sameControl`, so a control nested at the centre
