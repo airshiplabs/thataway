@@ -808,6 +808,10 @@ extension ActionReplyTests {
                    scope: element, picture: picture),
         .malformed("a scroll of 2.5 lines is malformed", #"[{"action":"scroll","x":10,"y":20,"direction":"down","amount":2.5}]"#,
                    scope: element, picture: picture),
+        .malformed("a scroll of 1e20 lines is malformed, not a crash", #"[{"action":"scroll","x":10,"y":20,"direction":"down","amount":1e20}]"#,
+                   scope: element, picture: picture),
+        .malformed("a scroll of -1e20 lines is malformed, not a crash", #"[{"action":"scroll","x":10,"y":20,"direction":"down","amount":-1e20}]"#,
+                   scope: element, picture: picture),
         .list("a scroll outside the picture throws outsidePicture", #"[{"action":"scroll","x":10,"y":100,"direction":"down","amount":3}]"#,
               scope: element, picture: picture, gives: .error(.outsidePicture(step: 1))),
     ]

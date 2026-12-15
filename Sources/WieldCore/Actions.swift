@@ -350,10 +350,10 @@ public enum ActionReply {
         case "down": sign = 1
         default: throw ActionReplyError.malformed("step \(step) needs a direction of up or down")
         }
-        guard let amount = number(entry["amount"]), amount.rounded() == amount, scrollLines.contains(Int(amount)) else {
+        guard let amount = number(entry["amount"]).flatMap({ Int(exactly: $0) }), scrollLines.contains(amount) else {
             throw ActionReplyError.malformed("step \(step) needs a whole amount from 1 to 25 lines")
         }
-        return .scroll(at: try point(of: entry, step: step, in: picture), lines: sign * Int(amount))
+        return .scroll(at: try point(of: entry, step: step, in: picture), lines: sign * amount)
     }
 
     private static func isMarked(_ entry: [String: Any], step: Int) throws -> Bool {
