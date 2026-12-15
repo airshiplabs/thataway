@@ -53,8 +53,16 @@ final class PointerOnlyButton: NSView {
     override func accessibilityTitle() -> String? { Self.title }
 }
 
+/// A field that Accessibility can edit and that never takes keyboard focus, so a click on
+/// it leaves focus where it was. NSTextField starts editing in its mouse down even when it
+/// refuses first responder, so the mouse down does nothing.
+final class NoFocusField: NSTextField {
+    override var acceptsFirstResponder: Bool { false }
+    override func mouseDown(with event: NSEvent) {}
+}
+
 @MainActor
-final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate {
     static let labelText = "Quarterly revenue rose 12 percent to 4.2 million dollars."
     static let labelColour = NSColor(srgbRed: 1, green: 0.9, blue: 0, alpha: 1)
     static let buttonTitle = "Fixture Button"
@@ -82,6 +90,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let showCover = NSButton(title: "Show Cover", target: nil, action: nil)
     private let underCover = NSButton(title: "Under Cover", target: nil, action: nil)
     private let pointerOnly = PointerOnlyButton()
+    private let noFocus = NoFocusField(string: "")
+    private let slider = NSSlider(value: 20, minValue: 0, maxValue: 100, target: nil, action: nil)
     /// A borderless window at the pop-up menu layer over Under Cover, while it shows.
     private var cover: NSWindow?
     private let coverDelete = NSButton(title: "Delete", target: nil, action: nil)
@@ -126,13 +136,21 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.clicks["pointerOnly", default: 0] += 1
             self?.writeFrames()
         }
+        noFocus.frame = CGRect(x: 240, y: 524, width: 160, height: 24)
+        noFocus.placeholderString = "No Focus"
+        noFocus.setAccessibilityLabel("No Focus")
+        slider.frame = CGRect(x: 416, y: 524, width: 160, height: 24)
+        slider.setAccessibilityLabel("Volume")
+        slider.target = self
+        slider.action = #selector(movedSlider)
         coverDelete.target = self
         coverDelete.action = #selector(clickedCoverDelete)
         scroll.frame = CGRect(x: 64, y: 172, width: 512, height: 120)
         textView.font = .systemFont(ofSize: 14)
         textView.string = Self.paragraphs.joined(separator: "\n")
+        textView.delegate = self
         canvas.frame = CGRect(x: 64, y: 308, width: 512, height: 148)
-        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly].forEach(content.addSubview)
+        [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider].forEach(content.addSubview)
 
         window.title = "Wield Fixture"
         window.appearance = NSAppearance(named: .aqua)
@@ -154,6 +172,14 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func clickedSend() {
         clicks["send", default: 0] += 1
+        writeFrames()
+    }
+
+    @objc private func movedSlider() {
+        writeFrames()
+    }
+
+    func textDidChange(_ notification: Notification) {
         writeFrames()
     }
 
@@ -208,13 +234,19 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "timesResignedActive": timesResignedActive,
             "window": json(topLeft(window.frame)),
             "label": element(screenFrame(of: label), text: Self.labelText),
-            "button": element(screenFrame(of: button), text: Self.buttonTitle),
+            // The bezel that Accessibility reports, which is what Wield outlines and names as the
+            // pointed area. A stub reply maps screen points to pixels through this frame.
+            "button": element(topLeft(button.accessibilityFrame()), text: Self.buttonTitle),
             "send": element(screenFrame(of: send), text: send.title),
             "note": element(screenFrame(of: note), text: Self.noteText),
             "renameSend": element(screenFrame(of: renameSend), text: renameSend.title),
             "showCover": element(screenFrame(of: showCover), text: showCover.title),
             "underCover": element(screenFrame(of: underCover), text: underCover.title),
             "pointerOnly": element(screenFrame(of: pointerOnly), text: PointerOnlyButton.title),
+            "noFocus": element(screenFrame(of: noFocus), text: noFocus.stringValue),
+            "slider": element(screenFrame(of: slider), text: ""),
+            "sliderValue": slider.doubleValue,
+            "scrollText": textView.string,
             "clicks": clicks,
             "textView": element(screenFrame(of: scroll), text: Self.paragraphs.joined(separator: "\n")),
             "paragraph1": paragraph(0),
@@ -238,6 +270,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func paragraph(_ index: Int) -> [String: Any] {
         let whole = (textView.string as NSString).range(of: Self.paragraphs[index])
+        // Typing inside a paragraph splits it, and the paragraph no longer has a frame.
+        guard whole.location != NSNotFound else { return element(.zero, text: Self.paragraphs[index]) }
         let firstWords = screenFrame(ofCharacters: NSRange(location: whole.location, length: 20))
         var paragraph = element(screenFrame(ofCharacters: whole), text: Self.paragraphs[index])
         paragraph["point"] = ["x": Double(firstWords.midX), "y": Double(firstWords.midY)]

@@ -355,9 +355,9 @@ private struct ActionCard: View {
     private func newText(of step: ActionStep) -> String? {
         switch step {
         case let .replace(text): text.isEmpty ? nil : text
-        case let .type(text, _): text
+        case let .type(text, _), let .typeAt(text, _): text
         case .press, .click, .look: nil
-        case .typeAt, .key, .scroll: nil
+        case .key, .scroll: nil
         }
     }
 }

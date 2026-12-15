@@ -29,6 +29,24 @@ enum InputPoster {
         }
     }
 
+    /// Types the text one character per key event pair, as a keyboard would, with key code 0
+    /// and the character as the event's string.
+    static func type(_ text: String) async throws(Failure) {
+        for character in text {
+            let units = Array(String(character).utf16)
+            for keyDown in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown) else {
+                    throw Failure(reason: "macOS did not create the input event.", check: "no-event")
+                }
+                event.flags = []
+                event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                event.setIntegerValueField(.eventSourceUserData, value: marker)
+                event.post(tap: .cghidEventTap)
+            }
+            try? await Task.sleep(for: gap)
+        }
+    }
+
     private static func mouse(_ type: CGEventType, at point: CGPoint) throws(Failure) -> CGEvent {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
             throw Failure(reason: "macOS did not create the input event.", check: "no-event")

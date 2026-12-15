@@ -45,6 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A press on a control with no click action that Accessibility can use, such
   as some web buttons in Chrome, now clicks the control's centre with the
   pointer. The card says so.
+- Wield can type at a point: it clicks there, then types with the keyboard
+  once the field there has the keyboard. It types into filled web fields in
+  Safari and Chrome, and never into a password field or a button.
 - Approve on the card runs the one step Wield asked about. When its target
   changed while Wield waited, the step does not run.
 - Wield can click inside a rectangle you drag. Edits and clicks on a listed

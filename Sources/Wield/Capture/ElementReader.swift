@@ -289,15 +289,24 @@ final class ElementReader: @unchecked Sendable {
                 break
             }
             let target: StepTarget?
+            // The point goes to the gate's Wield window check only when the window server could
+            // not say whose window is on top there.
+            var windowCheckPoint: CGPoint?
             switch read {
             case let .target(found):
                 target = found
+            case let .pointTarget(found, hitTestFailed):
+                target = found
+                windowCheckPoint = hitTestFailed ? step.point : nil
+            case .wieldOnTop:
+                end.halt = .pause(.wieldWindow)
+                break steps
             case let .failed(failure):
                 notes.append(StepNote(kind: step.logName, check: failure.check))
                 await report(index, nil, .failed(reason: failure.reason))
                 break steps
             }
-            switch await gate(index, step, target, step.point) {
+            switch await gate(index, step, target, windowCheckPoint) {
             case .go:
                 break
             case let .halt(halt):
@@ -373,7 +382,41 @@ final class ElementReader: @unchecked Sendable {
             case .look:
                 // The loop takes the screenshot after the batch. The step posts nothing.
                 outcome = StepOutcome(result: .done(via: .screen), note: StepNote(kind: "look").via(.screen))
-            case .typeAt, .key, .scroll:
+            case let .typeAt(text, point):
+                // The gate refuses a typeAt with no target, so this guard only keeps the type honest.
+                guard let target else {
+                    outcome = StepOutcome(
+                        result: .failed(reason: "Wield found no window at \(StepRisk.spot(point)), so Wield did not type there."),
+                        note: StepNote(kind: "typeAt", check: "no-window")
+                    )
+                    break
+                }
+                let clicked = await Self.click(at: point)
+                guard case .done = clicked.result else {
+                    outcome = StepOutcome(result: clicked.result, note: StepNote(kind: "typeAt", check: clicked.note.check))
+                    break
+                }
+                switch await waitForFieldFocus(at: point, in: target.appPID) {
+                case .found:
+                    break
+                case .cancelled:
+                    cancelled = true
+                    break steps
+                case .timedOut:
+                    let reason = """
+                        Wield clicked \(StepRisk.spot(point)) in \(target.appName), but the text field there did not get \
+                        the keyboard, so Wield did not type.
+                        """
+                    notes.append(StepNote(kind: "typeAt", check: "no-field-focus"))
+                    await report(index, target, .failed(reason: reason))
+                    break steps
+                }
+                guard !Task.isCancelled else {
+                    cancelled = true
+                    break steps
+                }
+                outcome = await Self.type(text)
+            case .key, .scroll:
                 // Placeholder: the parser that callers use never returns these steps yet.
                 preconditionFailure("not implemented")
             }
@@ -472,6 +515,18 @@ final class ElementReader: @unchecked Sendable {
         return .failure(covered)
     }
 
+    private static func type(_ text: String) async -> StepOutcome {
+        var note = StepNote(kind: "typeAt")
+        do throws(InputPoster.Failure) {
+            try await InputPoster.type(text)
+            note.via = .keyboard
+            return StepOutcome(result: .done(via: .keyboard), note: note)
+        } catch {
+            note.check = error.check
+            return StepOutcome(result: .failed(reason: error.reason), note: note)
+        }
+    }
+
     private static func click(at point: CGPoint) async -> StepOutcome {
         var note = StepNote(kind: "click")
         do throws(InputPoster.Failure) {
@@ -498,11 +553,11 @@ final class ElementReader: @unchecked Sendable {
             case .type(_, nil):
                 guard let targets else { return .failed(StepFailure(Self.noSuchControl, check: "no-control-target")) }
                 return .target(self.focusTarget(of: targets.pid))
-            case let .click(point):
-                return .target(self.target(at: point))
+            case let .click(point), let .typeAt(_, point):
+                return self.pointRead(at: point)
             case .look:
                 return .target(nil)
-            case .typeAt, .key, .scroll:
+            case .key, .scroll:
                 return .target(nil)
             }
         }
@@ -525,13 +580,28 @@ final class ElementReader: @unchecked Sendable {
     /// element there, or with Wield's own window on top, the topmost other window in the list
     /// names the app.
     private func target(at point: CGPoint) -> StepTarget? {
+        switch pointRead(at: point) {
+        case let .pointTarget(target, _): target
+        case .wieldOnTop, .target, .failed: nil
+        }
+    }
+
+    /// A coordinate step's target read. Wield's own window on top of the point is its own
+    /// answer: the gate pauses there, and a pop-up of another app above Wield's window is not
+    /// mistaken for Wield. With no hit-test answer, the window list names the app.
+    private func pointRead(at point: CGPoint) -> TargetRead {
         var hit: AXUIElement?
         var pid: pid_t = 0
         if AXUIElementCopyElementAtPosition(systemWide, Float(point.x), Float(point.y), &hit) == .success,
-           let hit, AXUIElementGetPid(hit, &pid) == .success, pid != ownPID {
+           let hit, AXUIElementGetPid(hit, &pid) == .success {
+            guard pid != ownPID else { return .wieldOnTop }
             let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "the app"
-            return describeTarget(hit, pid: pid, appName: appName)
+            return .pointTarget(describeTarget(hit, pid: pid, appName: appName), hitTestFailed: false)
         }
+        return .pointTarget(windowListTarget(at: point), hitTestFailed: true)
+    }
+
+    private func windowListTarget(at point: CGPoint) -> StepTarget? {
         guard let window = topWindow(at: point) else { return nil }
         var found: AXUIElement?
         let error = AXUIElementCopyElementAtPosition(appElement(for: window.pid), Float(point.x), Float(point.y), &found)
@@ -640,6 +710,33 @@ final class ElementReader: @unchecked Sendable {
         }
         // A Stop during the last poll's read is a stop, not a step failure.
         return Task.isCancelled ? .cancelled : .timedOut
+    }
+
+    /// Polls until the app that gets key events is the target app and its focused element takes
+    /// text and holds the point. A field that already had focus passes on the first poll.
+    private func waitForFieldFocus(at point: CGPoint, in pid: pid_t) async -> FocusWait {
+        for poll in 1...Self.focusPollCount {
+            guard !Task.isCancelled else { return .cancelled }
+            if await keyboardApp() == pid, await onQueue({ self.focusedFieldHolds(point, in: pid) }) { return .found }
+            if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
+        }
+        return Task.isCancelled ? .cancelled : .timedOut
+    }
+
+    /// The app that gets key events: Wield while one of its windows is key, else the frontmost
+    /// app. E4 found that the system-wide focused application read fails with cannotComplete
+    /// at once, while the frontmost app was named, so this reads the frontmost app.
+    private func keyboardApp() async -> pid_t? {
+        let own = ownPID
+        return await MainActor.run {
+            if NSApp.windows.contains(where: \.isKeyWindow) { return own }
+            return NSWorkspace.shared.frontmostApplication?.processIdentifier
+        }
+    }
+
+    private func focusedFieldHolds(_ point: CGPoint, in pid: pid_t) -> Bool {
+        guard let focused = focusedElement(in: pid), takesText(focused), let frame = frame(of: focused) else { return false }
+        return frame.contains(point)
     }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
@@ -1489,6 +1586,10 @@ private enum TextWrite {
 
 private enum TargetRead {
     case target(StepTarget?)
+    /// A coordinate step's target. `hitTestFailed` is true when the window list named it.
+    case pointTarget(StepTarget?, hitTestFailed: Bool)
+    /// The window server found one of Wield's own windows on top at the point.
+    case wieldOnTop
     case failed(StepFailure)
 }
 
@@ -1584,15 +1685,16 @@ private extension ActionStep {
         case .type: "type"
         case .click: "click"
         case .look: "look"
-        case .typeAt, .key, .scroll: "not-implemented"
+        case .typeAt: "typeAt"
+        case .key, .scroll: "not-implemented"
         }
     }
 
     /// The screen point a coordinate step acts at, for the gate's Wield-window check.
     var point: CGPoint? {
         switch self {
-        case let .click(point): point
-        case .replace, .press, .type, .look, .typeAt, .key, .scroll: nil
+        case let .click(point), let .typeAt(_, point): point
+        case .replace, .press, .type, .look, .key, .scroll: nil
         }
     }
 }

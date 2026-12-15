@@ -85,8 +85,10 @@ public enum ActionStep: Sendable, Equatable {
     case click(at: CGPoint)
     /// Posts nothing. The loop takes a new screenshot after the batch.
     case look
-    // Placeholders so the acceptance tests build. Nothing parses or runs these yet.
+    /// A real click at a global top-left screen point, then the text as key events once the
+    /// field there has the keyboard.
     case typeAt(text: String, at: CGPoint)
+    // Placeholders so the acceptance tests build. Nothing parses or runs these yet.
     case key(ActionKey, modifiers: Set<ActionKey.Modifier>)
     case scroll(at: CGPoint, lines: Int)
 }
@@ -142,7 +144,10 @@ public extension ActionStep {
             return "Click \(Self.place(point, target: target))."
         case .look:
             return "Look at the screen."
-        case .typeAt, .key, .scroll:
+        case let .typeAt(_, point):
+            let place = Self.place(point, target: target)
+            return target?.kind != nil && target?.label != nil ? "Type this text into \(place):" : "Type this text \(place):"
+        case .key, .scroll:
             return "Not implemented."
         }
     }
@@ -166,6 +171,7 @@ public enum ActionReply {
     static let closeTag = "</wield_actions>"
     private static let fence = "```"
     private static let stepTextLimit = 10_000
+    private static let typedTextLimit = 1_000
     private static let stepLimit = 10
     private static let noContextReason = "you did not point at anything. Point at the element first"
 
@@ -214,7 +220,8 @@ public enum ActionReply {
                 throw ActionReplyError.malformed("step \(number) has no action")
             }
             if try isMarked(entry, step: number) { marked.insert(index) }
-            if case let .unavailable(reason) = scope, ["replace", "press", "type"].contains(action) {
+            let isCoordinateType = action == "type" && (entry["x"] != nil || entry["y"] != nil)
+            if case let .unavailable(reason) = scope, ["replace", "press", "type"].contains(action), !isCoordinateType {
                 throw ActionReplyError.elementStepUnavailable(reason: reason)
             }
             // Under a region the element steps threw above, so they never read these values.
@@ -233,6 +240,14 @@ public enum ActionReply {
                 let id = try controlID(of: entry, step: number)
                 try checkTarget(id, in: scope, controls: controls, listCut: listCut)
                 steps.append(.press(control: id))
+            case "type" where entry["x"] != nil || entry["y"] != nil:
+                guard entry["control"] == nil else {
+                    throw ActionReplyError.malformed("step \(number) has both a control and x and y")
+                }
+                let typed = try stepText(of: entry, step: number)
+                guard !typed.isEmpty else { throw ActionReplyError.missingText(step: number) }
+                guard typed.count <= typedTextLimit else { throw ActionReplyError.typedTextTooLong(step: number) }
+                steps.append(.typeAt(text: typed, at: try point(of: entry, step: number, in: picture)))
             case "type":
                 let typed = try stepText(of: entry, step: number)
                 guard !typed.isEmpty else { throw ActionReplyError.missingText(step: number) }
@@ -368,9 +383,9 @@ public enum ActionReplyError: LocalizedError, Equatable {
     case noPicture
     case outsidePicture(step: Int)
     case elementStepUnavailable(reason: String)
-    // Placeholders so the acceptance tests build. Nothing throws these yet.
-    case unknownKey(String)
     case typedTextTooLong(step: Int)
+    // Placeholder so the acceptance tests build. Nothing throws it yet.
+    case unknownKey(String)
 
     public var errorDescription: String? {
         switch self {
@@ -412,7 +427,9 @@ public enum ActionReplyError: LocalizedError, Equatable {
             "Step \(step) points outside the screenshot."
         case let .elementStepUnavailable(reason):
             "Wield cannot use replace, press, or type with a control here: \(reason)."
-        case .unknownKey, .typedTextTooLong:
+        case let .typedTextTooLong(step):
+            "Step \(step) types more than 1,000 characters with the keyboard. Wield types at most 1,000 that way."
+        case .unknownKey:
             "Not implemented."
         }
     }

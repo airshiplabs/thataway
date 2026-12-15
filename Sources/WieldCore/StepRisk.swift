@@ -63,10 +63,17 @@ public enum StepRisk {
         heldShortcuts: Set<KeyChord>
     ) -> Verdict {
         if case .look = step { return .run }
+        if case let .typeAt(_, point) = step, let refusal = typeAtRefusal(at: point, target: target) { return refusal }
         if markedByModel { return .ask(reason: "The model says this step sends, deletes, buys, or submits.") }
         switch step {
-        case let .type(text, _) where text.contains(where: \.isNewline):
-            return .ask(reason: "The text ends a line, which can send or submit.")
+        case let .type(text, _) where text.contains(where: \.isNewline),
+             let .typeAt(text, _) where text.contains(where: \.isNewline):
+            return .ask(reason: lineBreakReason)
+        case let .typeAt(_, point):
+            guard let target, target.takesText else {
+                return .ask(reason: "Wield cannot tell that \(spot(point))\(target.map { " in \($0.appName)" } ?? "") is a text field.")
+            }
+            return .run
         case .replace(text: ""):
             return .ask(reason: "It deletes the text.")
         case .replace, .type, .look:
@@ -75,10 +82,28 @@ public enum StepRisk {
             return pointerVerdict(at: point, target: target, typedSinceButton: typedSinceButton)
         case .press:
             return pointerVerdict(at: nil, target: target, typedSinceButton: typedSinceButton)
-        case .typeAt, .key, .scroll:
+        case .key, .scroll:
             // Placeholder: the parser that callers use never returns these steps yet.
             return .refuse(reason: "Not implemented.", check: "not-implemented")
         }
+    }
+
+    static let lineBreakReason = "The text ends a line, which can send or submit."
+
+    /// Rules 3 and 4: a typeAt that cannot reach a text field is refused before its click.
+    private static func typeAtRefusal(at point: CGPoint, target: StepTarget?) -> Verdict? {
+        guard let target else {
+            return .refuse(reason: "Wield found no window at \(spot(point)), so Wield did not type there.", check: "no-window")
+        }
+        if target.isSecure { return .refuse(reason: "Wield does not type into password fields.", check: "secure-field") }
+        if let kind = target.kind, !kind.takesText {
+            let label = TextFlattening.snippet(target.label ?? "", limit: PointControl.labelLimit)
+            return .refuse(
+                reason: "\(spot(point)) in \(target.appName) is the \(kind.noun) \"\(label)\", not a text field, so Wield did not type there.",
+                check: "not-a-field"
+            )
+        }
+        return nil
     }
 
     /// A point as the card and the asks name it, in whole screen points.

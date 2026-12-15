@@ -37,7 +37,10 @@ The session holds:
   accessibility text), `renameSend` (renames Send to Archive), `showCover`
   (opens a window at the pop-up menu layer over `underCover`), and `cover`
   (that window's Delete button, present while it shows), and `pointerOnly` (a
-  button that Accessibility lists with no press action). `clicks` counts the
+  button that Accessibility lists with no press action), `noFocus` (a field
+  Accessibility can edit that never takes keyboard focus), and `slider`.
+  `scrollText` is the text view's text and `sliderValue` the slider's value,
+  both live. `clicks` counts the
   clicks each button got.
 - **Stub model**: an OpenAI-compatible server that saves every request and
   replies `Stub reply N. You asked: "<question>"`. Model `stub-script`

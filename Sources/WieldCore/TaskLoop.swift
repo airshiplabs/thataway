@@ -76,13 +76,13 @@ public struct TaskLoop: Sendable, Equatable {
     public mutating func stepTaken(_ step: ActionStep, target: StepTarget?) {
         stepsTaken += 1
         switch step {
-        case .replace, .type:
+        case .replace, .type, .typeAt:
             typedSinceButton = true
         case .click, .press:
             if target?.kind == .button { typedSinceButton = false }
         case .look:
             break
-        case .typeAt, .key, .scroll:
+        case .key, .scroll:
             break
         }
     }

@@ -281,7 +281,12 @@ final class ChatViewModel {
     private func runBatch(_ plan: ActionPlan, in messageID: UUID, replacing: String?) {
         var run = ActionRun(plan: plan, replacing: replacing)
         runWatch = runWatch ?? Stopwatch("action-run")
-        let postsInput = plan.steps.contains { if case .click = $0 { true } else { false } }
+        let postsInput = plan.steps.contains { step in
+            switch step {
+            case .click, .typeAt: true
+            default: false
+            }
+        }
         let targets = capture?.targets
         guard Permissions.accessibilityGranted, !postsInput || Permissions.inputPostingGranted else {
             run.block(reason: Permissions.accessibilityNeededToAct)

@@ -159,6 +159,9 @@ graph TD
 - A click at a point acts on whatever app window is at that point. Right
   before it, Wield reads the element there. That reading decides whether the
   step runs or waits for you.
+- Typing at a point clicks there, then types with the keyboard only once the
+  app in front has given that point's text field the keyboard. It never
+  types into a password field or a control that takes no text.
 - Every build is signed with the hardened runtime. A new protected resource,
   such as the camera, needs a key in `Resources/Wield.entitlements` as well as
   a usage string in `Resources/Info.plist`. Without the key macOS denies
@@ -222,8 +225,9 @@ has not been measured yet.
   fields, such as an email body.
 - Chrome reports a change to a web field late, so the card can say that Chrome
   did not take a change that it took. Look at the field.
-- In Safari and Chrome, Wield types only into an empty web field. To change a
-  web field that holds text, point at it and ask for an edit.
+- In Safari and Chrome, a `type` with a control types only into an empty web
+  field. A `type` at a point clicks first, so it types into a filled one where
+  the click put the cursor.
 - A `press` does not use a control when another clickable control in the
   area has the same label. A `type` with a control does not type into a field
   when another field there has the same label. Neither uses a control when

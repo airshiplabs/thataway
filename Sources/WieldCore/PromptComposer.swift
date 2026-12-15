@@ -25,7 +25,8 @@ public enum PromptComposer {
         <wield_actions>
         [{"action": "replace", "text": "<new text>"}, {"action": "press", "control": 3}, \
         {"action": "type", "text": "<text>", "control": 4}, {"action": "type", "text": "<text>"}, \
-        {"action": "click", "x": 120, "y": 48}, {"action": "look"}]
+        {"action": "click", "x": 120, "y": 48}, {"action": "type", "text": "<text>", "x": 120, "y": 48}, \
+        {"action": "look"}]
         </wield_actions>
         A replace swaps all of the text in <pointed_content> for the new text. Use at most one replace, \
         and put it before any type. A type adds text at the cursor of a text control from \
@@ -34,7 +35,10 @@ public enum PromptComposer {
         line has no note. If the user means a control with a note, say why Wield cannot use it, and \
         ask the user to point at that control. Use press, type with a control, or replace for a \
         control listed without a note, not a click. A click clicks at x and y, which are pixels of the \
-        attached screenshot counted from its top-left corner. End the list after a step that changes \
+        attached screenshot counted from its top-left corner. A type with x and y clicks there, then \
+        types the text with the keyboard, at most 1,000 characters. Type at x and y only into a text \
+        field. To add to a web field in Safari or Chrome that already holds text, type at x and y \
+        where the text goes. End the list after a step that changes \
         what the screen shows. After your steps run, Wield sends a new screenshot of the whole screen \
         and asks you again. A look takes that screenshot with no other step. When the task is done, \
         reply with no block, or end the list with {"action": "done"}. \
