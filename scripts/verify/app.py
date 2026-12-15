@@ -170,7 +170,7 @@ class Run:
         if not self.screen_recording:
             return
         state = self.wield.state()
-        frames = [state["settingsFrame"]] if state.get("settingsFrame") else [self.fixture["window"]]
+        frames = [state["settingsFrame"]] if state.get("settingsFrame") else [self.fixture["window"], self.fixture["webWindow"]]
         if state["panel"]["open"]:
             frames.append(state["panel"]["frame"])
         self.wield.screenshot(self.e.picture_path(name), union(frames))
@@ -2329,8 +2329,9 @@ def act_hover_swap(run):
     if not acting_possible(run, name):
         return
     search, next_button = fixture_frame(run, "webSearch"), fixture_frame(run, "webNext")
-    # Page two's content, right of Next and left of its scroll bar.
-    content = (next_button["x"] + next_button["width"] + 120, next_button["y"] + next_button["height"] / 2)
+    # Page two's content, halfway between Next and its scroll bar.
+    bar = fixture_frame(run, "webTwoScrollBar")
+    content = ((next_button["x"] + next_button["width"] + bar["x"]) / 2, next_button["y"] + next_button["height"] / 2)
 
     def events(kind):
         return run.fixture_now()["webEvents"]["two"][kind]
@@ -2395,14 +2396,15 @@ def inside_points(frame, inset):
 
 
 def start_decoy(run, scenario):
-    """Starts a second app's window beside the fixture window: the fixture binary run as its
-    own process, bright green, with a digit key. Returns the process and its frames, or None
-    after recording why it cannot run."""
-    window = run.fixture_now()["window"]
+    """Starts a second app's window beside the fixture window, below the fixture's web window:
+    the fixture binary run as its own process, bright green, with a digit key. Returns the
+    process and its frames, or None after recording why it cannot run."""
+    window, web = run.fixture_now()["window"], run.fixture_now()["webWindow"]
     frames_file = run.directory / "decoy.json"
     frames_file.unlink(missing_ok=True)
     process = subprocess.Popen(
-        [str(harness.FIXTURE_BINARY), "decoy", str(frames_file), "%g" % (window["x"] + window["width"] + 24), "%g" % (window["y"] + 40)],
+        [str(harness.FIXTURE_BINARY), "decoy", str(frames_file), "%g" % (window["x"] + window["width"] + 24),
+         "%g" % (web["y"] + web["height"] + 24)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     decoy = watch(lambda: harness.read_json(frames_file), bool, 5.0)
@@ -2458,12 +2460,13 @@ def act_other_app(run):
             return
 
         # The dragged area starts in the fixture window and ends inside the second app's window.
-        # Its centre is in the fixture, so the fixture is the app the user pointed at.
+        # Its centre is in the fixture, so the fixture is the app the user pointed at. It reaches
+        # up to the label's end, which sits above the second app's window.
         window, shown = run.fixture_now()["window"], decoy["window"]
-        left = window["x"] + window["width"] - 300
-        region = {"x": left, "y": shown["y"], "width": shown["x"] + shown["width"] - left, "height": shown["height"]}
         label = fixture_frame(run, "label")
         label_point = (label["x"] + label["width"] - 20, label["y"] + label["height"] / 2)
+        left, top = window["x"] + window["width"] - 300, min(shown["y"], label_point[1] - 12)
+        region = {"x": left, "y": top, "width": shown["x"] + shown["width"] - left, "height": shown["y"] + shown["height"] - top}
         if not contains(window, center(region)) or not contains(region, label_point):
             raise harness.Failure(
                 "the dragged area %s does not have its centre in the fixture window %s and the label's end at %s"
