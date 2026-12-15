@@ -110,6 +110,20 @@ final class NoFocusField: NSTextField {
     override func mouseDown(with event: NSEvent) {}
 }
 
+/// A label that turns into a text field on a click and takes the keyboard, as a click-to-edit
+/// title does. Before the click Accessibility reads static text, which takes no text.
+final class ClickToEditField: NSTextField {
+    static let text = "Click to edit"
+
+    override func mouseDown(with event: NSEvent) {
+        guard !isEditable else { return super.mouseDown(with: event) }
+        isEditable = true
+        isBordered = true
+        drawsBackground = true
+        window?.makeFirstResponder(self)
+    }
+}
+
 /// A web page with two text fields, so a check can type into a field inside a web area. It
 /// loads from a string and reaches no network. Its address is on the reserved `.test` domain,
 /// so Wield can tell it from the second page. Search is the lowest element of the web window,
@@ -249,6 +263,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
     private let symbolOnly = NSButton(title: Fixture.symbolTitle, target: nil, action: nil)
     /// A label with a letter outside English, which the word list cannot judge.
     private let foreignLabel = NSButton(title: Fixture.foreignTitle, target: nil, action: nil)
+    private let clickToEdit = ClickToEditField(labelWithString: ClickToEditField.text)
     private let showCover = NSButton(title: "Show Cover", target: nil, action: nil)
     private let underCover = NSButton(title: "Under Cover", target: nil, action: nil)
     private let pointerOnly = PointerOnlyButton()
@@ -314,6 +329,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         foreignLabel.frame = CGRect(x: 128, y: 16, width: 112, height: 32)
         foreignLabel.target = self
         foreignLabel.action = #selector(clickedForeignLabel)
+        clickToEdit.frame = CGRect(x: 256, y: 20, width: 160, height: 24)
+        clickToEdit.delegate = self
         // Below the canvas, which ends at y 456.
         renameSend.frame = CGRect(x: 64, y: 472, width: 140, height: 32)
         renameSend.target = self
@@ -375,7 +392,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: WebFields.messageName)
         [label, button, send, note, scroll, canvas, renameSend, showCover, underCover, pointerOnly, noFocus, slider, titleField, openNotes,
-         hoverBox, nestedItem, symbolOnly, foreignLabel]
+         hoverBox, nestedItem, symbolOnly, foreignLabel, clickToEdit]
             .forEach(content.addSubview)
         let webContent = FlippedView(frame: CGRect(origin: .zero, size: Self.webContentSize))
         webViewTwo = WKWebView(frame: CGRect(origin: CGPoint(x: 8, y: 8), size: WebPageTwo.size), configuration: configuration)
@@ -523,6 +540,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextVi
             "send": element(screenFrame(of: send), text: send.title),
             "symbolOnly": element(screenFrame(of: symbolOnly), text: symbolOnly.title),
             "foreignLabel": element(screenFrame(of: foreignLabel), text: foreignLabel.title),
+            "clickToEdit": element(screenFrame(of: clickToEdit), text: clickToEdit.stringValue),
             "note": element(screenFrame(of: note), text: Self.noteText),
             "renameSend": element(screenFrame(of: renameSend), text: renameSend.title),
             "showCover": element(screenFrame(of: showCover), text: showCover.title),

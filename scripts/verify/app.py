@@ -1329,6 +1329,28 @@ def act_approval(run):
     )
     close_panel(run)
 
+    # A typeAt at a label that turns into a field on a click asks, since the label takes no text.
+    # After Approve the click opens the field there, and Wield types into it.
+    write_script(run, [{"reply": actions(type_center("Ann"))}, {"reply": "Done."}])
+    edit_frame = fixture_frame(run, "clickToEdit")
+    pick_frame(run, name, edit_frame)
+    run.ask(name, "Type Ann here.")
+    state = run.expect(
+        name, "a typeAt at a click-to-edit label asks whether the point is a text field",
+        lambda s: "is a text field." in (runs_of(s)[0].get("waiting") or ""), 'an ask with "is a text field."', waiting,
+    )
+    run.shot("approval-click-to-edit")
+    run.click(*panel_button(state, "ask.Approve"))
+    run.expect(
+        name, "after Approve Wield types into the field the click opened at that point",
+        lambda s: "Ann" in run.fixture_now()["clickToEdit"]["text"] and loop_of(s).get("end") == "done",
+        'click-to-edit text holds "Ann", panel.loop.end "done"',
+        lambda s: "text %r, %s, summary %s" % (
+            run.fixture_now()["clickToEdit"]["text"], loop_of(s), runs_of(s)[0].get("summary") if runs_of(s) else "no card"),
+        timeout=10,
+    )
+    close_panel(run)
+
     # A window above the app windows covers Under Cover. The target read sees its Delete button and asks.
     run.click(*center(run.frame("showCover")))
     shown, _ = run.wield.wait(lambda _: "cover" in run.fixture_now(), 3)
