@@ -1,5 +1,8 @@
 import AppKit
 import CoreGraphics
+#if WIELD_TEST_HOOKS
+import os
+#endif
 import WieldCore
 
 /// Posts real pointer and key events for a step. Every event carries `marker`, so the input
@@ -15,23 +18,47 @@ enum InputPoster {
 
     private static let gap: Duration = .milliseconds(12)
 
-    /// Moves the pointer onto the point, from one point above and left of it, as a hand
-    /// arrives. A click or a scroll posts this first, so Wield can read the point again with
-    /// the pointer there.
-    static func move(to point: CGPoint) async throws(Failure) {
-        for event in try [mouse(.mouseMoved, at: CGPoint(x: point.x - 1, y: point.y - 1)), mouse(.mouseMoved, at: point)] {
-            event.post(tap: .cghidEventTap)
-            try? await Task.sleep(for: gap)
-        }
+    #if WIELD_TEST_HOOKS
+    private static let keyPostDelayLock = OSAllocatedUnfairLock(initialState: 0.0)
+
+    /// Seconds `press` waits after its checks and right before its last cancel check, so a
+    /// check can stop or pause a run there. A cancel does not cut the wait short.
+    static var keyPostDelay: Double {
+        get { keyPostDelayLock.withLock { $0 } }
+        set { keyPostDelayLock.withLock { $0 = newValue } }
     }
 
-    /// Clicks at the point, where `move(to:)` put the pointer. Once the mouse down posts, the
-    /// mouse up posts too, so a cancel never leaves the button held.
-    static func click(at point: CGPoint) async throws(Failure) {
-        for event in try [mouse(.leftMouseDown, at: point), mouse(.leftMouseUp, at: point)] {
+    private static func waitForKeyPostDelay() async {
+        let delay = keyPostDelay
+        // An unstructured task, so the run's cancel does not reach the sleep.
+        if delay > 0 { await Task { try? await Task.sleep(for: .seconds(delay)) }.value }
+    }
+    #endif
+
+    /// Moves the pointer onto the point, from one point above and left of it, as a hand
+    /// arrives. A click or a scroll posts this first, so Wield can read the point again with
+    /// the pointer there. A cancel stops it before the next move.
+    static func move(to point: CGPoint) async throws(Failure) -> Stop? {
+        for event in try [mouse(.mouseMoved, at: CGPoint(x: point.x - 1, y: point.y - 1)), mouse(.mouseMoved, at: point)] {
+            if Task.isCancelled { return .cancelled }
             event.post(tap: .cghidEventTap)
             try? await Task.sleep(for: gap)
         }
+        return nil
+    }
+
+    /// Clicks at the point, where `move(to:)` put the pointer. A cancel before the mouse down
+    /// posts nothing. Once the mouse down posts, the mouse up posts too, so a cancel never
+    /// leaves the button held.
+    static func click(at point: CGPoint) async throws(Failure) -> Stop? {
+        let down = try mouse(.leftMouseDown, at: point)
+        let up = try mouse(.leftMouseUp, at: point)
+        if Task.isCancelled { return .cancelled }
+        down.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: gap)
+        up.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: gap)
+        return nil
     }
 
     /// Why Wield stopped posting before the last event.
@@ -42,13 +69,14 @@ enum InputPoster {
     }
 
     /// Types the text one character per key event pair, as a keyboard would, with key code 0
-    /// and the character as the event's string. Before each character it checks for a cancel
-    /// and for a Wield key window, and stops there.
+    /// and the character as the event's string. Before each character it checks for a Wield
+    /// key window, then for a cancel with no wait between that check and the key events, and
+    /// stops there.
     static func type(_ text: String) async throws(Failure) -> (typed: Int, stop: Stop?) {
         var typed = 0
         for character in text {
-            if Task.isCancelled { return (typed, .cancelled) }
             if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return (typed, .wieldHasKeys) }
+            if Task.isCancelled { return (typed, .cancelled) }
             let units = Array(String(character).utf16)
             for keyDown in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown) else {
@@ -66,9 +94,14 @@ enum InputPoster {
     }
 
     /// Presses one key with its modifiers held. It reads Wield's key windows once before key
-    /// down, and posts nothing when one holds the keyboard.
+    /// down, and posts nothing when one holds the keyboard. It then checks for a cancel with no
+    /// wait before key down. Once key down posts, key up posts too.
     static func press(_ key: ActionKey, modifiers: Set<ActionKey.Modifier>) async throws(Failure) -> Stop? {
         if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return .wieldHasKeys }
+        #if WIELD_TEST_HOOKS
+        await waitForKeyPostDelay()
+        #endif
+        if Task.isCancelled { return .cancelled }
         let flags = modifiers.reduce(into: CGEventFlags()) { flags, modifier in
             switch modifier {
             case .shift: flags.insert(.maskShift)
@@ -90,8 +123,8 @@ enum InputPoster {
     }
 
     /// Scrolls at the point, where `move(to:)` put the pointer, by whole lines. Positive lines
-    /// scroll down.
-    static func scroll(at point: CGPoint, lines: Int) async throws(Failure) {
+    /// scroll down. A cancel before the wheel event posts nothing.
+    static func scroll(at point: CGPoint, lines: Int) async throws(Failure) -> Stop? {
         // A positive wheel value scrolls up.
         guard let event = CGEvent(
             scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(-lines), wheel2: 0, wheel3: 0
@@ -100,8 +133,10 @@ enum InputPoster {
         }
         event.location = point
         event.setIntegerValueField(.eventSourceUserData, value: marker)
+        if Task.isCancelled { return .cancelled }
         event.post(tap: .cghidEventTap)
         try? await Task.sleep(for: gap)
+        return nil
     }
 
     private static func mouse(_ type: CGEventType, at point: CGPoint) throws(Failure) -> CGEvent {

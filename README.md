@@ -207,6 +207,10 @@ graph TD
 - Typing at a point clicks there, then types with the keyboard only once the
   app in front has given that point's text field the keyboard. It never
   types into a password field or a control that takes no text.
+- A Stop or a pause keeps every later input event from posting. Wield checks
+  for one right before each key, typed character, pointer move, click, and
+  scroll, after its last wait. Only the mouse up or key up that ends a press
+  already down still posts.
 - A key step goes to the app in front, which holds the keyboard. Wield never
   presses one of its own shortcuts, and asks first before Return, Delete,
   Forward Delete, Space, or a key with Command, Option, or Control.

@@ -1507,6 +1507,31 @@ def act_interrupt(run):
     )
     close_panel(run)
 
+    # Esc after the gate, while Wield waits right before it posts a key, keeps the key from posting.
+    run.click(*center(run.frame("textView")))
+    run.wield.send("key-post-delay", seconds=2)
+    try:
+        write_script(run, [{"reply": actions('{"action": "key", "key": "tab"}')}])
+        text_before = scroll_text(run)
+        pick_frame(run, name, run.frame("textView"))
+        run.ask(name, "Press tab here.")
+        run.expect(
+            name, "the key step passes the gate and waits to post", lambda s: runs_of(s) and runs_of(s)[0].get("phase") == "running",
+            'run phase "running"', lambda s: runs_of(s)[0].get("phase") if runs_of(s) else "no card", timeout=3,
+        )
+        run.wield.key("escape")
+        typed, _ = run.wield.wait(lambda _: scroll_text(run) != text_before, 3.5)
+        state = run.wield.state()
+        run.e.check(
+            name, "Esc while Wield waits to post a key posts no key, and the step did not run",
+            not typed and runs_of(state)[0]["steps"][0]["state"] == "pending" and loop_of(state).get("end") == "stopped",
+            'text view unchanged, step pending, panel.loop.end "stopped"',
+            "text view changed=%s, step %s, end %s" % (typed, runs_of(state)[0]["steps"][0]["state"], loop_of(state).get("end")),
+        )
+    finally:
+        run.wield.send("key-post-delay", seconds=0)
+    close_panel(run)
+
     long_text = ("Wield types this line one key at a time. " * 5)[:200]
 
     # A key press during a long typeAt stops the typing between characters and pauses the run.

@@ -342,6 +342,8 @@ extension AppDelegate {
             appState.settings.selectedID = try connection(named: try text("name")).id
         case "target-read-delay":
             reader.targetReadDelay = try number("seconds")
+        case "key-post-delay":
+            InputPoster.keyPostDelay = try number("seconds")
         case "write-api-key":
             Keychain.write(try text("key"), account: try connection(named: try text("name")).id.uuidString)
         default:

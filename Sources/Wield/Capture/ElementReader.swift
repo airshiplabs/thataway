@@ -283,7 +283,10 @@ final class ElementReader: @unchecked Sendable {
     /// Does the steps from index `first` in order and stops after the first failure. Before
     /// each step it reads the step's target and asks the gate. A Stop can land during either
     /// wait, so it checks for a cancel after each one, and no await comes between the last
-    /// check and the step. Each Accessibility step sends its AX calls to the reader queue as
+    /// check and an Accessibility step. A step that posts input waits more on the way, so
+    /// `InputPoster` checks for a cancel again right before each event, after its last wait.
+    /// After a cancel it posts only the mouse up or key up that ends a press already down.
+    /// Each Accessibility step sends its AX calls to the reader queue as
     /// one closure, so calls from two runs never interleave on one field. `afterPress` is the
     /// `RunEnd.afterPress` of the chunk that ended before step `first`.
     func run(
@@ -424,7 +427,11 @@ final class ElementReader: @unchecked Sendable {
                     self.typeAtFocus(text, held: focus, targets: targets, appName: appName)
                 }
             case let .click(point):
-                outcome = await Self.click(at: point)
+                guard let clicked = await Self.click(at: point) else {
+                    cancelled = true
+                    break steps
+                }
+                outcome = clicked
             case .look:
                 // The loop takes the screenshot after the batch. The step posts nothing.
                 outcome = StepOutcome(result: .done(via: .screen), note: StepNote(kind: "look").via(.screen))
@@ -437,7 +444,10 @@ final class ElementReader: @unchecked Sendable {
                     )
                     break
                 }
-                let clicked = await Self.click(at: point)
+                guard let clicked = await Self.click(at: point) else {
+                    cancelled = true
+                    break steps
+                }
                 guard case .done = clicked.result else {
                     outcome = StepOutcome(result: clicked.result, note: StepNote(kind: "typeAt", check: clicked.note.check))
                     break
@@ -466,8 +476,14 @@ final class ElementReader: @unchecked Sendable {
                     break
                 }
                 do throws(InputPoster.Failure) {
-                    if try await InputPoster.press(key, modifiers: modifiers) != nil {
+                    switch try await InputPoster.press(key, modifiers: modifiers) {
+                    case nil:
+                        break
+                    case .wieldHasKeys:
                         end.halt = .pause(.wieldHasKeys)
+                        break steps
+                    case .cancelled:
+                        cancelled = true
                         break steps
                     }
                     outcome = StepOutcome(result: .done(via: .keyboard), note: note.via(.keyboard))
@@ -478,7 +494,10 @@ final class ElementReader: @unchecked Sendable {
             case let .scroll(point, lines):
                 var note = StepNote(kind: "scroll")
                 do throws(InputPoster.Failure) {
-                    try await InputPoster.scroll(at: point, lines: lines)
+                    if try await InputPoster.scroll(at: point, lines: lines) == .cancelled {
+                        cancelled = true
+                        break steps
+                    }
                     outcome = StepOutcome(result: .done(via: .pointer), note: note.via(.pointer))
                 } catch {
                     note.check = error.check
@@ -560,9 +579,8 @@ final class ElementReader: @unchecked Sendable {
         // A type with no control after this press needs the focus from before the click, so it
         // types only into a field that the click focused.
         let focusBefore = await onQueue { self.focusedElement(in: targets.pid).map(AXElementBox.init) }
-        guard !Task.isCancelled else { return .cancelled }
         do throws(InputPoster.Failure) {
-            try await InputPoster.move(to: centre)
+            if try await InputPoster.move(to: centre) == .cancelled { return .cancelled }
         } catch {
             note.check = error.check
             return .done(StepOutcome(result: .failed(reason: error.reason), note: note))
@@ -599,8 +617,7 @@ final class ElementReader: @unchecked Sendable {
         case .cancelled:
             return .cancelled
         }
-        guard !Task.isCancelled else { return .cancelled }
-        let clicked = await Self.click(at: centre)
+        guard let clicked = await Self.click(at: centre) else { return .cancelled }
         guard case .done = clicked.result else { return .done(clicked) }
         return .done(StepOutcome(
             result: .done(via: .pointerInstead), note: note.via(.pointerInstead), focusBeforePress: focusBefore
@@ -703,7 +720,7 @@ final class ElementReader: @unchecked Sendable {
         gate: @MainActor @Sendable (Int, ActionStep, StepTarget?, CGPoint?) async -> Gate
     ) async -> PointerCheck {
         do throws(InputPoster.Failure) {
-            try await InputPoster.move(to: point)
+            if try await InputPoster.move(to: point) == .cancelled { return .cancelled }
         } catch {
             return .fail(reason: error.reason, check: error.check)
         }
@@ -774,10 +791,11 @@ final class ElementReader: @unchecked Sendable {
         "What is at \(StepRisk.spot(point)) changed when the pointer moved there, so Wield did not \(verb)."
     }
 
-    private static func click(at point: CGPoint) async -> StepOutcome {
+    /// The click's outcome, or nil when a cancel kept the mouse down from posting.
+    private static func click(at point: CGPoint) async -> StepOutcome? {
         var note = StepNote(kind: "click")
         do throws(InputPoster.Failure) {
-            try await InputPoster.click(at: point)
+            if try await InputPoster.click(at: point) == .cancelled { return nil }
             note.via = .pointer
             return StepOutcome(result: .done(via: .pointer), note: note)
         } catch {
