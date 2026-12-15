@@ -1749,12 +1749,24 @@ def act_accessibility_first(run):
 
     # A pointer press judges the control's centre as a click judges a point. Item 5 has a Delete
     # button nested at its centre, so the read there finds Delete, not Item 5, and nothing gets a
-    # click. The pick points at Item 5's left edge, off Delete, so the scan lists Item 5.
+    # click. The pick points at Item 5's left edge, off Delete, so the scan lists Item 5. Item 5's
+    # child text "Delete" is one of its label sources, so the gate asks first and names it. The
+    # approval covers Item 5 only, so the centre check still stops the press.
     item = fixture_frame(run, "nestedItem")
     write_script(run, [{"reply": actions('{"action": "press", "control": {control:Item 5}}')}, {"reply": "Done."}])
     item_before, delete_before = clicks(run, "nestedItem"), clicks(run, "nestedDelete")
     pick_frame(run, name, {"x": item["x"], "y": item["y"], "width": 12, "height": item["height"]})
     run.ask(name, "Press Item 5.")
+    state = run.expect(
+        name, "a press on Item 5 asks and names its child text Delete, and neither button gets a click",
+        lambda s: '"Delete" can delete' in ((runs_of(s)[0].get("waiting") if runs_of(s) else None) or "")
+        and clicks(run, "nestedItem") == item_before and clicks(run, "nestedDelete") == delete_before,
+        'an ask with "\"Delete\" can delete", 0 clicks on Item 5 and Delete',
+        lambda s: '%s, %d clicks on Item 5, %d on Delete' % (
+            runs_of(s)[0].get("waiting") if runs_of(s) else "no card",
+            clicks(run, "nestedItem") - item_before, clicks(run, "nestedDelete") - delete_before),
+    )
+    run.click(*panel_button(state, "ask.Approve"))
     run.expect(
         name, "a pointer press on a button with a Delete button nested at its centre fails, and neither button gets a click",
         lambda s: (runs_of(s)[0].get("summary") or "").startswith("Step 1 of 1 failed:")
