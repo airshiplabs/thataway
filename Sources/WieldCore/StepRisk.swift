@@ -110,21 +110,53 @@ public enum StepRisk {
         var grant: Grant?
     }
 
-    /// Each entry is one word or a phrase of words. A label matches a word when one of its
-    /// words starts with it, and a phrase when a run of its words starts with the phrase's
-    /// words in order. Apostrophes are dropped first, so "Don't Save" reads as "dont save".
-    private static let outcomes: [(outcome: String, words: [String])] = [
-        ("send or submit something", ["send", "submit", "post", "publish", "share", "merge"]),
-        ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace"]),
-        ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"]),
-        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree"]),
-        ("change your Mac or an account", ["unsubscribe", "shut down", "restart", "install", "uninstall"]),
+    /// One entry of the word list: a word, or a phrase of words in order. A label word matches
+    /// an entry word when it starts with it, or, for a `whole` entry, when it is that word, so
+    /// "Bid" asks and "Bidirectional" does not. `unlessNext` names the label words that, right
+    /// after the entry, make it a harmless label: "Sign in" signs nothing.
+    private struct Entry {
+        let parts: [Substring]
+        let whole: Bool
+        let unlessNext: Set<Substring>
+
+        static func prefix(_ phrase: String) -> Entry {
+            Entry(parts: phrase.split(separator: " "), whole: false, unlessNext: [])
+        }
+
+        static func word(_ word: String, unlessNext: Set<Substring> = []) -> Entry {
+            Entry(parts: [Substring(word)], whole: true, unlessNext: unlessNext)
+        }
+
+        var text: String { parts.joined(separator: " ") }
+
+        func matches(_ words: [Substring], at start: Int) -> Bool {
+            let end = start + parts.count
+            guard end <= words.count else { return false }
+            let partsMatch = zip(words[start..<end], parts).allSatisfy { word, part in whole ? word == part : word.hasPrefix(part) }
+            return partsMatch && !(end < words.count && unlessNext.contains(words[end]))
+        }
+    }
+
+    /// Apostrophes and Unicode format characters are dropped from a label first, so "Don't
+    /// Save" reads as "dont save" and a zero-width space cannot split "Send" in two.
+    private static let outcomes: [(outcome: String, entries: [Entry])] = [
+        ("send or submit something", ["send", "submit", "post", "publish", "share", "merge"].map(Entry.prefix)),
+        ("delete something", ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace"].map(Entry.prefix)),
+        ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
+        ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
+        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree"].map(Entry.prefix)),
+        ("decide or sign something for you", [.prefix("approve"), .prefix("reject"), .word("sign", unlessNext: ["in", "into", "out"])]),
+        ("change who can see or use something", [.word("public"), .prefix("invite"), .prefix("revoke")]),
+        (
+            "change your Mac or an account",
+            [.prefix("unsubscribe"), .prefix("cancel subscription"), .prefix("shut down"), .prefix("restart"), .prefix("install"),
+             .prefix("uninstall"), .word("leave")]
+        ),
     ]
 
     /// The words and phrases that make a labeled control's click ask.
-    public static let words: [String] = outcomes.flatMap(\.words)
+    public static let words: [String] = outcomes.flatMap { $0.entries.map(\.text) }
 
-    static let typedSinceButtonReason = "It clicks a button after Wield typed or changed a choice, which can submit a form."
     static let unknownEffect = "Wield cannot tell what this does."
 
     /// The first rule that matches decides. A step that acts runs with no ask only at a target
@@ -341,23 +373,26 @@ public enum StepRisk {
         guard let kind = target.kind, let label = target.label, !label.trimmingCharacters(in: .whitespaces).isEmpty else {
             return Ask(reason: unknownEffect)
         }
+        let shownLabel = TextFlattening.snippet(label, limit: PointControl.labelLimit)
         if let outcome = outcome(of: label) {
-            return Ask(reason: "The \(kind.noun) \"\(TextFlattening.snippet(label, limit: PointControl.labelLimit))\" can \(outcome).")
+            return Ask(reason: "The \(kind.noun) \"\(shownLabel)\" can \(outcome).")
         }
-        if kind == .button && typedSinceButton { return Ask(reason: typedSinceButtonReason) }
+        // The list holds English words only, so it cannot judge a label in another language.
+        if kind == .button, label.contains(where: { $0.isLetter && !$0.isASCII }) {
+            return Ask(reason: "The label of the button \"\(shownLabel)\" has letters outside English, so Wield cannot tell what it does.")
+        }
+        if (kind == .button || kind == .link) && typedSinceButton {
+            return Ask(reason: "It clicks a \(kind.noun) after Wield typed or changed a choice, which can submit a form.")
+        }
         return nil
     }
 
     private static func outcome(of label: String) -> String? {
-        let labelWords = label.lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
+        var kept = String.UnicodeScalarView()
+        kept.append(contentsOf: label.unicodeScalars.filter { $0.properties.generalCategory != .format })
+        let labelWords = String(kept).lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
         return outcomes.first { group in
-            group.words.contains { entry in
-                let phrase = entry.split(separator: " ")
-                return labelWords.indices.contains { start in
-                    start + phrase.count <= labelWords.count
-                        && zip(labelWords[start...], phrase).allSatisfy { word, part in word.hasPrefix(part) }
-                }
-            }
+            group.entries.contains { entry in labelWords.indices.contains { entry.matches(labelWords, at: $0) } }
         }?.outcome
     }
 }

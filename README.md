@@ -84,9 +84,10 @@ Screen Recording, because it has no text.
    after the first batch. A line under the chat says what Wield is doing and
    how many steps it took. Esc in any app stops the task.
 8. Wield can also type at the cursor of a field, such as the reply box that a
-   click opened. Typing adds text and replaces none. A click on a button after
-   Wield typed, or after it clicked a checkbox, radio button, or pop-up
-   button, asks first, because that is how a form gets submitted. Wield
+   click opened. Typing adds text and replaces none. A click on a button or a
+   link after Wield typed, after it clicked a checkbox, radio button, or
+   pop-up button, or after an arrow key changed a choice, asks first, because
+   that is how a form gets submitted. Wield
    also asks before it types into a web page field for the first time in a
    task, because the page can read the text as it is typed. Approve covers
    that field for the rest of the task. Approving a page's clicks does not
@@ -298,8 +299,10 @@ has not been measured yet.
   says so while it lasts. Moving the pointer still pauses the task, and Esc
   still stops it.
 - A task takes at most 20 steps. Wield then stops and says so.
-- Wield decides when to ask from English labels. A button labeled in another
-  language gets no ask from its label.
+- Wield decides when to ask from a list of English words. A button whose
+  label has a letter outside English, such as "Löschen", always asks, because
+  the list cannot judge it. A label in another language that uses only
+  English letters, such as "Senden", gets no ask from its label.
 - A dragged rectangle shows only the app whose window is at its centre. Parts
   of other apps inside it are left out, and a rectangle with no app window at
   its centre sends no picture.

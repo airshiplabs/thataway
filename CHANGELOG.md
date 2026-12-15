@@ -70,6 +70,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Unsubscribe, Check out, Shut Down, Restart, Install, or Uninstall. A click
   on a button after Wield clicked a checkbox, radio button, or pop-up button
   asks first, as it does after Wield typed.
+- Wield also asks before a click on a control labeled Sell, Withdraw, Trade,
+  Bid, Approve, Reject, Sign, Revoke, Leave, Invite, Cancel subscription, or
+  with Public as a word. Sign in and Sign out do not ask. A button whose label
+  has a letter outside English asks, because the word list cannot judge it.
+  A link click after Wield typed asks, as a button click does, and so does a
+  click after an arrow key changed a radio button, pop-up button, or combo
+  box. A label with an invisible character inside a word, such as a
+  zero-width space in "Send", still matches the list.
 - Wield asks before it types into a web page field for the first time in a
   task, because a page can read text as it is typed, with no button click.
   Approve on that ask covers that one field for the rest of the task. On a
