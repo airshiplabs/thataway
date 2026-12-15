@@ -155,7 +155,6 @@ final class ChatPanelController {
         self.model = model
         panel.orderFrontRegardless()
         panel.makeKey()
-        DispatchQueue.main.async { model.focusRequests += 1 }
         model.beginInput()
     }
 

@@ -74,6 +74,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   drag begins. It could start partway along the drag, which cut the
   screenshot short and put clicks inside the area in the wrong place.
 - Pointing at Wield's Settings window no longer quits Wield.
+- The chat panel's text box has the keyboard as soon as the panel opens.
+  While Wield was in front, such as with Settings open, it could open with
+  no text box ready, and the keys you typed were lost.
 - Wield never acts on its own windows. You can point at Settings and ask
   about it, but Wield refuses an edit, typing, or a press there before it
   runs, so a step can no longer change a connection's command or URL. A

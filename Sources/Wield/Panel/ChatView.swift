@@ -23,7 +23,10 @@ struct ChatView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .frame(maxHeight: .infinity, alignment: .top)
-        .onAppear { inputFocused = true }
+        // SwiftUI drops a focus change made inside onAppear, before the text field is in the
+        // panel, and then nothing takes the keys the user types. The next main-queue turn
+        // comes after the field is in place.
+        .onAppear { DispatchQueue.main.async { inputFocused = true } }
         .onChange(of: model.focusRequests) { inputFocused = true }
     }
 
