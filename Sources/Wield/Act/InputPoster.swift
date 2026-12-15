@@ -161,6 +161,8 @@ enum InputPoster {
             throw Failure(reason: "macOS did not create the input event.", check: "no-event")
         }
         event.location = point
+        // A modifier the user holds must not make the scroll a zoom or a sideways scroll.
+        event.flags = []
         event.setIntegerValueField(.eventSourceUserData, value: marker)
         if Task.isCancelled { return .cancelled }
         event.post(tap: .cghidEventTap)
