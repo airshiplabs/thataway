@@ -372,6 +372,17 @@ import Testing
         pausedMidRun.chunkEnded(halt: nil)
         #expect(pausedMidRun.phase == .stopped(.paused(.keyboard)))
         #expect(pausedMidRun.summary == "Paused. Ran 1 of 2 steps.")
+
+        // Typing cut short by the user's key: the step is interrupted, not failed, and later
+        // steps stay pending.
+        let typing = ActionStep.typeAt(text: String(repeating: "a", count: 40), at: .zero)
+        var interrupted = ActionRun(plan: plan([.click(at: .zero), typing, .click(at: .zero)]), replacing: nil)
+        interrupted.record(.done(via: .pointer))
+        interrupted.stop(.paused(.keyboard))
+        interrupted.record(.interrupted(typed: 12, of: 40))
+        interrupted.chunkEnded(halt: nil)
+        #expect(interrupted.states == [.done(.pointer), .interrupted(typed: 12, of: 40), .pending])
+        #expect(interrupted.summary == "Paused. Ran 1 of 3 steps. Step 2 stopped after typing 12 of 40 characters.")
     }
 
     // Slice 4
@@ -455,6 +466,16 @@ import Testing
         paused.record(.done(via: .accessibility))
         paused.chunkEnded(halt: nil)
         #expect(paused.historyNote == "(Wield ran 1 of 2 proposed steps, then the run paused because the user moved the pointer.)")
+
+        // Interrupted typing: the note gives the counts.
+        var interrupted = ActionRun(plan: plan([.typeAt(text: "abc", at: .zero)]), replacing: nil)
+        interrupted.stop(.paused(.keyboard))
+        interrupted.record(.interrupted(typed: 2, of: 3))
+        interrupted.chunkEnded(halt: nil)
+        #expect(interrupted.historyNote == """
+            (Wield ran 0 of 1 proposed step, then the run paused because the user pressed a key. \
+            Step 1 stopped after typing 2 of 3 characters.)
+            """)
     }
 }
 

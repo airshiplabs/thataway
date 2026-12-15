@@ -1,5 +1,5 @@
+import AppKit
 import CoreGraphics
-import Foundation
 
 /// Posts real pointer and key events for a step. Every event carries `marker`, so the input
 /// watcher can tell Wield's own input from the user's.
@@ -29,10 +29,21 @@ enum InputPoster {
         }
     }
 
+    /// Why typing stopped before the last character.
+    enum TypeStop: Sendable {
+        case cancelled
+        /// A Wield window holds the keyboard, so the next key would land in it.
+        case wieldHasKeys
+    }
+
     /// Types the text one character per key event pair, as a keyboard would, with key code 0
-    /// and the character as the event's string.
-    static func type(_ text: String) async throws(Failure) {
+    /// and the character as the event's string. Before each character it checks for a cancel
+    /// and for a Wield key window, and stops there.
+    static func type(_ text: String) async throws(Failure) -> (typed: Int, stop: TypeStop?) {
+        var typed = 0
         for character in text {
+            if Task.isCancelled { return (typed, .cancelled) }
+            if await MainActor.run(body: { NSApp.windows.contains(where: \.isKeyWindow) }) { return (typed, .wieldHasKeys) }
             let units = Array(String(character).utf16)
             for keyDown in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown) else {
@@ -43,8 +54,10 @@ enum InputPoster {
                 event.setIntegerValueField(.eventSourceUserData, value: marker)
                 event.post(tap: .cghidEventTap)
             }
+            typed += 1
             try? await Task.sleep(for: gap)
         }
+        return (typed, nil)
     }
 
     private static func mouse(_ type: CGEventType, at point: CGPoint) throws(Failure) -> CGEvent {

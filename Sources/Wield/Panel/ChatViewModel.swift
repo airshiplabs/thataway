@@ -519,8 +519,12 @@ final class ChatViewModel {
     private func report(_ messageID: UUID, index: Int, target: StepTarget?, result: StepResult) {
         actionRuns[messageID]?.setTarget(target, at: index)
         actionRuns[messageID]?.record(result)
-        if case .done = result, let step = actionRuns[messageID]?.steps[index] {
-            loop?.stepTaken(step, target: target)
+        // An interrupted step started, so it counts.
+        switch result {
+        case .done, .interrupted:
+            if let step = actionRuns[messageID]?.steps[index] { loop?.stepTaken(step, target: target) }
+        case .failed:
+            break
         }
     }
 

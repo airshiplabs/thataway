@@ -454,6 +454,8 @@ public enum StepVia: Sendable, Equatable {
 public enum StepResult: Sendable, Equatable {
     case done(via: StepVia)
     case failed(reason: String)
+    /// Typing that stopped between characters on a pause or a stop. Not a failure.
+    case interrupted(typed: Int, of: Int)
 }
 
 public enum EditRange {
@@ -524,6 +526,7 @@ public struct ActionRun: Sendable, Equatable {
         case done(StepVia)
         case failed(String)
         case skipped
+        case interrupted(typed: Int, of: Int)
     }
 
     public enum StopReason: Sendable, Equatable {
@@ -599,6 +602,8 @@ public struct ActionRun: Sendable, Equatable {
             for later in states.indices.dropFirst(index + 1) where states[later] == .pending {
                 states[later] = .skipped
             }
+        case let .interrupted(typed, total):
+            states[index] = .interrupted(typed: typed, of: total)
         }
     }
 
@@ -659,11 +664,13 @@ public struct ActionRun: Sendable, Equatable {
             return "Stopping after the current step."
         case .stopped(.user):
             let stopped = "Stopped. Ran \(doneCount) of \(stepCount)."
-            return firstFailure.map { "\(stopped) Step \($0.number) failed: \($0.reason)" } ?? stopped
+            return firstFailure.map { "\(stopped) Step \($0.number) failed: \($0.reason)" }
+                ?? interruption.map { "\(stopped) \($0)" } ?? stopped
         case .stopped(.limit):
             return "Stopped at the limit. Ran \(doneCount) of \(stepCount)."
         case .stopped(.paused):
-            return "Paused. Ran \(doneCount) of \(stepCount)."
+            let paused = "Paused. Ran \(doneCount) of \(stepCount)."
+            return interruption.map { "\(paused) \($0)" } ?? paused
         }
     }
 
@@ -675,16 +682,26 @@ public struct ActionRun: Sendable, Equatable {
         case .finished:
             return firstFailure.map { "(\(ran). Step \($0.number) failed: \($0.reason))" } ?? "(\(ran).)"
         case .stopped(.user):
-            return "(\(ran), then the user stopped the run.)"
+            return "(\(ran), then the user stopped the run.\(interruption.map { " \($0)" } ?? ""))"
         case .stopped(.limit):
             return "(\(ran), then Wield stopped at its limit of \(TaskLoop.stepLimit) steps.)"
         case let .stopped(.paused(why)):
-            return "(\(ran), then the run paused because \(Self.pauseCause(why)).)"
+            return "(\(ran), then the run paused because \(Self.pauseCause(why)).\(interruption.map { " \($0)" } ?? ""))"
         case let .blocked(reason):
             return "(\(ran). \(reason))"
         case .running, .stopping, .waiting:
             return "(\(ran) so far.)"
         }
+    }
+
+    /// "Step N stopped after typing T of M characters." for the interrupted step, if any.
+    private var interruption: String? {
+        for (index, state) in states.enumerated() {
+            if case let .interrupted(typed, total) = state {
+                return "Step \(index + 1) stopped after typing \(typed) of \(total) characters."
+            }
+        }
+        return nil
     }
 
     private static func pauseCause(_ why: TaskLoop.Pause) -> String {

@@ -398,10 +398,11 @@ final class ElementReader: @unchecked Sendable {
                 }
                 switch await waitForFieldFocus(at: point, in: target.appPID) {
                 case .found:
-                    break
+                    outcome = await Self.type(text)
                 case .cancelled:
-                    cancelled = true
-                    break steps
+                    outcome = Self.typingStopped(.cancelled, typed: 0, of: text.count)
+                case .wieldHasKeys:
+                    outcome = Self.typingStopped(.wieldHasKeys, typed: 0, of: text.count)
                 case .timedOut:
                     let reason = """
                         Wield clicked \(StepRisk.spot(point)) in \(target.appName), but the text field there did not get \
@@ -411,11 +412,6 @@ final class ElementReader: @unchecked Sendable {
                     await report(index, target, .failed(reason: reason))
                     break steps
                 }
-                guard !Task.isCancelled else {
-                    cancelled = true
-                    break steps
-                }
-                outcome = await Self.type(text)
             case .key, .scroll:
                 // Placeholder: the parser that callers use never returns these steps yet.
                 preconditionFailure("not implemented")
@@ -425,6 +421,16 @@ final class ElementReader: @unchecked Sendable {
             notes.append(outcome.note)
             await report(index, target, outcome.result)
             if case .failed = outcome.result { break }
+            switch outcome.typingStop {
+            case nil:
+                break
+            case .cancelled:
+                cancelled = true
+                break steps
+            case .wieldHasKeys:
+                end.halt = .pause(.wieldHasKeys)
+                break steps
+            }
         }
         let kinds = steps[first...].map(\.logName).joined(separator: ",")
         let outcome = notes.firstIndex { $0.failed }.map { "failed step \(first + $0 + 1)" }
@@ -518,13 +524,23 @@ final class ElementReader: @unchecked Sendable {
     private static func type(_ text: String) async -> StepOutcome {
         var note = StepNote(kind: "typeAt")
         do throws(InputPoster.Failure) {
-            try await InputPoster.type(text)
+            let (typed, stop) = try await InputPoster.type(text)
+            if let stop { return typingStopped(stop, typed: typed, of: text.count) }
             note.via = .keyboard
             return StepOutcome(result: .done(via: .keyboard), note: note)
         } catch {
             note.check = error.check
             return StepOutcome(result: .failed(reason: error.reason), note: note)
         }
+    }
+
+    /// A typeAt that a pause, a stop, or a Wield key window cut short. It is not a failure.
+    private static func typingStopped(_ stop: InputPoster.TypeStop, typed: Int, of total: Int) -> StepOutcome {
+        var note = StepNote(kind: "typeAt")
+        note.typing = "stop=\(stop) typed=\(typed)/\(total)"
+        var outcome = StepOutcome(result: .interrupted(typed: typed, of: total), note: note)
+        outcome.typingStop = stop
+        return outcome
     }
 
     private static func click(at point: CGPoint) async -> StepOutcome {
@@ -714,10 +730,12 @@ final class ElementReader: @unchecked Sendable {
 
     /// Polls until the app that gets key events is the target app and its focused element takes
     /// text and holds the point. A field that already had focus passes on the first poll.
-    private func waitForFieldFocus(at point: CGPoint, in pid: pid_t) async -> FocusWait {
+    private func waitForFieldFocus(at point: CGPoint, in pid: pid_t) async -> FieldFocusWait {
         for poll in 1...Self.focusPollCount {
             guard !Task.isCancelled else { return .cancelled }
-            if await keyboardApp() == pid, await onQueue({ self.focusedFieldHolds(point, in: pid) }) { return .found }
+            let holder = await keyboardApp()
+            if holder == ownPID { return .wieldHasKeys }
+            if holder == pid, await onQueue({ self.focusedFieldHolds(point, in: pid) }) { return .found }
             if poll < Self.focusPollCount { try? await Task.sleep(for: Self.focusPollInterval) }
         }
         return Task.isCancelled ? .cancelled : .timedOut
@@ -1599,6 +1617,15 @@ private enum FocusWait {
     case cancelled
 }
 
+/// The typeAt focus wait's answer.
+private enum FieldFocusWait {
+    case found
+    case timedOut
+    case cancelled
+    /// A Wield window holds the keyboard.
+    case wieldHasKeys
+}
+
 private enum EditFinding {
     case range(EditTarget)
     case tooLong
@@ -1641,6 +1668,8 @@ private struct StepNote {
     var verdict: WriteVerdict?
     var check: String?
     var via: StepVia?
+    /// For typing cut short: `stop=<cancelled|wieldHasKeys> typed=<n>/<m>`.
+    var typing: String?
 
     var failed: Bool { check != nil }
 
@@ -1656,7 +1685,7 @@ private struct StepNote {
             "verdict=\(verdict.map { "\($0)" } ?? "-")",
             "check=\(check ?? "-")",
             "via=\(via.map { "\($0)" } ?? "-")",
-        ]
+        ] + (typing.map { [$0] } ?? [])
         return "\(kind)[\(fields.joined(separator: " "))]"
     }
 }
@@ -1666,6 +1695,7 @@ private struct StepOutcome {
     let note: StepNote
     var focusBeforePress: AXElementBox?
     var movedEdit: EditTarget?
+    var typingStop: InputPoster.TypeStop?
 }
 
 /// A text write that read as applied: the range it wrote over, the UTF-16 length it wrote,

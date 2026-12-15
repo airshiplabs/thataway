@@ -325,7 +325,11 @@ private struct ActionCard: View {
     }
 
     static func resultLine(_ state: ActionRun.StepState) -> String? {
-        if case let .done(via) = state { via.resultLine } else { nil }
+        switch state {
+        case let .done(via): via.resultLine
+        case let .interrupted(typed, total): "Stopped after typing \(typed) of \(total) characters."
+        case .pending, .failed, .skipped: nil
+        }
     }
 
     private var isStopping: Bool {
@@ -344,6 +348,8 @@ private struct ActionCard: View {
             Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
         case .skipped:
             Image(systemName: "minus.circle").foregroundStyle(.secondary)
+        case .interrupted:
+            Image(systemName: "pause.circle").foregroundStyle(.orange)
         }
     }
 
