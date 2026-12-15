@@ -449,8 +449,9 @@ final class ElementReader: @unchecked Sendable {
                     self.replace(with: text, edit: targets.edit, appName: appName)
                 }
             case let .press(id):
+                let judged = target?.labels ?? []
                 var pressed = await onQueue(with: end.targets, kind: step.logName) { targets in
-                    self.press(id, targets: targets, appName: appName)
+                    self.press(id, judged: judged, targets: targets, appName: appName)
                 }
                 if pressed.note.check == "press-action", await MainActor.run(body: { Permissions.inputPostingGranted }),
                    let targets = end.targets {
@@ -1339,7 +1340,9 @@ final class ElementReader: @unchecked Sendable {
         }
     }
 
-    private func press(_ id: Int, targets: ActionTargets, appName: String) -> StepOutcome {
+    /// `judged` holds the label sources the gate judged, which must read the same right before
+    /// the press.
+    private func press(_ id: Int, judged: [String], targets: ActionTargets, appName: String) -> StepOutcome {
         var note = StepNote(kind: "press")
         guard let control = targets.controls[id], let kind = Self.kind(ofRole: control.role) else {
             note.check = "no-control-target"
@@ -1351,7 +1354,7 @@ final class ElementReader: @unchecked Sendable {
         do throws(StepFailure) {
             // The fields come first, so a control that changed or turned disabled never gets
             // the pointer fallback that a missing press action leads to.
-            let fields = try checkedFields(of: control, kind: kind, name: name, appName: appName).fields
+            let fields = try checkedFields(of: control, kind: kind, name: name, appName: appName, judged: judged).fields
             guard fields.enabled != false else {
                 throw StepFailure("The \(name) is disabled in \(appName), so Wield did not click it.", check: "enabled")
             }
@@ -1477,12 +1480,14 @@ final class ElementReader: @unchecked Sendable {
 
     /// Reads the control again and throws when its role, subrole, or label differs from the
     /// scan, so a step never uses a control that became another one since the user pointed.
-    /// Returns its fields and every label source the gate judges.
+    /// With `judged`, every label source must also read as the gate judged it. Returns its
+    /// fields and every label source the gate judges.
     private func checkedFields(
         of control: ControlTarget,
         kind: PointControl.Kind,
         name: String,
-        appName: String
+        appName: String,
+        judged: [String]? = nil
     ) throws(StepFailure) -> (fields: NodeFields, labels: [String]) {
         let element = control.element.element
         let (error, read) = readFields(of: element)
@@ -1496,6 +1501,7 @@ final class ElementReader: @unchecked Sendable {
         guard fields.role == control.role else { throw changed("role") }
         guard fields.subrole != kAXSecureTextFieldSubrole else { throw changed("subrole") }
         guard controlLabel(of: element, kind: kind, fields: fields) == control.fullLabel else { throw changed("label") }
+        if let judged, labels != judged { throw changed("label") }
         return (fields, labels)
     }
 
