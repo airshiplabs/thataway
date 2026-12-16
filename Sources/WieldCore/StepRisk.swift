@@ -200,9 +200,14 @@ public enum StepRisk {
     /// "Don't Save" reads as "dont save", a zero-width space cannot split "Send" in two, and a
     /// combining accent cannot hide it.
     private static let outcomes: [(outcome: String, entries: [Entry])] = [
-        ("send or submit something", ["send", "submit", "post", "publish", "share", "merge", "upload"].map(Entry.prefix) + [.word("report")]),
+        (
+            "send or submit something",
+            ["send", "submit", "post", "publish", "share", "merge", "upload"].map(Entry.prefix)
+                + ["report", "forward", "tweet", "deploy", "promote"].map { .word($0) }
+        ),
         ("delete something",
-         ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace", "overwrite", "reset", "revert"]
+         ["delete", "remove", "trash", "erase", "discard", "clear", "empty", "dont save", "replace", "overwrite", "reset", "revert",
+          "restore", "wipe", "destroy", "purge", "terminate", "roll back", "rollback"]
              .map(Entry.prefix)),
         ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
         ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
@@ -213,11 +218,13 @@ public enum StepRisk {
         ),
         ("book or reserve something", [.prefix("reserve"), .word("book")]),
         ("call someone or join something", [.word("call"), .word("join")]),
-        ("change who can see or use something", [.word("public"), .prefix("invite"), .prefix("revoke")]),
+        ("change who can see or use something", [.word("public"), .prefix("make private"), .word("grant"), .prefix("invite"), .prefix("revoke")]),
         (
             "change your Mac or an account",
             [.prefix("unsubscribe"), .prefix("cancel subscription"), .prefix("shut down"), .prefix("restart"), .prefix("install"),
-             .prefix("uninstall"), .prefix("log out"), .prefix("logout"), .word("leave")]
+             .prefix("uninstall"), .prefix("log out"), .prefix("logout"),
+             .prefix("log off"), .prefix("logoff"), .prefix("sign out"), .prefix("signout"), .word("disconnect"),
+             .prefix("deactivate"), .prefix("close account"), .word("leave")]
         ),
     ]
 

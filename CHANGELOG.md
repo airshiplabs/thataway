@@ -115,10 +115,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   button click does not end it.
 - Wield asks before a click on a control labeled Don't Save, Replace, Merge,
   Unsubscribe, Check out, Shut Down, Restart, Install, Uninstall, Upload,
-  Overwrite, Reset, Revert, Log out, or with Report as a word.
+  Overwrite, Reset, Revert, Restore, Wipe, Destroy, Purge, Terminate, Roll
+  back, Log out, Log off, Sign out, Deactivate, Close account, or Make
+  private, or with Report, Forward, Tweet, Deploy, Promote, Grant, or
+  Disconnect as a word.
 - Wield also asks before a click on a control labeled Sell, Withdraw, Trade,
   Bid, Approve, Reject, Sign, Revoke, Leave, Invite, Cancel subscription, or
-  with Public as a word. Sign in and Sign out do not ask.
+  with Public as a word. Sign in does not ask.
 - A label that confirms something asks too: Confirm, OK, Yes, Allow, Accept,
   Agree, Proceed, Execute, or Finalize.
 - A listed word after "re" or "un", such as "Repost" or "Unsend", asks. A
