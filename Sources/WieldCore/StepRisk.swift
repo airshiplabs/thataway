@@ -211,7 +211,6 @@ public enum StepRisk {
              .map(Entry.prefix)),
         ("buy or pay", ["buy", "purchase", "pay", "order", "checkout", "check out", "subscribe", "donate", "transfer"].map(Entry.prefix)),
         ("trade or move money", [.prefix("sell"), .prefix("withdraw"), .word("trade"), .word("bid")]),
-        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)),
         (
             "decide or sign something for you",
             [.prefix("approve"), .prefix("reject"), .prefix("decline"), .word("sign", unlessNext: ["in", "into", "out"])]
@@ -228,8 +227,14 @@ public enum StepRisk {
         ),
     ]
 
+    /// Words that agree to something without saying what. They name the outcome only when no
+    /// word in `outcomes` does, so "Yes, delete it" can delete something.
+    private static let confirmations: [(outcome: String, entries: [Entry])] = [
+        ("confirm something", ["confirm", "ok", "yes", "allow", "accept", "agree", "proceed", "execute", "finalize"].map(Entry.prefix)),
+    ]
+
     /// The words and phrases that make a labeled control's click ask.
-    public static let words: [String] = outcomes.flatMap { $0.entries.map(\.text) }
+    public static let words: [String] = (outcomes + confirmations).flatMap { $0.entries.map(\.text) }
 
     static let unknownEffect = "Wield cannot tell what this does."
 
@@ -479,15 +484,19 @@ public enum StepRisk {
             $0.properties.generalCategory != .format && $0.properties.generalCategory != .nonspacingMark
         })
         let labelWords = String(kept).lowercased().filter { $0 != "'" && $0 != "\u{2019}" }.split { !$0.isLetter && !$0.isNumber }
-        // A word as written wins over one read after a prefix, so "Unsubscribe" is the entry
-        // "unsubscribe", not "subscribe" after "un".
-        func outcome(afterPrefix: Bool) -> String? {
-            outcomes.first { group in
-                group.entries.contains { entry in
-                    labelWords.indices.contains { entry.matches(labelWords, at: $0, afterPrefix: afterPrefix) }
+        // The first listed word in the label names the outcome, so "Delete post" can delete and
+        // "Upload replacement" can send. A word as written wins over one read after a prefix, so
+        // "Unsubscribe" is the entry "unsubscribe", not "subscribe" after "un".
+        func firstOutcome(in groups: [(outcome: String, entries: [Entry])]) -> String? {
+            for start in labelWords.indices {
+                for afterPrefix in [false, true] {
+                    if let group = groups.first(where: { group in
+                        group.entries.contains { $0.matches(labelWords, at: start, afterPrefix: afterPrefix) }
+                    }) { return group.outcome }
                 }
-            }?.outcome
+            }
+            return nil
         }
-        return outcome(afterPrefix: false) ?? outcome(afterPrefix: true)
+        return firstOutcome(in: outcomes) ?? firstOutcome(in: confirmations)
     }
 }
