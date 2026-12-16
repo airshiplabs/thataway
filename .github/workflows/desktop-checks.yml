@@ -1,0 +1,73 @@
+name: Desktop checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-checks.yml
+      - Makefile
+      - Package.swift
+      - Resources/**
+      - Sources/**
+      - Tests/EndToEnd/**
+      - scripts/bundle.sh
+      - scripts/e2e.sh
+      - scripts/verify/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      WIELD_TAKE_DESKTOP: '1'
+      WIELD_SIGN_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Let Wield read and record this runner's screen
+        run: |
+          for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do
+            sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \
+              "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('${service}', 'com.airshiplabs.wield', 0, 2, 4, 1, 'UNUSED', 0);"
+          done
+          sudo killall tccd
+      - name: Answer macOS's screen recording alert ahead of time
+        shell: python3 {0}
+        run: |
+          import datetime, pathlib, plistlib, subprocess
+
+          home = pathlib.Path.home()
+          approvals = home / "Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
+          later = datetime.datetime.now() + datetime.timedelta(days=365)
+          approval = {
+              "kScreenCaptureApprovalLastAlerted": later,
+              "kScreenCaptureApprovalLastUsed": later,
+              "kScreenCaptureAlertableUsageCount": 1,
+              "kScreenCapturePrivacyHintDate": later,
+              "kScreenCapturePrivacyHintPolicy": 365 * 24 * 60 * 60,
+          }
+          apps = [
+              home / "Library/Caches/com.airshiplabs.wield.verify/Wield.app",
+              pathlib.Path("build/Wield.app").resolve(),
+          ]
+          existing = plistlib.loads(approvals.read_bytes()) if approvals.exists() else {}
+          approvals.parent.mkdir(parents=True, exist_ok=True)
+          approvals.write_bytes(plistlib.dumps({**existing, **{app.as_uri() + "/": approval for app in apps}}))
+          subprocess.run(["killall", "replayd"], check=False)
+      - run: make verify-app
+      - run: make e2e
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-evidence
+          path: |
+            build/verify/evidence
+            build/e2e
+            !build/e2e/browser
