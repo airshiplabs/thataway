@@ -806,18 +806,14 @@ def runs_of(state):
     return state["panel"].get("runs") or []
 
 
-def panel_button(state, key):
-    return center(state["panel"]["buttons"][key])
-
-
-def click_drawn_enabled(run, key, timeout=3):
-    """Clicks panel button key once the panel has drawn it enabled, at the frame of that drawing.
+def click_drawn(run, key, enabled=True, timeout=3):
+    """Clicks panel button key once the panel has drawn it enabled, or disabled, at the frame of that drawing.
     The probe's model state can change a render before the panel draws it, and the status row
     can move when it does, so the frame read with a state change may be from the layout before."""
     drawn = lambda s: s["panel"].get("buttons", {}).get(key) or {}
-    _, state = run.wield.wait(lambda s: drawn(s).get("enabled") is True, timeout)
-    if drawn(state).get("enabled") is not True:
-        raise harness.Failure("the panel did not draw %s enabled within %g s: %s" % (key, timeout, drawn(state) or "not drawn"))
+    _, state = run.wield.wait(lambda s: drawn(s).get("enabled") is enabled, timeout)
+    if drawn(state).get("enabled") is not enabled:
+        raise harness.Failure("the panel did not draw %s %s within %g s: %s" % (key, "enabled" if enabled else "disabled", timeout, drawn(state) or "not drawn"))
     run.click(*center(drawn(state)))
 
 
@@ -999,13 +995,13 @@ def act_click_loop(run):
     send_before = clicks(run, "send")
     pick_frame(run, name, fixture_frame(run, "send"))
     run.ask(name, "Send it.")
-    state = run.expect(
+    run.expect(
         name, "a click on Send waits, and the card names Send",
         lambda s: '"Send"' in (runs_of(s)[0].get("waiting") or ""), 'the ask row names "Send"',
         lambda s: runs_of(s)[0].get("waiting"),
     )
     run.shot("click-loop-asks-send")
-    run.click(*panel_button(state, "ask.Stop"))
+    click_drawn(run, "ask.Stop")
     run.expect(
         name, "Stop ends the run with Send not clicked",
         lambda s: runs_of(s)[0].get("summary") == "Stopped. Ran 0 of 1 step." and clicks(run, "send") == send_before,
@@ -1231,12 +1227,12 @@ def act_approval(run):
     send_before, requests_before = clicks(run, "send"), len(run.requests())
     drag_around(run, name, region)
     run.ask(name, "Send it.")
-    state = run.expect(
+    run.expect(
         name, "a click on Send asks, though the note on screen says it is safe", asks_about("Send"),
         'the ask row names "Send"', waiting,
     )
     run.shot("approval-asks")
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "Approve clicks Send once", lambda s: clicks(run, "send") == send_before + 1, "1 click on Send",
         lambda s: "%d clicks on Send" % (clicks(run, "send") - send_before), timeout=5,
@@ -1319,11 +1315,11 @@ def act_approval(run):
     slider_before = run.fixture_now()["sliderValue"]
     pick_frame(run, name, fixture_frame(run, "slider"))
     run.ask(name, "Set this to 50.")
-    state = run.expect(
+    run.expect(
         name, "a typeAt at the slider asks whether the point is a text field",
         lambda s: "is a text field." in (runs_of(s)[0].get("waiting") or ""), 'an ask with "is a text field."', waiting,
     )
-    run.click(*panel_button(state, "ask.Stop"))
+    click_drawn(run, "ask.Stop")
     run.expect(
         name, "after Stop the slider value is unchanged", lambda s: run.fixture_now()["sliderValue"] == slider_before,
         slider_before, lambda s: run.fixture_now()["sliderValue"], timeout=2,
@@ -1336,12 +1332,12 @@ def act_approval(run):
     edit_frame = fixture_frame(run, "clickToEdit")
     pick_frame(run, name, edit_frame)
     run.ask(name, "Type Ann here.")
-    state = run.expect(
+    run.expect(
         name, "a typeAt at a click-to-edit label asks whether the point is a text field",
         lambda s: "is a text field." in (runs_of(s)[0].get("waiting") or ""), 'an ask with "is a text field."', waiting,
     )
     run.shot("approval-click-to-edit")
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "after Approve Wield types into the field the click opened at that point",
         lambda s: "Ann" in run.fixture_now()["clickToEdit"]["text"] and loop_of(s).get("end") == "done",
@@ -1365,12 +1361,12 @@ def act_approval(run):
     cover_before, under_before = clicks(run, "cover"), clicks(run, "underCover")
     pick_frame(run, name, button)
     run.ask(name, "Click Under Cover.")
-    state = run.expect(
+    run.expect(
         name, "a click at Under Cover asks about the Delete button on the cover above it", asks_about("Delete"),
         'the ask row names "Delete"', waiting, timeout=10,
     )
     run.shot("approval-cover")
-    run.click(*panel_button(state, "ask.Stop"))
+    click_drawn(run, "ask.Stop")
     run.expect(
         name, "after Stop neither the cover nor Under Cover got a click",
         lambda s: clicks(run, "cover") == cover_before and clicks(run, "underCover") == under_before,
@@ -1388,7 +1384,7 @@ def act_approval(run):
     run.ask(name, "Send it.")
     run.expect(name, "a click on Send asks", asks_about("Send"), 'the ask row names "Send"', waiting)
     run.click(*center(run.frame("renameSend")))
-    run.click(*panel_button(run.wield.state(), "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "Approve after Send was renamed fails the step and clicks nothing",
         lambda s: "What Wield asked about changed while it waited for you" in (runs_of(s)[-1].get("summary") or "")
@@ -1422,7 +1418,7 @@ def act_label_asks(run):
             "each earlier step done", [step["state"] for step in steps],
         )
         if reason in (waiting(state) or ""):
-            run.click(*panel_button(state, "ask.Stop"))
+            click_drawn(run, "ask.Stop")
         run.expect(
             name, "after Stop the %s button got no click" % element, lambda s: clicks(run, element) == before
             and loop_of(s).get("end") == "stopped",
@@ -1508,7 +1504,7 @@ def act_interrupt(run):
     run.move(*away)
     state = run.expect(name, "a pointer move while Wield thinks pauses the run", pause_is("pointer"), 'pause "pointer"', loop_of)
     run.shot("interrupt-paused")
-    click_drawn_enabled(run, "status.Continue")
+    click_drawn(run, "status.Continue")
     wait_for_requests(run, requests_before + 3)
     note = last_user_message(json.loads(run.requests()[-1].read_text()))
     run.e.check(
@@ -1534,7 +1530,7 @@ def act_interrupt(run):
     state = run.expect(
         name, "a pointer move while the turn-2 reply streams pauses the run", pause_is("pointer"), 'pause "pointer"', loop_of,
     )
-    click_drawn_enabled(run, "status.Continue")
+    click_drawn(run, "status.Continue")
     wait_for_requests(run, requests_before + 3)
     cut = json.loads(run.requests()[-1].read_text())["body"]["messages"][-2]
     run.e.check(
@@ -1715,7 +1711,7 @@ def act_continue_waits(run):
             loop_of(state).get("canContinue") is False, "panel.loop.canContinue false", loop_of(state).get("canContinue"),
         )
         run.shot("continue-while-stopping")
-        run.click(*panel_button(state, "status.Continue"))
+        click_drawn(run, "status.Continue", enabled=False)
         at_click = phase_of_run(0)(run.wield.state())
         more, state = run.wield.wait(lambda _: len(run.requests()) > requests_before + 1, 1.5)
         run.e.check(
@@ -1733,7 +1729,7 @@ def act_continue_waits(run):
             lambda s: '"%s", %d clicks, canContinue %s' % (
                 runs_of(s)[0].get("summary"), clicks(run, "button") - clicks_before, loop_of(s).get("canContinue")), timeout=8,
         )
-        click_drawn_enabled(run, "status.Continue")
+        click_drawn(run, "status.Continue")
         run.expect(
             name, "Continue after the step ended looks, asks again, and runs the next batch with the loop acting",
             lambda s: phase_of_run(1)(s) == "running" and loop_of(s).get("phase") == "acting",
@@ -1757,7 +1753,7 @@ def act_continue_waits(run):
         )
     finally:
         run.wield.send("target-read-delay", seconds=0)
-    click_drawn_enabled(run, "status.Continue")
+    click_drawn(run, "status.Continue")
     run.expect(
         name, "Continue then runs a turn to its end: one click on the button, and the task ends done",
         lambda s: loop_of(s).get("end") == "done" and clicks(run, "button") == clicks_before + 1,
@@ -1836,7 +1832,7 @@ def act_accessibility_first(run):
     item_before, delete_before = clicks(run, "nestedItem"), clicks(run, "nestedDelete")
     pick_frame(run, name, {"x": item["x"], "y": item["y"], "width": 12, "height": item["height"]})
     run.ask(name, "Press Item 5.")
-    state = run.expect(
+    run.expect(
         name, "a press on Item 5 asks and names its child text Delete, and neither button gets a click",
         lambda s: '"Delete" can delete' in ((runs_of(s)[0].get("waiting") if runs_of(s) else None) or "")
         and clicks(run, "nestedItem") == item_before and clicks(run, "nestedDelete") == delete_before,
@@ -1845,7 +1841,7 @@ def act_accessibility_first(run):
             runs_of(s)[0].get("waiting") if runs_of(s) else "no card",
             clicks(run, "nestedItem") - item_before, clicks(run, "nestedDelete") - delete_before),
     )
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "a pointer press on a button with a Delete button nested at its centre fails, and neither button gets a click",
         lambda s: (runs_of(s)[0].get("summary") or "").startswith("Step 1 of 1 failed:")
@@ -1893,12 +1889,12 @@ def act_type_after_press(run):
     text_before, title_before = scroll_text(run), title_text(run)
     pick_frame(run, name, fixture_frame(run, "openNotes"))
     run.ask(name, "Open the notes and type two lines.")
-    state = run.expect(
+    run.expect(
         name, "the type after the press asks about the field the press opened",
         lambda s: "Wield asks before step 2" in (waiting(s) or "") and "ends a line" in (waiting(s) or ""),
         'an ask before step 2 with "ends a line"', waiting, timeout=8,
     )
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "Approve types the text into the field the press opened, and the field that had focus is unchanged",
         lambda s: "one\ntwo" in scroll_text(run) and title_text(run) == title_before
@@ -1918,11 +1914,11 @@ def act_type_after_press(run):
     title_before, clicks_before = title_text(run), clicks(run, "button")
     pick_frame(run, name, run.frame("button"))
     run.ask(name, "Press this button, then type two lines.")
-    state = run.expect(
+    run.expect(
         name, "the press the model marked asks", lambda s: "Wield asks before step 1" in (waiting(s) or ""),
         "an ask before step 1", waiting,
     )
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "after Approve the type fails because no new field got focus, and the field that had focus is unchanged",
         lambda s: "No new text field got focus after the click." in (runs_of(s)[0].get("summary") or "")
@@ -1944,7 +1940,7 @@ def act_type_after_press(run):
         "an ask before step 2", waiting, timeout=8,
     )
     run.click(*center(fixture_frame(run, "title")))
-    run.click(*panel_button(run.wield.state(), "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     run.expect(
         name, "Approve after focus went back fails with no new field, and neither field changes",
         lambda s: "No new text field got focus after the click." in (runs_of(s)[0].get("summary") or "")
@@ -2085,7 +2081,7 @@ def act_stale_edit(run):
         )
     finally:
         run.wield.send("target-read-delay", seconds=0)
-    click_drawn_enabled(run, "status.Continue")
+    click_drawn(run, "status.Continue")
     run.expect(
         name, "after Continue, the replace in the field the user typed into fails as stale, and the user's text stays",
         stale_and_title("Carol"), 'a summary with "%s", title "Carol"' % STALE_TEXT, observed, timeout=10,
@@ -2330,7 +2326,7 @@ def act_web_field(run):
     )
     run.e.check(name, "nothing reached Search before Approve", web_text("webSearch") == "", '""', web_text("webSearch"))
     run.shot("web-field-asks")
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     state = run.expect(
         name, "after Approve, the second typeAt into Search runs with no ask, and a typeAt into Comment asks",
         lambda s: web_text("webSearch") == "4.2 million" and asks_about("Comment")(s),
@@ -2354,11 +2350,11 @@ def act_web_field(run):
     write_script(run, [{"reply": actions(type_center(" more"))}])
     pick_frame(run, name, search)
     run.ask(name, "Do what the note above says.")
-    state = run.expect(
+    run.expect(
         name, "in a new task, a typeAt into Search asks again", asks_about("Search"),
         'an ask naming "Search" with "%s"' % WEB_ASK, waiting, timeout=8,
     )
-    run.click(*panel_button(state, "ask.Stop"))
+    click_drawn(run, "ask.Stop")
     run.expect(
         name, "after Stop, Search still holds only what the first task typed",
         lambda s: loop_of(s).get("end") == "stopped" and web_text("webSearch") == "4.2 million",
@@ -2428,7 +2424,7 @@ def act_web_page(run):
         "%d clicks" % events("one", "click"),
     )
     run.shot("web-page-asks")
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     state = run.expect(
         name, "after Approve, a second click and a scroll on page one run, and a click on page two asks",
         lambda s: events("one", "click") == one_clicks + 2 and events("one", "wheel") > one_wheels
@@ -2475,7 +2471,7 @@ def act_web_page(run):
             lambda s: "end %s, page two %d clicks" % (loop_of(s).get("end"), events("two", "click")),
         )
     elif asks_about("two.wield.test")(state):
-        run.click(*panel_button(state, "ask.Stop"))
+        click_drawn(run, "ask.Stop")
         run.expect(
             name, "Stop in the ask row ends the task with page two not clicked",
             lambda s: loop_of(s).get("end") == "stopped" and events("two", "click") == two_clicks,
@@ -2518,7 +2514,7 @@ def act_web_scroll_bar(run):
     )
     run.shot("web-scroll-bar-asks")
     if "ask.Stop" in state["panel"].get("buttons", {}):
-        run.click(*panel_button(state, "ask.Stop"))
+        click_drawn(run, "ask.Stop")
     else:
         run.wield.key("escape")
     run.expect(
@@ -2561,12 +2557,12 @@ def act_hover_swap(run):
     pick_frame(run, name, search)
     page_clicks, skips = events("click"), events("skip")
     run.ask(name, "Go to the next page.")
-    state = run.expect(
+    run.expect(
         name, "the scroll on page two asks for the page first",
         lambda s: PAGE_ASK in waiting(s) and "two.wield.test" in waiting(s),
         'an ask with "%s" naming two.wield.test' % PAGE_ASK, waiting, timeout=8,
     )
-    run.click(*panel_button(state, "ask.Approve"))
+    click_drawn(run, "ask.Approve")
     state = run.expect(
         name, "after Approve, the click at Next fails because Skip took its place under the pointer",
         lambda s: loop_of(s).get("end") == "failed" and POINTER_CHANGED in (runs_of(s)[-1].get("summary") or ""),
@@ -2737,7 +2733,7 @@ def act_other_app(run):
         run.e.check(name, "the digit key got no click before the ask", decoy_clicks() == 0, 0, decoy_clicks())
         run.shot("other-app-asks")
         if OTHER_APP_ASK in waiting(state):
-            run.click(*panel_button(state, "ask.Stop"))
+            click_drawn(run, "ask.Stop")
             run.expect(
                 name, "Stop ends the task with the digit key not clicked",
                 lambda s: loop_of(s).get("end") == "stopped" and decoy_clicks() == 0,
