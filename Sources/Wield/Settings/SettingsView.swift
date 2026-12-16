@@ -35,7 +35,7 @@ struct SettingsView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     PermissionRow(
                         title: "Accessibility",
-                        detail: "Lets Wield find and read the element under your pointer.",
+                        detail: "Lets Wield read the element under your pointer, and click and type for you.",
                         granted: Permissions.accessibilityGranted,
                         grant: {
                             Permissions.promptForAccessibility()
@@ -44,7 +44,7 @@ struct SettingsView: View {
                     )
                     PermissionRow(
                         title: "Screen Recording",
-                        detail: "Lets Wield send a picture of what you pointed at. Relaunch Wield after turning it on.",
+                        detail: "Lets Wield see what you pointed at, and look at the screen while it works. Relaunch Wield after turning it on.",
                         granted: Permissions.screenRecordingGranted,
                         grant: {
                             Task {

@@ -26,15 +26,17 @@ public struct OpenAICompatibleConnection: Connection {
         model: String,
         acceptsImages: Bool
     ) throws -> Data {
-        let imagePNG = acceptsImages ? request.context?.imagePNG : nil
+        let imagePNG = acceptsImages ? request.context?.picture?.png : nil
         let system = PromptComposer.systemPrompt(
             for: request.context,
             image: imagePNG == nil ? .none : .attached
         )
         var messages: [[String: Any]] = [["role": "system", "content": system]]
-        let firstUserIndex = request.messages.firstIndex { $0.role == .user }
+        // The picture goes on the last user message: in a loop turn it is the look note, and the
+        // picture is the screenshot taken after the steps that note reports.
+        let lastUserIndex = request.messages.lastIndex { $0.role == .user }
         for (index, message) in request.messages.enumerated() {
-            if let imagePNG, index == firstUserIndex {
+            if let imagePNG, index == lastUserIndex {
                 let dataURL = "data:image/png;base64," + imagePNG.base64EncodedString()
                 messages.append([
                     "role": message.role.rawValue,

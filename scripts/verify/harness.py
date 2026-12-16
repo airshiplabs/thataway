@@ -53,6 +53,8 @@ STUB_API = "Stub API"
 STUB_API_ERROR = "Stub API error"
 STUB_COMMAND = "Stub command"
 STUB_COMMAND_FAILURE = "Stub command failure"
+STUB_SCRIPT = "Stub script"
+STUB_SCRIPT_TEXT_ONLY = "Stub script, text only"
 
 
 class Failure(Exception):
@@ -123,8 +125,9 @@ class Wield:
     def click(self, x, y):
         self.send("click", x=x, y=y)
 
-    def drag(self, x1, y1, x2, y2):
-        self.send("drag", x1=x1, y1=y1, x2=x2, y2=y2)
+    def drag(self, x1, y1, x2, y2, main_busy_seconds=0):
+        """With main_busy_seconds, Wield's main thread is blocked that long while the drag posts."""
+        self.send("drag", x1=x1, y1=y1, x2=x2, y2=y2, mainBusySeconds=main_busy_seconds)
 
     def scroll(self, delta_y):
         self.send("scroll", deltaY=delta_y)
@@ -179,8 +182,8 @@ def connections(directory, stub_port):
     command = "%s %s" % (shlex.quote(str(SCRIPTS / "stub-command.sh")), shlex.quote(str(directory / "command")))
     base_url = "http://127.0.0.1:%d/v1" % stub_port
 
-    def api(model):
-        return {"api": {"baseURL": base_url, "model": model, "acceptsImages": True}}
+    def api(model, accepts_images=True):
+        return {"api": {"baseURL": base_url, "model": model, "acceptsImages": accepts_images}}
 
     return {
         "connections": [
@@ -195,6 +198,12 @@ def connections(directory, stub_port):
                 "id": "A0000000-0000-4000-8000-000000000004",
                 "name": STUB_COMMAND_FAILURE,
                 "kind": {"command": {"command": command + " 3", "format": "text"}},
+            },
+            {"id": "A0000000-0000-4000-8000-000000000005", "name": STUB_SCRIPT, "kind": api("stub-script")},
+            {
+                "id": "A0000000-0000-4000-8000-000000000006",
+                "name": STUB_SCRIPT_TEXT_ONLY,
+                "kind": api("stub-script", accepts_images=False),
             },
         ],
     }

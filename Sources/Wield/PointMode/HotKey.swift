@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import WieldCore
 
 struct KeyCombo: Codable, Equatable, Sendable {
     var keyCode: UInt32
@@ -65,6 +66,7 @@ final class HotKeyCenter {
     private static let signature: OSType = 0x5448_5741
     private var actions: [UInt32: () -> Void] = [:]
     private var references: [UInt32: EventHotKeyRef] = [:]
+    private var chords: [UInt32: KeyChord] = [:]
     private var nextID: UInt32 = 1
     private var handlerInstalled = false
 
@@ -86,6 +88,7 @@ final class HotKeyCenter {
         }
         references[id] = reference
         actions[id] = action
+        chords[id] = Self.chord(of: combo)
         return Token(id: id)
     }
 
@@ -94,6 +97,17 @@ final class HotKeyCenter {
             UnregisterEventHotKey(reference)
         }
         actions[token.id] = nil
+        chords[token.id] = nil
+    }
+
+    /// The chord of every registered hotkey. A key step that equals one would fire Wield's own
+    /// action, so the gate refuses it.
+    var heldChords: Set<KeyChord> { Set(chords.values) }
+
+    private static func chord(of combo: KeyCombo) -> KeyChord {
+        let carbon = Int(combo.carbonModifiers)
+        let pairs: [(Int, ActionKey.Modifier)] = [(controlKey, .control), (optionKey, .option), (shiftKey, .shift), (cmdKey, .command)]
+        return KeyChord(keyCode: UInt16(combo.keyCode), modifiers: Set(pairs.filter { carbon & $0.0 != 0 }.map(\.1)))
     }
 
     fileprivate func fire(_ id: UInt32) {

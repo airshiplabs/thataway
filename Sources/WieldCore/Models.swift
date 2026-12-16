@@ -6,7 +6,10 @@ public struct PointContext: Sendable, Equatable {
     public var documentURL: String?
     public var role: String?
     public var text: String?
-    public var imagePNG: Data?
+    public var picture: ScreenPicture?
+    /// The pointed element or dragged area, in global top-left points. A look never changes it.
+    public var pointedArea: CGRect?
+    public var actions: ActionScope
 
     public init(
         appName: String,
@@ -14,15 +17,27 @@ public struct PointContext: Sendable, Equatable {
         documentURL: String? = nil,
         role: String? = nil,
         text: String? = nil,
-        imagePNG: Data? = nil
+        picture: ScreenPicture? = nil,
+        pointedArea: CGRect? = nil,
+        actions: ActionScope = .nothingToActOn
     ) {
         self.appName = appName
         self.windowTitle = windowTitle
         self.documentURL = documentURL
         self.role = role
         self.text = text
-        self.imagePNG = imagePNG
+        self.picture = picture
+        self.pointedArea = pointedArea
+        self.actions = actions
     }
+}
+
+/// Why Wield ran none of a reply's steps.
+public enum StepsNotRun: Sendable, Equatable {
+    /// A pause, a Stop, Esc, or a connection error ended the stream before the reply ended.
+    case cutShort
+    /// Wield could not read the reply's block. `reason` is the error the panel showed.
+    case unreadable(reason: String)
 }
 
 public struct ChatMessage: Sendable, Equatable, Identifiable {
@@ -34,6 +49,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public let id: UUID
     public var role: Role
     public var text: String
+    /// Why Wield ran none of this reply's steps, for a reply that got no run.
+    public var notRun: StepsNotRun?
 
     public init(id: UUID = UUID(), role: Role, text: String) {
         self.id = id

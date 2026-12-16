@@ -84,7 +84,7 @@ private final class Run: @unchecked Sendable {
             at: connection.workingDirectory,
             withIntermediateDirectories: true
         )
-        if let imagePNG = request.context?.imagePNG {
+        if let imagePNG = request.context?.picture?.png {
             let url = connection.workingDirectory
                 .appendingPathComponent("pointed-\(UUID().uuidString).png")
             try imagePNG.write(to: url)

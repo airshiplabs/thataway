@@ -1,4 +1,5 @@
 import AppKit
+import WieldCore
 
 struct OverlayChip {
     let icon: NSImage?
@@ -42,14 +43,23 @@ final class OverlayWindow: NSPanel {
     override var canBecomeMain: Bool { false }
 
     // The overlay covers the screen, so an accessibility hit test on Wield itself would
-    // land here. Answer for the Settings window beneath so it can be pointed at.
+    // land here. Answer for the Settings window beneath so it can be pointed at. Wield's own
+    // hover read runs this on ElementReader's queue, as macOS answers an app's Accessibility
+    // read of itself on the reading thread, so the answer is read on the main thread.
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        let window = MainActor.assumeIsolated {
-            NSApp.orderedWindows
-                .first { $0.level == .normal && $0.isVisible && $0.frame.contains(point) }
+        let read = { @MainActor in
+            HitTestAnswer(element: NSApp.orderedWindows
+                .first { $0.level == .normal && $0.isVisible && $0.frame.contains(point) }?
+                .accessibilityHitTest(point))
         }
-        return window?.accessibilityHitTest(point)
+        if Thread.isMainThread { return MainActor.assumeIsolated(read).element }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated(read) }.element
     }
+}
+
+/// An Accessibility element carried from the main thread to the thread that asked for it.
+private struct HitTestAnswer: @unchecked Sendable {
+    let element: Any?
 }
 
 final class OverlayView: NSView {
@@ -62,6 +72,12 @@ final class OverlayView: NSView {
     private let chipLabel = NSTextField(labelWithString: "")
     private var dragStart: CGPoint?
     private var isDragging = false
+    #if WIELD_TEST_HOOKS
+    /// Where the last mouse-moved event this view got happened, in top-left screen points. A
+    /// check waits for it before a click or a drag, so it knows the window server sends pointer
+    /// events at that point to the overlay and not to the window under it.
+    private(set) var lastMove: CGPoint?
+    #endif
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -106,6 +122,9 @@ final class OverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseMoved(with event: NSEvent) {
+        #if WIELD_TEST_HOOKS
+        lastMove = event.cgEvent?.location
+        #endif
         showThemedPointer()
         delegate?.overlayPointerMoved()
     }
@@ -170,14 +189,14 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragStart = NSEvent.mouseLocation
+        dragStart = Self.screenLocation(of: event)
         isDragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
         showThemedPointer()
         guard let dragStart else { return }
-        let current = NSEvent.mouseLocation
+        let current = Self.screenLocation(of: event)
         if !isDragging, hypot(current.x - dragStart.x, current.y - dragStart.y) < Self.dragThreshold {
             return
         }
@@ -193,12 +212,22 @@ final class OverlayView: NSView {
         guard let dragStart else { return }
         if isDragging {
             delegate?.overlayDragged(
-                appKitRect: Self.rect(from: dragStart, to: NSEvent.mouseLocation),
+                appKitRect: Self.rect(from: dragStart, to: Self.screenLocation(of: event)),
                 finished: true
             )
         } else {
             delegate?.overlayClicked()
         }
+    }
+
+    /// Where the event happened, in AppKit screen points. `NSEvent.mouseLocation` is where the
+    /// pointer is when AppKit hands over the event, so a main thread that is busy as a drag
+    /// starts would read a start point the pointer only reached later. For a posted event,
+    /// `locationInWindow` can stray more than 10 points from the point it was posted at; the
+    /// CGEvent's location does not.
+    private static func screenLocation(of event: NSEvent) -> CGPoint {
+        guard let location = event.cgEvent?.location else { return NSEvent.mouseLocation }
+        return ScreenGeometry.flipped(location, primaryScreenHeight: NSScreen.screens.first?.frame.height ?? 0)
     }
 
     override func rightMouseDown(with event: NSEvent) {

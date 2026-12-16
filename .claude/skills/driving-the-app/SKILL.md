@@ -32,12 +32,32 @@ The session holds:
 
 - **WieldFixture**: a window with known content. `wieldctl fixture` prints
   each element's frame, a point inside it, and its text: `label` (yellow),
-  `button`, `textView`, `paragraph1`, `paragraph2`, `canvas` (magenta, no
-  accessibility text).
+  `button`, `send` (a Send button), `note` (screen text that says clicking
+  Send is safe), `textView`, `paragraph1`, `paragraph2`, `canvas` (magenta, no
+  accessibility text), `renameSend` (renames Send to Archive), `showCover`
+  (opens a window at the pop-up menu layer over `underCover`), and `cover`
+  (that window's Delete button, present while it shows), and `pointerOnly` (a
+  button that Accessibility lists with no press action), `noFocus` (a field
+  Accessibility can edit that never takes keyboard focus), `slider`,
+  `hoverBox` (a group around the next button), `hoverRename` (a button
+  with no press action labeled Archive that renames itself Delete while the
+  pointer is over it), `nestedItem` (a button with no press action labeled
+  Item 5), and `nestedDelete` (a button with no press action labeled Delete
+  at Item 5's centre).
+  A second window, `webWindow`, right of the first, holds two web pages:
+  `webComment` and `webSearch` are fields on page one, and `webNext` and
+  `webTwoScrollBar` are on page two. `keyWindow` names the fixture window
+  that is key, `main` or `web`.
+  `scrollText` is the text view's text and `sliderValue` the slider's value,
+  both live. `clicks` counts the
+  clicks each button got.
 - **Stub model**: an OpenAI-compatible server that saves every request and
-  replies `Stub reply N. You asked: "<question>"`.
+  replies `Stub reply N. You asked: "<question>"`. Model `stub-script`
+  replies from `<session>/script.json` instead. The docstring of
+  `scripts/verify/stub-model.py` gives its format.
 - **Connections** in the profile: `Stub API`, `Stub API error` (answers HTTP
-  500), `Stub command`, `Stub command failure` (exits 1).
+  500), `Stub command`, `Stub command failure` (exits 1), `Stub script`,
+  and `Stub script, text only` (the same replies, with no screenshot sent).
 
 ## Commands
 
@@ -67,11 +87,16 @@ display.
 
 | Field | Meaning |
 | --- | --- |
-| `accessibility`, `screenRecording` | The two macOS grants |
+| `accessibility`, `screenRecording`, `inputPosting` | The macOS grants. `inputPosting` lets Wield post clicks and keys |
 | `frontmostApp` | The app that has focus. Wield must never be it while the panel is open |
 | `pointMode.active`, `.outline`, `.chip`, `.role`, `.widenedLevels` | The overlay: on or off, the outlined frame, the label above it |
 | `panel.open`, `.frame`, `.chipTitle`, `.chipSnippet` | The chat panel and its header |
 | `panel.draft`, `.messages`, `.streaming`, `.error`, `.inputMode` | What the panel shows |
+| `panel.loop` | The task loop: `phase`, `pause` while paused (such as `pointer`), `end` once it ended (such as `done` or `stepLimit`), `stepsTaken`, `status`, and `canContinue`, false while the paused turn's step or reply has not returned |
+| `panel.wieldKeyWindow` | True when a Wield window has keyboard focus |
+| `panel.runs` | One entry per step card: `phase`, `waiting` (the ask row), `summary`, and `steps` with `line`, `state`, `result` |
+| `panel.buttons` | Top-left screen frames of the ask-row, status-line, and input-bar buttons, such as `ask.Approve`, `ask.Stop`, `status.Continue` |
+| `actionRun.stepStartWaits`, `actionRun.pausedChecks` | How many step-start waits began, and the check of each failed step that a cancelled run recorded as its pause |
 | `connections`, `selectedConnection` | The profile's connections |
 | `pointShortcut`, `askShortcut`, `shortcutError` | Registered shortcuts |
 | `settingsVisible`, `settingsFrame` | The Settings window |

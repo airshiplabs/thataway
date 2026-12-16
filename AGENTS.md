@@ -26,6 +26,8 @@ macOS menu-bar app: point at anything on screen and ask a model about it.
   is the page it points at.
 - `Sources/Wield/Trace.swift` writes what Wield shows and sends to a file, for
   the driver to read.
+- `Sources/Wield/Act` posts Wield's clicks, keys, and scrolls
+  (`InputPoster`) and watches for the user's own input (`InputWatcher`).
 - `.github/workflows/release.yml` builds, notarizes, and publishes the app
   when a `v*` tag is pushed. Releases are never built on a local Mac.
 - `.claude/skills/releasing` is the agent skill that runs a release.
@@ -163,3 +165,25 @@ Skills: `verifying-changes` (start here), `driving-the-app`,
   the accessibility tree the target app reports for that element and work
   from it. A tree's shape cannot be told from how the content looks: inline
   formatting, list markers, and wrapped text each change it.
+- Wield acts without a Run click. It asks before a step that sends, deletes,
+  buys, or submits, or a step whose target it cannot read. An approval covers
+  one step and the target Wield showed.
+- Wield also asks before it types into a web page field for the first time
+  in a task, and before it types into an app other than the one pointed at.
+  Approving that first step also lets later steps type into the same field
+  until the task ends.
+- Wield asks before the first click, scroll, or key on each web page in a
+  task, one Approve per page per task. Only Approve on that page ask approves
+  the page. Approving another ask covers only its own step. A page whose
+  address Wield cannot read is never approved. Page approval never covers
+  typing into a field or any other ask.
+- After a step in a task that can change a form, every later click or press
+  on a button or a link in that task asks. Only the steps that
+  `TaskLoop.changesNoFormValue` lists change no form. The flag stays set
+  until the task ends, and a button click does not clear it.
+- Every picture sent to the model shows only the windows of the app the user
+  pointed at. Never send a picture of the whole display. Wield asks before
+  any step in another app, because the model did not see that app.
+- Only what Wield reads itself decides an ask. The model can add an ask and
+  cannot remove one. User input outside the panel pauses a run, Esc stops it,
+  and Wield never posts input onto its own windows.

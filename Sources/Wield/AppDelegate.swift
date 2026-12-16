@@ -62,7 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             highlightsAnchor: false,
             chip: nil,
             appState: appState,
-            contextTask: Task { nil },
+            captureTask: Task { nil },
+            reader: reader,
             notice: nil,
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
@@ -78,19 +79,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let reader = reader
         let frame = selection.topLeftFrame
         let chip: ChatChip
-        let contextTask: Task<PointContext?, Never>
+        let captureTask: Task<PointCapture?, Never>
         var notice: String?
 
         switch selection.source {
         case let .element(target):
             let app = NSRunningApplication(processIdentifier: target.pid)
             chip = ChatChip(icon: app?.icon, title: app?.localizedName ?? "App", snippet: target.snippet)
-            contextTask = Task {
-                async let image = Screenshotter.capturePNG(ofTopLeftRect: frame)
-                var context = await reader.capture(target)
-                context.imagePNG = await image
-                Self.dumpIfAsked(context)
-                return context
+            captureTask = Task {
+                async let picture = Screenshotter.capture(ofTopLeftRect: frame, showing: target.pid)
+                var capture = await reader.capture(target)
+                capture.context.picture = await picture
+                capture.context.pointedArea = frame
+                Self.dumpIfAsked(capture.context)
+                return capture
             }
         case let .region(ownerPID):
             let app = ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
@@ -99,14 +101,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !Permissions.screenRecordingGranted {
                 notice = "Screen Recording is off, so Wield cannot see this area. Turn it on in Settings."
             }
-            contextTask = Task {
+            let reason = Permissions.accessibilityGranted
+                ? "a dragged area holds no single element"
+                : "the Accessibility permission is off. Tell the user to turn it on in Wield Settings, then ask again"
+            captureTask = Task {
                 let context = PointContext(
                     appName: appName,
                     role: "screen region",
-                    imagePNG: await Screenshotter.capturePNG(ofTopLeftRect: frame)
+                    picture: await Screenshotter.capture(ofTopLeftRect: frame, showing: ownerPID),
+                    pointedArea: frame,
+                    actions: .unavailable(reason: reason)
                 )
                 Self.dumpIfAsked(context)
-                return context
+                return PointCapture(context: context, targets: nil, pointedPID: ownerPID)
             }
         }
 
@@ -115,7 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             highlightsAnchor: true,
             chip: chip,
             appState: appState,
-            contextTask: contextTask,
+            captureTask: captureTask,
+            reader: reader,
             notice: notice,
             onOpenSettings: { [weak self] in self?.showSettings() }
         )
@@ -127,15 +135,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "app": context.appName,
             "role": context.role ?? "",
             "text": context.text ?? "",
-            "imageBytes": context.imagePNG?.count ?? 0,
+            "imageBytes": context.picture?.png.count ?? 0,
         ])
         guard Profile.defaults.bool(forKey: "DebugContextDump") else { return }
+        let (scope, controlCount) = switch context.actions {
+        case let .element(_, controls, _): ("element", controls.count)
+        case .unavailable: ("unavailable", 0)
+        }
         Log.app.notice("""
             context app=\(context.appName, privacy: .public) \
             window=\(context.windowTitle ?? "-", privacy: .public) \
             document=\(context.documentURL ?? "-", privacy: .public) \
             role=\(context.role ?? "-", privacy: .public) \
-            imageBytes=\(context.imagePNG?.count ?? 0, privacy: .public) \
+            scope=\(scope, privacy: .public) \
+            controls=\(controlCount, privacy: .public) \
+            imageBytes=\(context.picture?.png.count ?? 0, privacy: .public) \
             text=\(context.text ?? "-", privacy: .public)
             """)
     }
@@ -296,6 +310,12 @@ extension AppDelegate {
         case "click":
             try await InputSynthesizer.click(at: try point("x", "y"))
         case "drag":
+            let busy = command["mainBusySeconds"] as? Double ?? 0
+            if busy > 0 {
+                // Runs once this handler awaits the drag, which posts off the main thread, so
+                // AppKit gets the press only after the pointer has moved on.
+                DispatchQueue.main.async { Thread.sleep(forTimeInterval: busy) }
+            }
             try await InputSynthesizer.drag(from: try point("x1", "y1"), to: try point("x2", "y2"))
         case "scroll":
             try await InputSynthesizer.scroll(deltaY: Int32(try number("deltaY")))
@@ -306,8 +326,26 @@ extension AppDelegate {
             )
             try await ScreenSnapshot.mainDisplayPNG(croppedTo: crop)
                 .write(to: URL(fileURLWithPath: try text("path")))
+        case "show-settings":
+            showSettings()
+        case "close-settings":
+            NSApp.windows.first { $0.title == "Wield Settings" }?.close()
+        case "settings-elements":
+            let elements = await reader.settingsElements().map { element -> [String: Any] in
+                var entry: [String: Any] = ["role": element.role, "frame": Probe.json(element.frame)]
+                entry["label"] = element.label
+                entry["value"] = element.value
+                return entry
+            }
+            return ["elements": elements]
         case "select-connection":
             appState.settings.selectedID = try connection(named: try text("name")).id
+        case "target-read-delay":
+            reader.targetReadDelay = try number("seconds")
+        case "step-start-delay":
+            reader.stepStartDelay = try number("seconds")
+        case "key-post-delay":
+            InputPoster.keyPostDelay = try number("seconds")
         case "write-api-key":
             Keychain.write(try text("key"), account: try connection(named: try text("name")).id.uuidString)
         default:
@@ -329,6 +367,7 @@ extension AppDelegate {
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "accessibility": Permissions.accessibilityGranted,
             "screenRecording": Permissions.screenRecordingGranted,
+            "inputPosting": Permissions.inputPostingGranted,
             "pointer": ["x": Double(pointer.x), "y": Double(pointer.y)],
             "pointMode": pointMode.probe,
             "panel": chatPanel.probe,
@@ -344,6 +383,7 @@ extension AppDelegate {
             $0.title(reportedModel: appState.reportedModels[$0.id])
         }
         result["shortcutError"] = appState.hotKeyError ?? appState.askHotKeyError
+        result["actionRun"] = ["stepStartWaits": reader.stepStartWaits, "pausedChecks": reader.pausedChecks]
         return result
     }
 }

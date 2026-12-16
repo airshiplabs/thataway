@@ -52,6 +52,14 @@ func poll<T>(timeout: TimeInterval, _ probe: () -> T?) -> T? {
     return probe()
 }
 
+/// The prompt the command saved, once it is whole. The shell makes the file before `cat` fills it.
+func savedPrompt() -> String {
+    poll(timeout: 10) { () -> String? in
+        let saved = try? String(contentsOf: promptURL, encoding: .utf8)
+        return saved?.contains("</conversation>") == true ? saved : nil
+    } ?? "none"
+}
+
 // MARK: Accessibility reads
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -455,7 +463,7 @@ func main() throws {
     type(question, into: wieldPID)
     wait(0.2)
     pressKey(returnKey, pid: wieldPID)
-    let prompt = poll(timeout: 10) { try? String(contentsOf: promptURL, encoding: .utf8) } ?? "none"
+    let prompt = savedPrompt()
     let pointed = prompt.components(separatedBy: "<pointed_content>\n").last?
         .components(separatedBy: "\n</pointed_content>").first ?? "none"
     check("send: the prompt on the command's stdin holds the whole item",
@@ -471,7 +479,47 @@ func main() throws {
     pressKey(escapeKey, pid: wieldPID)
     wait(0.5)
 
-    // 7. Text already selected in the page: the shortcut starts with it highlighted.
+    // 7. A labeled text field: the prompt holds the field's value, without its label.
+    let fieldValue = "sierra tango uniform"
+    guard
+        let field = descendants(page).first(where: { role($0) == "AXTextField" }),
+        let fieldFrame = frame(field)
+    else { throw Failure(description: "no text field in the fixture") }
+    let eventsBeforeField = traceEvents().count
+    moveMouse(to: CGPoint(x: fieldFrame.midX, y: fieldFrame.midY))
+    pressKey(spaceKey, flags: [.maskControl, .maskAlternate])
+    guard poll(timeout: 5, { traceEvents().count > eventsBeforeField ? true : nil }) != nil else {
+        throw Failure(description: "point mode did not start a second time. Stopping.")
+    }
+    _ = hover(CGPoint(x: fieldFrame.midX, y: fieldFrame.midY)) { ($0["snippet"] as? String)?.contains("sierra") == true }
+    let contextsBeforeField = traceEvents().filter { $0["event"] as? String == "context" }.count
+    click(at: CGPoint(x: fieldFrame.midX, y: fieldFrame.midY))
+    let fieldContext = poll(timeout: 5) { () -> [String: Any]? in
+        let contexts = traceEvents().filter { $0["event"] as? String == "context" }
+        return contexts.count > contextsBeforeField ? contexts.last : nil
+    }
+    let fieldText = fieldContext?["text"] as? String ?? "none"
+    check("text field: captured text is the field's value only",
+          expected: fieldValue, actual: fieldText, fieldText == fieldValue)
+    try? FileManager.default.removeItem(at: promptURL)
+    wait(0.6)
+    type(question, into: wieldPID)
+    wait(0.2)
+    pressKey(returnKey, pid: wieldPID)
+    let fieldPrompt = savedPrompt()
+    let fieldPointed = fieldPrompt.components(separatedBy: "<pointed_content>\n").last?
+        .components(separatedBy: "\n</pointed_content>").first ?? "none"
+    check("text field: the prompt's <pointed_content> is the field's value only",
+          expected: fieldValue, actual: fieldPointed, fieldPointed == fieldValue)
+    let editableLine = "The text in <pointed_content> is editable. A replace swaps all of it."
+    check("text field: the prompt says the text is editable",
+          expected: editableLine, actual: fieldPrompt.contains(editableLine) ? editableLine : "missing",
+          fieldPrompt.contains(editableLine))
+    screenshot("7-text-field.png", of: shot)
+    pressKey(escapeKey, pid: wieldPID)
+    wait(0.5)
+
+    // 8. Text already selected in the page: the shortcut starts with it highlighted.
     let sentence = "Wield reads the selected sentence."
     guard
         let sentenceText = descendants(page).first(where: { ownText($0) == sentence }),
@@ -496,7 +544,7 @@ func main() throws {
     check("selection: the label is the selected text",
           expected: sentence, actual: label ?? "none", label == sentence)
     wait(0.3)
-    screenshot("7-selection-highlighted.png", of: shot)
+    screenshot("8-selection-highlighted.png", of: shot)
 
     click(at: selectionEnd)
     let selectionContext = poll(timeout: 5) {
@@ -510,11 +558,11 @@ func main() throws {
     check("selection: the browser stays frontmost while the chat is open",
           expected: "pid \(browser.processIdentifier)", actual: "pid \(front.map(String.init) ?? "none")",
           front == browser.processIdentifier)
-    screenshot("8-selection-chat-panel.png", of: shot)
+    screenshot("9-selection-chat-panel.png", of: shot)
     pressKey(escapeKey, pid: wieldPID)
     wait(0.5)
 
-    // 8. Nothing selected: the shortcut starts plain point mode.
+    // 9. Nothing selected: the shortcut starts plain point mode.
     click(at: CGPoint(x: window.maxX - 40, y: window.maxY - 40))
     wait(0.5)
     let beforePlainShortcut = traceEvents().count
@@ -529,7 +577,7 @@ func main() throws {
     pressKey(escapeKey)
     wait(0.5)
 
-    // 9. Safari reports a page selection differently from Chromium, so select there too.
+    // 10. Safari reports a page selection differently from Chromium, so select there too.
     try run("/usr/bin/open", ["-a", "Safari", fixtureURL.path])
     defer {
         let closeFixtureTabs = """
@@ -561,7 +609,7 @@ func main() throws {
     check("Safari selection: the shortcut starts with the selection highlighted",
           expected: describe(safariFrame), actual: describe(safariPreselected), near(safariPreselected, safariFrame))
     wait(0.3)
-    screenshot("9-safari-selection-highlighted.png", of: safariShot)
+    screenshot("10-safari-selection-highlighted.png", of: safariShot)
     click(at: safariEnd)
     let safariContext = poll(timeout: 5) {
         traceEvents().dropFirst(beforeSafari).last { $0["event"] as? String == "context" }
