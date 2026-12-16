@@ -2513,7 +2513,7 @@ def act_web_scroll_bar(run):
         "%d wheel events, %d scrolls" % (events("wheel"), events("scroll")),
     )
     run.shot("web-scroll-bar-asks")
-    if "ask.Stop" in state["panel"].get("buttons", {}):
+    if PAGE_ASK in waiting(state):
         click_drawn(run, "ask.Stop")
     else:
         run.wield.key("escape")

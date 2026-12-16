@@ -52,6 +52,14 @@ func poll<T>(timeout: TimeInterval, _ probe: () -> T?) -> T? {
     return probe()
 }
 
+/// The prompt the command saved, once it is whole. The shell makes the file before `cat` fills it.
+func savedPrompt() -> String {
+    poll(timeout: 10) { () -> String? in
+        let saved = try? String(contentsOf: promptURL, encoding: .utf8)
+        return saved?.contains("</conversation>") == true ? saved : nil
+    } ?? "none"
+}
+
 // MARK: Accessibility reads
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -455,7 +463,7 @@ func main() throws {
     type(question, into: wieldPID)
     wait(0.2)
     pressKey(returnKey, pid: wieldPID)
-    let prompt = poll(timeout: 10) { try? String(contentsOf: promptURL, encoding: .utf8) } ?? "none"
+    let prompt = savedPrompt()
     let pointed = prompt.components(separatedBy: "<pointed_content>\n").last?
         .components(separatedBy: "\n</pointed_content>").first ?? "none"
     check("send: the prompt on the command's stdin holds the whole item",
@@ -498,10 +506,7 @@ func main() throws {
     type(question, into: wieldPID)
     wait(0.2)
     pressKey(returnKey, pid: wieldPID)
-    let fieldPrompt = poll(timeout: 10) { () -> String? in
-        let saved = try? String(contentsOf: promptURL, encoding: .utf8)
-        return saved?.contains("</conversation>") == true ? saved : nil
-    } ?? "none"
+    let fieldPrompt = savedPrompt()
     let fieldPointed = fieldPrompt.components(separatedBy: "<pointed_content>\n").last?
         .components(separatedBy: "\n</pointed_content>").first ?? "none"
     check("text field: the prompt's <pointed_content> is the field's value only",
